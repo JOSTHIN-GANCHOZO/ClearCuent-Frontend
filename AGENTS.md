@@ -1,6 +1,6 @@
 # AGENTS.md — app móvil de ClearCuent
 
-Abrir OpenCode desde el hub `ClearCuent/`. Aplicar las reglas globales de `../AGENTS.md` y los requisitos de `../docs/DERCAS.md`; este archivo **solo** añade reglas específicas de mobile. DA-12/AM-43: `mobile/` será un repositorio independiente y la documentación/agentes permanecen en el hub. D-03 instaló Expo SDK 58 el 18/11/2026; no hay Git ni implementación de RF.
+Abrir OpenCode desde el hub `ClearCuent/`. Aplicar las reglas globales de `../AGENTS.md` y los requisitos de `../docs/DERCAS.md`; este archivo **solo** añade reglas específicas de mobile. DA-12/AM-43: `mobile/` será un repositorio independiente y la documentación/agentes permanecen en el hub. D-03 instaló Expo SDK 58 el 18/11/2026; la rama local `feat/rf-02-conexion-panel` contiene cliente API, sesión/dispositivo y panel limitado (RF-02/RF-07), pendientes de revisión A6, aprobación y commit.
 
 ## Stack y estructura
 
@@ -17,5 +17,5 @@ Abrir OpenCode desde el hub `ClearCuent/`. Aplicar las reglas globales de `../AG
 
 ## Verificación y límites
 
-- Desde `mobile/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`; `npx expo start` y EAS solo tras sus autorizaciones. Expo Doctor 20/20, pares, lint/typecheck y descubrimiento Jest/RNTL pasan. Cero casos no equivale a suite funcional ejecutada.
+- Desde `mobile/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`; `npx expo start` y EAS solo tras sus autorizaciones. Expo Doctor 20/20, pares, lint/typecheck y calidad pasan; 4 suites/24 pruebas según seguimiento del hub. No presentar descubrimiento cero como RF probado.
 - Pruebas de componentes con React Native Testing Library; nombrar casos con RF/CA. No editar `../docs/`, `../.opencode/` ni backend como parte de una tarea exclusivamente móvil. Las operaciones Git siguen las autorizaciones, revisiones, flujo y límites de la sección **Git** de `../AGENTS.md`; ningún agente despliega aplicaciones ni publica releases.
