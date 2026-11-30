@@ -10,7 +10,15 @@ import { limpiarSesionSeguraVerificada } from '@/services/sesion.service';
 type EstadoCierre = 'inactivo' | 'limpiando' | 'esperandoDestino' | 'errorLimpieza';
 type DestinoCierre = '/login' | '/sesion-revocada';
 
-const RUTAS_PUBLICAS = new Set(['/', '/login', '/cambio-dispositivo', '/sesion-revocada']);
+// RF-01 CA1: registro y confirmacion no exponen datos privados; la puerta se activa al ir al panel.
+const RUTAS_PUBLICAS = new Set([
+  '/',
+  '/login',
+  '/registro',
+  '/cuenta-creada',
+  '/cambio-dispositivo',
+  '/sesion-revocada',
+]);
 
 export function ProveedorSesion({ children }: PropsWithChildren) {
   const router = useRouter();

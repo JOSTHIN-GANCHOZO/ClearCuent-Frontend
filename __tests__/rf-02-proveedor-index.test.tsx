@@ -95,6 +95,20 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     expect(vista.queryByText('contenido protegido')).toBeNull();
   });
 
+  test.each(['/registro', '/cuenta-creada'] as const)(
+    'RF-01 CA1: %s permanece pública sin restaurar sesión ni redirigir',
+    async (ruta) => {
+      mockPathname = ruta;
+      obtener.mockResolvedValue({ tipo: 'sinSesion' });
+
+      const vista = await render(puerta('contenido público de registro'));
+
+      expect(vista.getByText('contenido público de registro')).toBeTruthy();
+      expect(obtener).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    },
+  );
+
   test('RF-02 CA1/CA4: deep link /panel con access vigente habilita el contenido', async () => {
     obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
     const vista = await render(puerta());

@@ -171,6 +171,20 @@ describe('LoginScreen', () => {
     },
   );
 
+  test('RF-02 CA2: dispositivo_en_uso muestra un mensaje neutral sin prometer cerrar sesión', async () => {
+    const onIniciarSesion = jest.fn(async () => 'dispositivoEnUso' as const);
+    await montar(<LoginScreen onIniciarSesion={onIniciarSesion} />);
+    await completarFormulario();
+    await fireEvent.press(vista.getByRole('button', { name: 'Iniciar sesión' }));
+
+    expect(
+      await vista.findByText('No pudimos vincular esta cuenta al dispositivo'),
+    ).toBeOnTheScreen();
+    expect(vista.getByText('Inténtalo nuevamente más tarde.')).toBeOnTheScreen();
+    expect(vista.queryByText(/cerrar sesión|otra cuenta|cuenta existente/i)).not.toBeOnTheScreen();
+    expect(vista.getByRole('button', { name: 'Iniciar sesión' })).toBeEnabled();
+  });
+
   test('RF-02 CA2: convierte el rechazo técnico del callback en un mensaje no sensible', async () => {
     const onIniciarSesion = jest.fn(async () => {
       throw new Error('detalle interno sintético');

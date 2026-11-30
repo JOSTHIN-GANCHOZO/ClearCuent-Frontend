@@ -2,9 +2,14 @@ import { isAxiosError } from 'axios';
 import { z } from 'zod';
 
 import type { LoginForm } from '@/features/cuenta/schemas/login.schema';
+import type { RegistroForm } from '@/features/cuenta/schemas/registro.schema';
 import { crearClienteApi } from '@/services/api/clienteApi';
 import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
-import { obtenerDispositivoId } from '@/services/dispositivo.service';
+import {
+  guardarDispositivoIdCuenta,
+  obtenerDispositivoIdLogin,
+  obtenerDispositivoIdRegistro,
+} from '@/services/dispositivo.service';
 import { esFechaIsoUtcValida, guardarSesionSegura } from '@/services/sesion.service';
 
 const respuestaLoginSchema = z
@@ -64,6 +69,7 @@ export type ResultadoAutenticacion =
   | { tipo: 'exito' }
   | { tipo: 'credencialesIncorrectas' }
   | { tipo: 'otraSesionActiva' }
+  | { tipo: 'dispositivoEnUso' }
   | { tipo: 'sesionRevocada' }
   | { tipo: 'bloqueado'; reintentarEnSegundos?: number }
   | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
@@ -77,6 +83,74 @@ export type ResultadoRenovacion =
   | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
   | { tipo: 'sinConexion' }
   | { tipo: 'errorTecnico' };
+
+// RF-01 CA1-CA4: el registro comparte la salida de login y mapea solo sus conflictos.
+export type ResultadoRegistro =
+  | { tipo: 'exito' }
+  | { tipo: 'correoYaRegistrado' }
+  | { tipo: 'tokenExpoEnUso' }
+  | { tipo: 'dispositivoEnUso' }
+  | {
+      tipo: 'datosInvalidos';
+      campos?: CampoRegistroInvalido[];
+      motivoSistema?: 'dispositivo' | 'zonaHoraria';
+    }
+  | { tipo: 'bloqueado'; reintentarEnSegundos?: number }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+export type CampoRegistroInvalido = keyof RegistroForm;
+
+const camposRegistroInvalidos = new Set<CampoRegistroInvalido>([
+  'nombre',
+  'negocio',
+  'correo',
+  'contrasena',
+  'confirmarContrasena',
+  'aceptaPolitica',
+  'aceptaTerminos',
+  'declaraMayoriaEdad',
+]);
+
+const detallesValidacionSchema = z.array(
+  z
+    .object({
+      campo: z.string(),
+    })
+    .passthrough(),
+);
+
+function extraerDatosInvalidos(detalles: unknown): Extract<
+  ResultadoRegistro,
+  { tipo: 'datosInvalidos' }
+> {
+  const validacion = detallesValidacionSchema.safeParse(detalles);
+  if (!validacion.success) return { tipo: 'datosInvalidos' };
+
+  const campos = [
+    ...new Set(
+      validacion.data
+        .map(({ campo }) => campo)
+        .filter((campo): campo is CampoRegistroInvalido =>
+          camposRegistroInvalidos.has(campo as CampoRegistroInvalido),
+        ),
+    ),
+  ];
+  const camposSistema = new Set(validacion.data.map(({ campo }) => campo));
+  const motivoSistema = camposSistema.has('dispositivoId')
+    ? ('dispositivo' as const)
+    : camposSistema.has('zonaHoraria')
+      ? ('zonaHoraria' as const)
+      : undefined;
+
+  if (campos.length === 0 && motivoSistema === undefined) return { tipo: 'datosInvalidos' };
+  return {
+    tipo: 'datosInvalidos',
+    ...(campos.length > 0 ? { campos } : {}),
+    ...(motivoSistema ? { motivoSistema } : {}),
+  };
+}
 
 function leerRetryAfter(valor: unknown): number | undefined {
   if (typeof valor === 'number') {
@@ -121,6 +195,9 @@ function mapearError(error: unknown): ResultadoAutenticacion {
   if (error.response.status === 409 && codigo === 'otra_sesion_activa') {
     return { tipo: 'otraSesionActiva' };
   }
+  if (error.response.status === 409 && codigo === 'dispositivo_en_uso') {
+    return { tipo: 'dispositivoEnUso' };
+  }
   if (error.response.status === 429) {
     const reintentarEnSegundos = leerRetryAfter(error.response.headers['retry-after']);
     if (codigo === 'acceso_bloqueado') {
@@ -155,6 +232,41 @@ function mapearErrorRenovacion(error: unknown): ResultadoRenovacion {
       tipo: 'limiteSolicitudes',
       reintentarEnSegundos: leerRetryAfter(error.response.headers['retry-after']),
     };
+  }
+  return { tipo: 'errorTecnico' };
+}
+
+function mapearErrorRegistro(error: unknown): ResultadoRegistro {
+  if (!isAxiosError(error)) return { tipo: 'errorTecnico' };
+  if (!error.response) return { tipo: 'sinConexion' };
+
+  // RF-01 CA2: el cuerpo de error solo aporta el código; nunca se registran valores del formulario.
+  const cuerpo = respuestaErrorSchema.safeParse(error.response.data);
+  if (!cuerpo.success) return { tipo: 'errorTecnico' };
+
+  const { codigo } = cuerpo.data.error;
+  if (error.response.status === 409 && codigo === 'correo_ya_registrado') {
+    return { tipo: 'correoYaRegistrado' };
+  }
+  // Enmienda A1: conflicto de tokenExpo sin exponer el dispositivo ajeno.
+  if (error.response.status === 409 && codigo === 'token_expo_en_uso') {
+    return { tipo: 'tokenExpoEnUso' };
+  }
+  if (error.response.status === 409 && codigo === 'dispositivo_en_uso') {
+    return { tipo: 'dispositivoEnUso' };
+  }
+  // RF-01 CA1/CA3: solo se aceptan nombres de campos conocidos; nunca valores ni mensajes remotos.
+  if (error.response.status === 400 && codigo === 'datos_invalidos') {
+    return extraerDatosInvalidos(cuerpo.data.error.detalles);
+  }
+  if (error.response.status === 429) {
+    const reintentarEnSegundos = leerRetryAfter(error.response.headers['retry-after']);
+    if (codigo === 'acceso_bloqueado') {
+      return { tipo: 'bloqueado', reintentarEnSegundos };
+    }
+    if (codigo === 'limite_solicitudes') {
+      return { tipo: 'limiteSolicitudes', reintentarEnSegundos };
+    }
   }
   return { tipo: 'errorTecnico' };
 }
@@ -200,12 +312,37 @@ class AuthService {
     }
   }
 
+  // RF-01 CA1/CA4: registro publico, siempre MERCHANT; la sesion se guarda como en login.
+  async registrar(datos: RegistroForm): Promise<ResultadoRegistro> {
+    try {
+      const dispositivoId = await obtenerDispositivoIdRegistro(datos.correo);
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(obtenerUrlEndpoint('/api/v1/auth/registro'), {
+        ...datos,
+        // RF-01/RN 5.5.1: zona horaria de la cuenta, Ecuador UTC-5 por defecto.
+        zonaHoraria: 'America/Guayaquil',
+        dispositivoId,
+        tokenExpo: null,
+      });
+      const validacion = respuestaLoginSchema.safeParse(respuesta.data);
+      if (!validacion.success || validacion.data.datos.sesion.dispositivoId !== dispositivoId) {
+        return { tipo: 'errorTecnico' };
+      }
+
+      await guardarDispositivoIdCuenta(datos.correo, dispositivoId);
+      await guardarSesionSegura(validacion.data.datos.sesion);
+      return { tipo: 'exito' };
+    } catch (error) {
+      return mapearErrorRegistro(error);
+    }
+  }
+
   private async solicitarLogin(
     credenciales: LoginForm,
     confirmarCambioDispositivo: boolean,
   ): Promise<ResultadoAutenticacion> {
     try {
-      const dispositivoId = await obtenerDispositivoId();
+      const dispositivoId = await obtenerDispositivoIdLogin(credenciales.correo);
       const cliente = crearClienteApi();
       const respuesta = await cliente.post(obtenerUrlEndpoint('/api/v1/auth/login'), {
         correo: credenciales.correo,
@@ -219,6 +356,7 @@ class AuthService {
         return { tipo: 'errorTecnico' };
       }
 
+      await guardarDispositivoIdCuenta(credenciales.correo, dispositivoId);
       await guardarSesionSegura(validacion.data.datos.sesion);
       return { tipo: 'exito' };
     } catch (error) {

@@ -6,13 +6,22 @@ import { authService } from '@/services/auth.service';
 import * as SesionService from '@/services/sesion.service';
 
 const mockPost = jest.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
+const mockObtenerDispositivoIdLogin = jest.fn<(correo: string) => Promise<string>>(async () =>
+  '11111111-1111-4111-8111-111111111111',
+);
+const mockGuardarDispositivoIdCuenta = jest.fn<
+  (correo: string, dispositivoId: string) => Promise<void>
+>(async () => undefined);
 
 jest.mock('@/services/api/clienteApi', () => ({ crearClienteApi: () => ({ post: mockPost }) }));
 jest.mock('@/services/api/configuracionApi', () => ({
   obtenerUrlEndpoint: (ruta: string) => `https://api.example.test${ruta}`,
 }));
 jest.mock('@/services/dispositivo.service', () => ({
-  obtenerDispositivoId: async () => '11111111-1111-4111-8111-111111111111',
+  guardarDispositivoIdCuenta: (correo: string, dispositivoId: string) =>
+    mockGuardarDispositivoIdCuenta(correo, dispositivoId),
+  obtenerDispositivoIdLogin: (correo: string) => mockObtenerDispositivoIdLogin(correo),
+  obtenerDispositivoIdRegistro: async () => '11111111-1111-4111-8111-111111111111',
 }));
 
 const CREDENCIALES: LoginForm = {
@@ -69,6 +78,8 @@ const guardarSesion = jest
 describe('auth.service — mapeo de respuestas de autenticacion', () => {
   beforeEach(() => {
     mockPost.mockReset();
+    mockObtenerDispositivoIdLogin.mockClear();
+    mockGuardarDispositivoIdCuenta.mockClear();
     guardarSesion.mockClear();
     authService.cancelarCambioDispositivo();
   });
@@ -126,6 +137,7 @@ describe('auth.service — mapeo de respuestas de autenticacion', () => {
     const resultado = await authService.iniciarSesion(CREDENCIALES);
 
     expect(resultado).toStrictEqual({ tipo: 'credencialesIncorrectas' });
+    expect(mockGuardarDispositivoIdCuenta).not.toHaveBeenCalled();
   });
 
   test('RF-07 CA5: el codigo 401 sesion_revocada produce el estado de sesion revocada', async () => {
@@ -144,6 +156,11 @@ describe('auth.service — mapeo de respuestas de autenticacion', () => {
     const resultado = await authService.iniciarSesion(CREDENCIALES);
 
     expect(resultado).toStrictEqual({ tipo: 'exito' });
+    expect(mockObtenerDispositivoIdLogin).toHaveBeenCalledWith(CREDENCIALES.correo);
+    expect(mockGuardarDispositivoIdCuenta).toHaveBeenCalledWith(
+      CREDENCIALES.correo,
+      RESPUESTA_VALIDA.datos.sesion.dispositivoId,
+    );
     expect(guardarSesion).toHaveBeenCalledTimes(1);
     expect(guardarSesion).toHaveBeenCalledWith(RESPUESTA_VALIDA.datos.sesion);
   });

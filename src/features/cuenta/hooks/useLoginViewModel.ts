@@ -7,6 +7,7 @@ export type EstadoLoginUi =
   | 'inicial'
   | 'procesando'
   | 'credencialesIncorrectas'
+  | 'dispositivoEnUso'
   | 'bloqueado'
   | 'sinConexion'
   | 'limiteSolicitudes'
