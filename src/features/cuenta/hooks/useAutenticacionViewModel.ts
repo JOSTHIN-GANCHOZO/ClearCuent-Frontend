@@ -19,6 +19,7 @@ function resultadoParaLogin(resultado: ResultadoAutenticacion): ResultadoLoginUi
     };
   }
   if (resultado.tipo === 'credencialesIncorrectas') return 'credencialesIncorrectas';
+  if (resultado.tipo === 'dispositivoEnUso') return 'dispositivoEnUso';
   if (resultado.tipo === 'sinConexion') return 'sinConexion';
   return 'errorTecnico';
 }

@@ -13,5 +13,11 @@ export default function LoginRoute() {
     onSesionRevocada: () => router.replace('/sesion-revocada'),
   });
 
-  return <LoginScreen onIniciarSesion={iniciarSesion} />;
+  return (
+    <LoginScreen
+      // RF-01 CA1: habilita «Crear cuenta» con navegación real hacia el registro.
+      onCrearCuenta={() => router.push('/registro')}
+      onIniciarSesion={iniciarSesion}
+    />
+  );
 }

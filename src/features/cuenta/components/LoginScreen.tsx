@@ -33,6 +33,10 @@ type LoginScreenProps = {
 
 const MENSAJES: Partial<Record<EstadoLoginUi, { titulo: string; detalle?: string }>> = {
   credencialesIncorrectas: { titulo: 'Correo o contraseña incorrectos' },
+  dispositivoEnUso: {
+    titulo: 'No pudimos vincular esta cuenta al dispositivo',
+    detalle: 'Inténtalo nuevamente más tarde.',
+  },
   bloqueado: {
     titulo: 'Acceso bloqueado temporalmente',
     detalle: 'Después de cinco intentos fallidos, el acceso queda bloqueado durante 15 minutos.',
