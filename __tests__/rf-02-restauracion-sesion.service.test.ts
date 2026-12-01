@@ -146,8 +146,9 @@ describe('RF-02 REST — unidad lógica de SecureStore', () => {
     await expect(
       actualizarAccesoSeguro('access-nuevo', '2026-11-27T12:15:00.000Z'),
     ).resolves.toStrictEqual({ tipo: 'errorLimpieza' });
-    expect(mockSetItemAsync).toHaveBeenCalledTimes(2);
-    expect(mockDeleteItemAsync).toHaveBeenCalledTimes(4);
+    expect(mockSetItemAsync).toHaveBeenCalledTimes(4);
+    expect(mockSetItemAsync).toHaveBeenLastCalledWith('sesion.autenticacionEnProgreso', '1');
+    expect(mockDeleteItemAsync).toHaveBeenCalledTimes(5);
     expect(almacen.get('sesion.tokenAcceso')).toBe('access-nuevo');
     expect(await obtenerSesionSegura()).toStrictEqual({ tipo: 'inconsistente' });
   });

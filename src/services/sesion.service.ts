@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { z } from 'zod';
 
 export type DatosSesionSegura = {
   tokenAcceso: string;
@@ -6,6 +7,22 @@ export type DatosSesionSegura = {
   accesoExpiraEn: string;
   renovacionExpiraEn: string;
 };
+
+export type DatosPerfilSeguro = {
+  id: string;
+  nombre: string;
+  negocio: string;
+  correo: string;
+  rol: 'MERCHANT';
+  zonaHoraria: string;
+};
+
+export type ResultadoLecturaPerfil =
+  | { tipo: 'perfil'; perfil: DatosPerfilSeguro }
+  | { tipo: 'sinPerfil' }
+  | { tipo: 'perfilCorrupto' }
+  | { tipo: 'inconsistente' }
+  | { tipo: 'errorLectura' };
 
 export type ResultadoLecturaSesion =
   | { tipo: 'sinSesion' }
@@ -26,6 +43,21 @@ const CLAVES_SESION = {
   accesoExpiraEn: 'sesion.accesoExpiraEn',
   renovacionExpiraEn: 'sesion.renovacionExpiraEn',
 } as const;
+const CLAVE_PERFIL = 'sesion.perfil';
+const CLAVE_AUTENTICACION_EN_PROGRESO = 'sesion.autenticacionEnProgreso';
+const CLAVE_LOGOUT_EN_PROGRESO = 'sesion.logoutEnProgreso';
+const CLAVE_LIMPIEZA_PENDIENTE = 'sesion.limpiezaPendiente';
+const VALOR_AUTENTICACION_EN_PROGRESO = '1';
+const perfilSchema = z
+  .object({
+    id: z.string().uuid(),
+    nombre: z.string().min(1),
+    negocio: z.string().min(1),
+    correo: z.string().email(),
+    rol: z.literal('MERCHANT'),
+    zonaHoraria: z.string().min(1),
+  })
+  .strict();
 
 let colaSesion: Promise<void> = Promise.resolve();
 
@@ -73,16 +105,64 @@ async function leerClavesSinCola(): Promise<Record<keyof DatosSesionSegura, stri
   return { tokenAcceso, tokenRenovacion, accesoExpiraEn, renovacionExpiraEn };
 }
 
-async function limpiarSesionSinCola(): Promise<ResultadoLimpiezaSesion> {
-  await Promise.allSettled(
-    Object.values(CLAVES_SESION).map((clave) => SecureStore.deleteItemAsync(clave)),
+async function marcarAutenticacionEnProgresoSinCola(): Promise<void> {
+  await SecureStore.setItemAsync(
+    CLAVE_AUTENTICACION_EN_PROGRESO,
+    VALOR_AUTENTICACION_EN_PROGRESO,
   );
+  const marca = await SecureStore.getItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO);
+  if (marca !== VALOR_AUTENTICACION_EN_PROGRESO) {
+    throw new Error('marca_autenticacion_no_persistida');
+  }
+}
+
+async function intentarConservarMarcaSinCola(): Promise<void> {
   try {
-    const valores = await leerClavesSinCola();
-    return Object.values(valores).every((valor) => valor === null)
-      ? { tipo: 'limpiada' }
-      : { tipo: 'errorLimpieza' };
+    await marcarAutenticacionEnProgresoSinCola();
   } catch {
+    // RF-04 CA1: la operación igualmente reporta el error y nunca vuelve a exponer las claves.
+  }
+}
+
+async function existeMarcaAutenticacionSinCola(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO)) !== null;
+}
+
+async function existeBloqueoRecuperacionPerfilSinCola(): Promise<boolean> {
+  const marcas = await Promise.all([
+    SecureStore.getItemAsync(CLAVE_LOGOUT_EN_PROGRESO),
+    SecureStore.getItemAsync(CLAVE_LIMPIEZA_PENDIENTE),
+    SecureStore.getItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO),
+  ]);
+  return marcas.some((marca) => marca !== null);
+}
+
+async function limpiarSesionSinCola(): Promise<ResultadoLimpiezaSesion> {
+  try {
+    // RF-04 CA1: la marca bloquea lecturas durante una limpieza parcial o interrumpida.
+    await marcarAutenticacionEnProgresoSinCola();
+    const eliminaciones = await Promise.allSettled(
+      [...Object.values(CLAVES_SESION), CLAVE_PERFIL].map((clave) =>
+        SecureStore.deleteItemAsync(clave),
+      ),
+    );
+    const valores = await leerClavesSinCola();
+    const perfil = await SecureStore.getItemAsync(CLAVE_PERFIL);
+    if (
+      eliminaciones.some((eliminacion) => eliminacion.status === 'rejected') ||
+      Object.values(valores).some((valor) => valor !== null) ||
+      perfil !== null
+    ) {
+      throw new Error('sesion_no_eliminada');
+    }
+
+    await SecureStore.deleteItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO);
+    if (await existeMarcaAutenticacionSinCola()) {
+      throw new Error('marca_autenticacion_no_eliminada');
+    }
+    return { tipo: 'limpiada' };
+  } catch {
+    await intentarConservarMarcaSinCola();
     return { tipo: 'errorLimpieza' };
   }
 }
@@ -90,6 +170,9 @@ async function limpiarSesionSinCola(): Promise<ResultadoLimpiezaSesion> {
 export function obtenerSesionSegura(): Promise<ResultadoLecturaSesion> {
   return serializarOperacion(async () => {
     try {
+      // RF-04 CA1: una autenticación incompleta bloquea la exposición de cualquier token.
+      if (await existeMarcaAutenticacionSinCola()) return { tipo: 'inconsistente' };
+
       const valores = await leerClavesSinCola();
       const lista = Object.values(valores);
       if (lista.every((valor) => valor === null)) return { tipo: 'sinSesion' };
@@ -129,6 +212,101 @@ export function guardarSesionSegura(sesion: DatosSesionSegura): Promise<void> {
       // Operación interna sin cola: evita un bloqueo recursivo durante la compensación.
       await limpiarSesionSinCola();
       throw new Error('sesion_no_persistida');
+    }
+  });
+}
+
+export function guardarAutenticacionSegura(
+  sesion: DatosSesionSegura,
+  perfil: DatosPerfilSeguro,
+): Promise<void> {
+  return serializarOperacion(async () => {
+    const perfilValidado = perfilSchema.safeParse(perfil);
+    if (!perfilValidado.success) throw new Error('perfil_no_persistido');
+
+    const perfilSerializado = JSON.stringify(perfilValidado.data);
+    try {
+      // RF-02 CA4 / RF-04: sesión y perfil mínimo permanecen juntos en SecureStore.
+      await marcarAutenticacionEnProgresoSinCola();
+      await SecureStore.setItemAsync(CLAVES_SESION.tokenAcceso, sesion.tokenAcceso);
+      await SecureStore.setItemAsync(CLAVES_SESION.tokenRenovacion, sesion.tokenRenovacion);
+      await SecureStore.setItemAsync(CLAVES_SESION.accesoExpiraEn, sesion.accesoExpiraEn);
+      await SecureStore.setItemAsync(CLAVES_SESION.renovacionExpiraEn, sesion.renovacionExpiraEn);
+      await SecureStore.setItemAsync(CLAVE_PERFIL, perfilSerializado);
+
+      const valoresVerificados = await leerClavesSinCola();
+      const perfilVerificado = await SecureStore.getItemAsync(CLAVE_PERFIL);
+      if (
+        valoresVerificados.tokenAcceso !== sesion.tokenAcceso ||
+        valoresVerificados.tokenRenovacion !== sesion.tokenRenovacion ||
+        valoresVerificados.accesoExpiraEn !== sesion.accesoExpiraEn ||
+        valoresVerificados.renovacionExpiraEn !== sesion.renovacionExpiraEn ||
+        perfilVerificado !== perfilSerializado
+      ) {
+        throw new Error('autenticacion_no_verificada');
+      }
+
+      await SecureStore.deleteItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO);
+      if (await existeMarcaAutenticacionSinCola()) {
+        throw new Error('marca_autenticacion_no_eliminada');
+      }
+    } catch {
+      await intentarConservarMarcaSinCola();
+      throw new Error('sesion_no_persistida');
+    }
+  });
+}
+
+export function obtenerPerfilSeguro(): Promise<ResultadoLecturaPerfil> {
+  return serializarOperacion(async () => {
+    try {
+      // Enmienda A3/RF-04: ninguna recuperación se ofrece durante logout, limpieza o autenticación.
+      if (await existeBloqueoRecuperacionPerfilSinCola()) return { tipo: 'inconsistente' };
+
+      const valor = await SecureStore.getItemAsync(CLAVE_PERFIL);
+      if (valor === null) return { tipo: 'sinPerfil' };
+
+      const validacion = perfilSchema.safeParse(JSON.parse(valor) as unknown);
+      return validacion.success
+        ? { tipo: 'perfil', perfil: validacion.data }
+        : { tipo: 'perfilCorrupto' };
+    } catch (error) {
+      return error instanceof SyntaxError ? { tipo: 'perfilCorrupto' } : { tipo: 'errorLectura' };
+    }
+  });
+}
+
+export function guardarPerfilRecuperadoSeguro(perfil: DatosPerfilSeguro): Promise<void> {
+  return serializarOperacion(async () => {
+    const validacion = perfilSchema.safeParse(perfil);
+    if (!validacion.success) throw new Error('perfil_no_persistido');
+
+    try {
+      // Enmienda A3/RF-04: esta operación dedicada escribe y verifica solo sesion.perfil.
+      if (await existeBloqueoRecuperacionPerfilSinCola()) {
+        throw new Error('recuperacion_perfil_bloqueada');
+      }
+      const perfilActual = await SecureStore.getItemAsync(CLAVE_PERFIL);
+      if (perfilActual !== null) {
+        try {
+          if (perfilSchema.safeParse(JSON.parse(perfilActual) as unknown).success) {
+            throw new Error('perfil_ya_disponible');
+          }
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+        }
+      }
+      const clavesSesion = await leerClavesSinCola();
+      if (Object.values(clavesSesion).some((valor) => valor === null)) {
+        throw new Error('sesion_no_disponible');
+      }
+
+      const perfilSerializado = JSON.stringify(validacion.data);
+      await SecureStore.setItemAsync(CLAVE_PERFIL, perfilSerializado);
+      const perfilVerificado = await SecureStore.getItemAsync(CLAVE_PERFIL);
+      if (perfilVerificado !== perfilSerializado) throw new Error('perfil_no_verificado');
+    } catch {
+      throw new Error('perfil_no_persistido');
     }
   });
 }

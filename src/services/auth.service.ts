@@ -10,7 +10,7 @@ import {
   obtenerDispositivoIdLogin,
   obtenerDispositivoIdRegistro,
 } from '@/services/dispositivo.service';
-import { esFechaIsoUtcValida, guardarSesionSegura } from '@/services/sesion.service';
+import { esFechaIsoUtcValida, guardarAutenticacionSegura } from '@/services/sesion.service';
 
 const respuestaLoginSchema = z
   .object({
@@ -330,7 +330,10 @@ class AuthService {
       }
 
       await guardarDispositivoIdCuenta(datos.correo, dispositivoId);
-      await guardarSesionSegura(validacion.data.datos.sesion);
+      await guardarAutenticacionSegura(
+        validacion.data.datos.sesion,
+        validacion.data.datos.usuario,
+      );
       return { tipo: 'exito' };
     } catch (error) {
       return mapearErrorRegistro(error);
@@ -357,7 +360,10 @@ class AuthService {
       }
 
       await guardarDispositivoIdCuenta(credenciales.correo, dispositivoId);
-      await guardarSesionSegura(validacion.data.datos.sesion);
+      await guardarAutenticacionSegura(
+        validacion.data.datos.sesion,
+        validacion.data.datos.usuario,
+      );
       return { tipo: 'exito' };
     } catch (error) {
       return mapearError(error);

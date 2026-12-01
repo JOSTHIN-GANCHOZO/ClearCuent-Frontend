@@ -1,0 +1,41 @@
+import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
+
+type NombreIcono =
+  | 'abono'
+  | 'campana'
+  | 'catalogo'
+  | 'chevron'
+  | 'clientes'
+  | 'egreso'
+  | 'info'
+  | 'logout'
+  | 'panel'
+  | 'perfil'
+  | 'privacidad'
+  | 'reloj'
+  | 'venta'
+  | 'wallet';
+
+type IconoLineaProps = { color: string; nombre: NombreIcono; size?: number };
+
+export function IconoLinea({ color, nombre, size = 20 }: IconoLineaProps) {
+  const comunes = { fill: 'none', stroke: color, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, strokeWidth: 1.8 };
+  return (
+    <Svg accessible={false} height={size} viewBox="0 0 24 24" width={size}>
+      {nombre === 'venta' && <><Path {...comunes} d="M4 3v18l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V3l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><Line {...comunes} x1="8" x2="16" y1="9" y2="9" /><Line {...comunes} x1="8" x2="14" y1="14" y2="14" /></>}
+      {nombre === 'abono' && <><Rect {...comunes} height="14" rx="2" width="20" x="2" y="5" /><Line {...comunes} x1="2" x2="22" y1="10" y2="10" /><Path {...comunes} d="m10 16 2-2 2 2M12 14v5" /></>}
+      {nombre === 'clientes' && <><Circle {...comunes} cx="9" cy="8" r="4" /><Path {...comunes} d="M3 21v-2a6 6 0 0 1 12 0v2M17 4a4 4 0 0 1 0 8M18 15a5 5 0 0 1 4 5" /></>}
+      {nombre === 'egreso' && <Path {...comunes} d="M12 5v14m0 0-6-6m6 6 6-6" />}
+      {nombre === 'catalogo' && <><Rect {...comunes} height="7" rx="1" width="7" x="3" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="3" y="14" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="14" /></>}
+      {nombre === 'campana' && <><Path {...comunes} d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6" /><Path {...comunes} d="M10 19a2 2 0 0 0 4 0" /></>}
+      {nombre === 'panel' && <><Rect {...comunes} height="18" rx="2" width="18" x="3" y="3" /><Line {...comunes} x1="3" x2="21" y1="9" y2="9" /><Line {...comunes} x1="9" x2="9" y1="9" y2="21" /></>}
+      {nombre === 'perfil' && <><Circle {...comunes} cx="12" cy="8" r="5" /><Path {...comunes} d="M4 21a8 8 0 0 1 16 0" /></>}
+      {nombre === 'wallet' && <><Rect {...comunes} height="13" rx="2.5" width="18" x="3" y="6" /><Line {...comunes} x1="3" x2="21" y1="10" y2="10" /><Circle cx="16.5" cy="14.5" fill={color} r="1.2" /></>}
+      {nombre === 'reloj' && <><Circle {...comunes} cx="12" cy="12" r="9" /><Path {...comunes} d="M12 7v5l3.5 2" /></>}
+      {nombre === 'privacidad' && <><Path {...comunes} d="m12 3 7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" /><Polyline {...comunes} points="9 12 11 14 15 10" /></>}
+      {nombre === 'logout' && <><Path {...comunes} d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /><Path {...comunes} d="M12 12h8m-3-3 3 3-3 3" /></>}
+      {nombre === 'info' && <><Circle {...comunes} cx="12" cy="12" r="9" /><Line {...comunes} x1="12" x2="12" y1="11" y2="16" /><Circle cx="12" cy="7.8" fill={color} r="1" /></>}
+      {nombre === 'chevron' && <Polyline {...comunes} points="9 6 15 12 9 18" />}
+    </Svg>
+  );
+}

@@ -43,7 +43,7 @@ const RESPUESTA_VALIDA = {
       id: '33333333-3333-4333-8333-333333333333',
       nombre: 'Comerciante sintetico',
       negocio: 'Negocio sintetico',
-      rol: 'MERCHANT',
+      rol: 'MERCHANT' as const,
       zonaHoraria: 'America/Guayaquil',
     },
   },
@@ -71,8 +71,8 @@ function crearErrorAxios(
   );
 }
 
-const guardarSesion = jest
-  .spyOn(SesionService, 'guardarSesionSegura')
+const guardarAutenticacion = jest
+  .spyOn(SesionService, 'guardarAutenticacionSegura')
   .mockResolvedValue(undefined);
 
 describe('auth.service — mapeo de respuestas de autenticacion', () => {
@@ -80,7 +80,7 @@ describe('auth.service — mapeo de respuestas de autenticacion', () => {
     mockPost.mockReset();
     mockObtenerDispositivoIdLogin.mockClear();
     mockGuardarDispositivoIdCuenta.mockClear();
-    guardarSesion.mockClear();
+    guardarAutenticacion.mockClear();
     authService.cancelarCambioDispositivo();
   });
 
@@ -150,7 +150,7 @@ describe('auth.service — mapeo de respuestas de autenticacion', () => {
     expect(resultado).toStrictEqual({ tipo: 'sesionRevocada' });
   });
 
-  test('RF-02 CA4: un login valido persiste la sesion emitida por el servidor', async () => {
+  test('RF-02 CA4: un login valido persiste juntos la sesion y el perfil minimo', async () => {
     mockPost.mockResolvedValueOnce({ data: RESPUESTA_VALIDA });
 
     const resultado = await authService.iniciarSesion(CREDENCIALES);
@@ -161,7 +161,10 @@ describe('auth.service — mapeo de respuestas de autenticacion', () => {
       CREDENCIALES.correo,
       RESPUESTA_VALIDA.datos.sesion.dispositivoId,
     );
-    expect(guardarSesion).toHaveBeenCalledTimes(1);
-    expect(guardarSesion).toHaveBeenCalledWith(RESPUESTA_VALIDA.datos.sesion);
+    expect(guardarAutenticacion).toHaveBeenCalledTimes(1);
+    expect(guardarAutenticacion).toHaveBeenCalledWith(
+      RESPUESTA_VALIDA.datos.sesion,
+      RESPUESTA_VALIDA.datos.usuario,
+    );
   });
 });
