@@ -52,7 +52,7 @@ const RESPUESTA_VALIDA = {
       id: '33333333-3333-4333-8333-333333333333',
       nombre: DATOS.nombre,
       negocio: DATOS.negocio,
-      rol: 'MERCHANT',
+      rol: 'MERCHANT' as const,
       zonaHoraria: 'America/Guayaquil',
     },
   },
@@ -81,8 +81,8 @@ function crearErrorAxios(
   );
 }
 
-const guardarSesion = jest
-  .spyOn(SesionService, 'guardarSesionSegura')
+const guardarAutenticacion = jest
+  .spyOn(SesionService, 'guardarAutenticacionSegura')
   .mockResolvedValue(undefined);
 
 describe('authService.registrar — RF-01 CA1 a CA4', () => {
@@ -90,7 +90,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     mockPost.mockReset();
     mockObtenerDispositivoIdRegistro.mockClear();
     mockGuardarDispositivoIdCuenta.mockClear();
-    guardarSesion.mockClear();
+    guardarAutenticacion.mockClear();
   });
 
   afterEach(() => {
@@ -105,8 +105,11 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     expect(resultado).toStrictEqual({ tipo: 'exito' });
     expect(mockObtenerDispositivoIdRegistro).toHaveBeenCalledWith(DATOS.correo);
     expect(mockGuardarDispositivoIdCuenta).toHaveBeenCalledWith(DATOS.correo, DISPOSITIVO_ID);
-    expect(guardarSesion).toHaveBeenCalledTimes(1);
-    expect(guardarSesion).toHaveBeenCalledWith(RESPUESTA_VALIDA.datos.sesion);
+    expect(guardarAutenticacion).toHaveBeenCalledTimes(1);
+    expect(guardarAutenticacion).toHaveBeenCalledWith(
+      RESPUESTA_VALIDA.datos.sesion,
+      RESPUESTA_VALIDA.datos.usuario,
+    );
   });
 
   test('RF-01 CA1: el payload fija MERCHANT por omision, zona horaria y tokenExpo nulo', async () => {
@@ -139,7 +142,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     const resultado = await authService.registrar(DATOS);
 
     expect(resultado).toStrictEqual({ tipo: 'errorTecnico' });
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 
   test('RF-01 CA4: una respuesta con rol ADMIN se rechaza sin guardar sesion', async () => {
@@ -153,7 +156,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     });
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'errorTecnico' });
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 
   test('RF-01 CA2: 409 correo_ya_registrado no devuelve datos de la otra cuenta', async () => {
@@ -165,7 +168,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     );
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'correoYaRegistrado' });
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 
   test('RF-01 CA2: 409 token_expo_en_uso se mapea sin revelar el dispositivo ajeno', async () => {
@@ -186,7 +189,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'dispositivoEnUso' });
     expect(mockGuardarDispositivoIdCuenta).not.toHaveBeenCalled();
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 
   test('RF-01 CA3: 400 datos_invalidos se mapea sin devolver detalles del servidor', async () => {
@@ -224,7 +227,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     mockPost.mockRejectedValueOnce(new AxiosError('red caida sintetica', 'ERR_NETWORK', config));
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'sinConexion' });
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 
   test('RF-01 CA2: un cuerpo de error inesperado no revela el mensaje del servidor', async () => {
@@ -246,6 +249,6 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     );
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'errorTecnico' });
-    expect(guardarSesion).not.toHaveBeenCalled();
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
   });
 });

@@ -1,21 +1,42 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useRef } from 'react';
+import { AccessibilityInfo, findNodeHandle, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
 import { colores } from '@/shared/theme/colores';
 
 export function PanelLimitadoScreen() {
+  const { altura } = useBarraInferior();
+  const tituloRef = useRef<number | null | undefined>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      const frame = requestAnimationFrame(() => {
+        if (tituloRef.current) AccessibilityInfo.setAccessibilityFocus(tituloRef.current);
+      });
+      return () => cancelAnimationFrame(frame);
+    }, []),
+  );
+
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
+    <SafeAreaView edges={['top']} style={styles.seguro}>
       <ScrollView
-        contentContainerStyle={styles.contenido}
+        contentContainerStyle={[styles.contenido, { paddingBottom: Math.max(28, altura + 16) }]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.marca}>
-          <LogoClearCuent />
+        <View style={styles.encabezado}>
+          <LogoClearCuent compacto />
         </View>
 
-        <Text accessibilityRole="header" style={styles.titulo}>
+        <Text
+          accessibilityRole="header"
+          ref={(elemento) => {
+            tituloRef.current = findNodeHandle(elemento);
+          }}
+          style={styles.titulo}
+        >
           Panel
         </Text>
 
@@ -46,9 +67,9 @@ const styles = StyleSheet.create({
   contenido: {
     flexGrow: 1,
     paddingHorizontal: 22,
-    paddingVertical: 28,
+    paddingTop: 28,
   },
-  marca: { alignItems: 'center' },
+  encabezado: { alignItems: 'center' },
   titulo: {
     color: colores.verdeProfundo,
     fontSize: 28,

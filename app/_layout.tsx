@@ -16,7 +16,8 @@ export default function RootLayout() {
             headerShown: false,
           }}
         >
-          <Stack.Screen name="panel" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="recuperar-perfil" />
         </Stack>
       </ProveedorSesion>
     </SafeAreaProvider>
