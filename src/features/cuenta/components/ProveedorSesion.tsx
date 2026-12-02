@@ -5,9 +5,22 @@ import { usePathname, useRouter } from 'expo-router';
 import { RestauracionSesionScreen } from '@/features/cuenta/components/RestauracionSesionScreen';
 import { useRestauracionSesionViewModel } from '@/features/cuenta/hooks/useRestauracionSesionViewModel';
 import { suscribirEventosSesion } from '@/services/api/eventosSesion';
-import { limpiarSesionSeguraVerificada } from '@/services/sesion.service';
+import {
+  reanudarLogoutTemporal,
+  type ResultadoLogoutTemporal,
+} from '@/services/logout.service';
+import {
+  limpiarSesionSeguraVerificada,
+  obtenerEstadoPreparacionLogout,
+} from '@/services/sesion.service';
 
-type EstadoCierre = 'inactivo' | 'limpiando' | 'esperandoDestino' | 'errorLimpieza';
+type EstadoCierre =
+  | 'inactivo'
+  | 'cierreEnProgreso'
+  | 'limpiando'
+  | 'esperandoDestino'
+  | 'errorLimpieza'
+  | 'cierreSinConfirmar';
 type DestinoCierre = '/login' | '/sesion-revocada';
 
 // RF-01 CA1: registro y confirmacion no exponen datos privados; la puerta se activa al ir al panel.
@@ -24,7 +37,12 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
   const [estadoCierre, setEstadoCierre] = useState<EstadoCierre>('inactivo');
+  const [reintentandoCierre, setReintentandoCierre] = useState(false);
+  const [verificandoMarcas, setVerificandoMarcas] = useState(true);
   const flujoActivoRef = useRef(false);
+  const reintentandoCierreRef = useRef(false);
+  const cierreLogoutActivoRef = useRef(false);
+  const marcasVerificadasRef = useRef(false);
   const montadoRef = useRef(false);
   const generacionRef = useRef(0);
   const destinoCierreRef = useRef<DestinoCierre>('/login');
@@ -47,6 +65,7 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
       const generacion = ++generacionRef.current;
       destinoCierreRef.current = destino;
       flujoActivoRef.current = true;
+      cierreLogoutActivoRef.current = false;
       setEstadoCierre('limpiando');
 
       const resultado = limpiezaVerificada
@@ -65,6 +84,41 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     [router],
   );
 
+  const reintentarCierre = useCallback(async () => {
+    if (reintentandoCierreRef.current) return;
+    reintentandoCierreRef.current = true;
+    setReintentandoCierre(true);
+
+    try {
+      let resultado: ResultadoLogoutTemporal;
+      try {
+        resultado = await reanudarLogoutTemporal();
+      } catch {
+        resultado = { tipo: 'errorTecnico' };
+      }
+      if (!montadoRef.current) return;
+      if (resultado.tipo === 'exito' || resultado.tipo === 'errorLimpieza') return;
+      if (resultado.tipo === 'sinConexion') return;
+
+      // RF-04: 429 o token inválido cancelan la marca; solo entonces se libera la app.
+      const preparacion = await obtenerEstadoPreparacionLogout();
+      if (!montadoRef.current) return;
+      if (preparacion.tipo === 'normal') {
+        cierreLogoutActivoRef.current = false;
+        setEstadoCierre('inactivo');
+      } else if (
+        preparacion.tipo === 'limpiezaPendiente' ||
+        preparacion.tipo === 'inconsistente'
+      ) {
+        cierreLogoutActivoRef.current = false;
+        await cerrarSesion('/login', false);
+      }
+    } finally {
+      reintentandoCierreRef.current = false;
+      if (montadoRef.current) setReintentandoCierre(false);
+    }
+  }, [cerrarSesion]);
+
   useEffect(() => {
     montadoRef.current = true;
     return () => {
@@ -72,6 +126,40 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
       generacionRef.current += 1;
     };
   }, []);
+
+  useEffect(() => {
+    if (requierePuerta || marcasVerificadasRef.current) {
+      setVerificandoMarcas(false);
+      return;
+    }
+
+    // RF-04: un arranque público también debe respetar logout o limpieza pendientes.
+    let activo = true;
+    void (async () => {
+      const preparacion = await obtenerEstadoPreparacionLogout().catch(() => null);
+      if (!activo) return;
+      if (preparacion === null || preparacion.tipo === 'errorLectura') {
+        cierreLogoutActivoRef.current = true;
+        setEstadoCierre('cierreSinConfirmar');
+      } else if (preparacion.tipo === 'logoutEnProgreso') {
+        cierreLogoutActivoRef.current = true;
+        setEstadoCierre('cierreSinConfirmar');
+      } else if (
+        preparacion.tipo === 'limpiezaPendiente' ||
+        preparacion.tipo === 'inconsistente'
+      ) {
+        // Una limpieza interrumpida se resuelve con la misma limpieza verificada del ViewModel.
+        await cerrarSesion('/login', false);
+      } else {
+        marcasVerificadasRef.current = true;
+      }
+      if (activo) setVerificandoMarcas(false);
+    })();
+
+    return () => {
+      activo = false;
+    };
+  }, [cerrarSesion, requierePuerta]);
 
   useEffect(() => {
     pathnameActualRef.current = pathname;
@@ -103,11 +191,40 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     () =>
       suscribirEventosSesion((evento) => {
         if (flujoActivoRef.current) return;
+        const cierreLogoutActivo = cierreLogoutActivoRef.current;
+
         if (evento.tipo === 'errorLimpieza') {
+          // Un fallo ajeno no puede sustituir el bloqueo de un logout aún no confirmado.
+          if (cierreLogoutActivo && evento.origen !== 'logout') return;
+          cierreLogoutActivoRef.current = false;
           flujoActivoRef.current = true;
           destinoCierreRef.current = '/login';
           generacionRef.current += 1;
           setEstadoCierre('errorLimpieza');
+          return;
+        }
+        if (evento.tipo === 'cierreIniciado') {
+          cierreLogoutActivoRef.current = true;
+          setEstadoCierre('cierreEnProgreso');
+          return;
+        }
+        if (evento.tipo === 'cierreCancelado') {
+          cierreLogoutActivoRef.current = false;
+          setEstadoCierre('inactivo');
+          return;
+        }
+        if (evento.tipo === 'cierreSinConfirmar') {
+          // RF-04: mientras el servidor no confirme, ninguna ruta puede seguir navegando.
+          cierreLogoutActivoRef.current = true;
+          setEstadoCierre('cierreSinConfirmar');
+          return;
+        }
+        if (
+          evento.tipo === 'requiereLogin' &&
+          cierreLogoutActivo &&
+          evento.origen !== 'logout'
+        ) {
+          // Solo una confirmación del logout o una sesión revocada liberan este bloqueo.
           return;
         }
 
@@ -126,7 +243,11 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     }
   }, [esProtegida, estadoCierre, restauracion.estado, router]);
 
-  if (estadoCierre === 'limpiando' || estadoCierre === 'esperandoDestino') {
+  if (
+    estadoCierre === 'cierreEnProgreso' ||
+    estadoCierre === 'limpiando' ||
+    estadoCierre === 'esperandoDestino'
+  ) {
     return <RestauracionSesionScreen estado="verificando" />;
   }
   if (estadoCierre === 'errorLimpieza') {
@@ -136,6 +257,18 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
         onReintentar={() => void cerrarSesion(destinoCierreRef.current, false)}
       />
     );
+  }
+  if (estadoCierre === 'cierreSinConfirmar') {
+    return (
+      <RestauracionSesionScreen
+        estado="cierreSinConfirmar"
+        onReintentar={() => void reintentarCierre()}
+        procesando={reintentandoCierre}
+      />
+    );
+  }
+  if (!requierePuerta && verificandoMarcas) {
+    return <RestauracionSesionScreen estado="verificando" />;
   }
 
   if (!requierePuerta) return children;

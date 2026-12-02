@@ -68,6 +68,13 @@ function obtenerContenido(
             : 'Ya puedes volver a intentarlo.',
         semantica: 'advertencia',
       };
+    case 'cierreSinConfirmar':
+      return {
+        titulo: 'Cierre de sesión sin confirmar',
+        detalle:
+          'No pudimos confirmar que tu sesión se cerró. Conéctate a internet y vuelve a intentarlo. No se borrará nada hasta confirmarlo.',
+        semantica: 'advertencia',
+      };
     case 'errorLimpieza':
       return {
         titulo: 'No pudimos cerrar la sesión',

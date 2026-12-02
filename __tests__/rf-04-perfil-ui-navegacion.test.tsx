@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
-import { AccessibilityInfo, BackHandler, Text } from 'react-native';
+import { AccessibilityInfo, Alert, BackHandler, Text } from 'react-native';
 
 import PanelRoute from '../app/(tabs)/panel';
 import PerfilRoute from '../app/(tabs)/perfil';
@@ -55,7 +55,11 @@ const preparar = PerfilSesionService.prepararRecuperacionPerfil as jest.MockedFu
 const recuperar = PerfilSesionService.recuperarPerfilSesion as jest.MockedFunction<
   typeof PerfilSesionService.recuperarPerfilSesion
 >;
-const mockUsePerfil = usePerfilViewModel as jest.MockedFunction<typeof usePerfilViewModel>;
+type RetornoPerfilPrueba = Pick<ReturnType<typeof usePerfilViewModel>, 'estado' | 'reintentar'> &
+  Partial<Pick<ReturnType<typeof usePerfilViewModel>, 'cerrarSesion' | 'estadoLogout'>>;
+const mockUsePerfil = usePerfilViewModel as unknown as jest.MockedFunction<
+  () => RetornoPerfilPrueba
+>;
 const reintentarPerfil = jest.fn(async () => undefined);
 
 const PERFIL_SINTETICO = {
@@ -110,7 +114,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.queryByText(/Accesos rápidos/)).toBeNull();
   });
 
-  test('RF-04 CA1: Perfil listo se renderiza sin Volver y con controles futuros inactivos', async () => {
+  test('RF-04 CA1: Perfil listo habilita logout temporal y mantiene eliminación inactiva', async () => {
     mockUsePerfil.mockReturnValueOnce({
       estado: {
         tipo: 'listo',
@@ -133,9 +137,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
 
     expect(vista.getByRole('header', { name: 'Perfil' })).toBeOnTheScreen();
     expect(vista.queryByRole('button', { name: /Volver/ })).toBeNull();
-    expect(vista.getByText('Cerrar sesión').parent?.parent).toHaveProp('accessibilityState', {
-      disabled: true,
-    });
+    expect(vista.getByRole('button', { name: /Cerrar sesión/ })).toBeEnabled();
     // La fila de riesgo es el contenedor accesible directo del texto (a diferencia de FilaAjuste).
     expect(vista.getByText('Eliminar cuenta').parent).toBeDisabled();
   });
@@ -172,16 +174,65 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.getByText('Privacidad y términos')).toBeOnTheScreen();
     expect(vista.getByText('Privacidad y términos').parent?.parent).toHaveProp(
       'accessibilityState',
-      { disabled: true },
+      expect.objectContaining({ disabled: true }),
     );
     expect(vista.getByText('Próximamente')).toBeOnTheScreen();
     expect(
-      vista.getByText('Disponible cuando el cierre seguro esté habilitado.'),
+      vista.getByText('Revoca esta sesión y vuelve al inicio.'),
     ).toBeOnTheScreen();
     expect(
       vista.getByText('Disponible cuando la eliminación segura esté habilitada.'),
     ).toBeOnTheScreen();
     expect(vista.getByText('barra-visible')).toBeOnTheScreen();
+  });
+
+  test('RF-04 CA1: logout exige confirmación antes de iniciar la revocación', async () => {
+    const cerrarSesion = jest.fn(async () => undefined);
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation((_titulo, _mensaje, botones) => {
+      botones?.find((boton) => boton.text === 'Cerrar sesión')?.onPress?.();
+    });
+    mockUsePerfil.mockReturnValueOnce({
+      cerrarSesion,
+      estado: { tipo: 'listo', perfil: PERFIL_SINTETICO },
+      estadoLogout: { tipo: 'inactivo' },
+      reintentar: reintentarPerfil,
+    });
+    const vista = await render(
+      <ProveedorBarraInferior>
+        <PerfilScreen onRecuperar={jest.fn()} />
+      </ProveedorBarraInferior>,
+    );
+
+    fireEvent.press(vista.getByRole('button', { name: /Cerrar sesión/ }));
+    expect(alerta).toHaveBeenCalledWith(
+      '¿Cerrar sesión?',
+      expect.stringContaining('Necesitas conexión'),
+      expect.arrayContaining([
+        expect.objectContaining({ text: 'Cancelar', style: 'cancel' }),
+        expect.objectContaining({ text: 'Cerrar sesión', style: 'destructive' }),
+      ]),
+    );
+    expect(cerrarSesion).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['procesando', 'Cerrando sesión de forma segura…'],
+    ['sinConexion', 'Conéctate a internet para cerrar sesión.'],
+    ['errorLimpieza', 'La sesión fue bloqueada, pero falta terminar la limpieza local.'],
+  ] as const)('RF-04 CA1/RNF-14: anuncia el estado %s del logout', async (tipo, mensaje) => {
+    mockUsePerfil.mockReturnValue({
+      cerrarSesion: jest.fn(async () => undefined),
+      estado: { tipo: 'listo', perfil: PERFIL_SINTETICO },
+      estadoLogout: { tipo },
+      reintentar: reintentarPerfil,
+    });
+    const vista = await render(
+      <ProveedorBarraInferior>
+        <PerfilScreen onRecuperar={jest.fn()} />
+      </ProveedorBarraInferior>,
+    );
+
+    expect(vista.getByText(mensaje)).toHaveProp('accessibilityLiveRegion', 'polite');
   });
 
   test.each([

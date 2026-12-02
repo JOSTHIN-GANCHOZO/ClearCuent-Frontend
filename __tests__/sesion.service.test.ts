@@ -4,9 +4,13 @@ import * as SecureStore from 'expo-secure-store';
 import {
   guardarAutenticacionSegura,
   guardarSesionSegura,
+  cancelarLogoutEnProgresoSeguro,
   limpiarSesionSegura,
   limpiarSesionSeguraVerificada,
+  marcarLimpiezaPendienteSeguro,
+  marcarLogoutEnProgresoSeguro,
   obtenerPerfilSeguro,
+  obtenerEstadoPreparacionLogout,
   obtenerSesionSegura,
   type DatosSesionSegura,
 } from '@/services/sesion.service';
@@ -16,6 +20,7 @@ import {
 const mockAlmacen = new Map<string, string>();
 let claveEscrituraFallida: string | undefined;
 let claveLecturaCorrupta: string | undefined;
+let claveLecturaFallida: string | undefined;
 let claveNoEliminada: string | undefined;
 const mockSetItem = jest.fn(async (clave: string, valor: string): Promise<void> => {
   if (clave === claveEscrituraFallida) {
@@ -25,6 +30,7 @@ const mockSetItem = jest.fn(async (clave: string, valor: string): Promise<void> 
   mockAlmacen.set(clave, valor);
 });
 const mockGetItem = jest.fn(async (clave: string): Promise<string | null> => {
+  if (clave === claveLecturaFallida) throw new Error('fallo de lectura sintetico');
   if (clave === claveLecturaCorrupta) return 'valor-corrupto-sintetico';
   return mockAlmacen.get(clave) ?? null;
 });
@@ -59,6 +65,7 @@ describe('sesion.service — persistencia segura', () => {
     mockAlmacen.clear();
     claveEscrituraFallida = undefined;
     claveLecturaCorrupta = undefined;
+    claveLecturaFallida = undefined;
     claveNoEliminada = undefined;
     jest.clearAllMocks();
   });
@@ -197,7 +204,7 @@ describe('sesion.service — persistencia segura', () => {
     await expect(guardarSesionSegura(SESION)).rejects.toThrow('sesion_no_persistida');
 
     expect(mockSetItem).toHaveBeenCalledTimes(2);
-    expect(mockDeleteItem).toHaveBeenCalledTimes(6);
+    expect(mockDeleteItem).toHaveBeenCalledTimes(8);
     expect(mockAlmacen.size).toBe(0);
     expect(mockAlmacen.has('sesion.autenticacionEnProgreso')).toBe(false);
     expect(await SecureStore.getItemAsync('sesion.tokenAcceso')).toBeNull();
@@ -208,7 +215,70 @@ describe('sesion.service — persistencia segura', () => {
 
     await limpiarSesionSegura();
 
-    expect(mockDeleteItem).toHaveBeenCalledTimes(7);
+    expect(mockDeleteItem).toHaveBeenCalledTimes(9);
     expect(mockAlmacen.size).toBe(0);
+  });
+
+  test.each([
+    ['sesion.logoutEnProgreso', 'logoutEnProgreso'],
+    ['sesion.limpiezaPendiente', 'limpiezaPendiente'],
+    ['sesion.autenticacionEnProgreso', 'autenticacionEnProgreso'],
+  ] as const)('RF-04 parcial: reconoce la marca %s sin iniciar limpieza', async (clave, tipo) => {
+    mockAlmacen.set(clave, '1');
+
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo });
+    expect(mockDeleteItem).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: transición interrumpida con logout y limpieza continúa como limpieza pendiente', async () => {
+    mockAlmacen.set('sesion.logoutEnProgreso', '1');
+    mockAlmacen.set('sesion.limpiezaPendiente', '1');
+
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'limpiezaPendiente' });
+  });
+
+  test('RF-04 CA1: autenticación combinada con logout sigue siendo inconsistente', async () => {
+    mockAlmacen.set('sesion.logoutEnProgreso', '1');
+    mockAlmacen.set('sesion.autenticacionEnProgreso', '1');
+
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'inconsistente' });
+  });
+
+  test('RF-04 parcial: ausencia de marcas conserva estado normal sin escribir ni borrar', async () => {
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'normal' });
+    expect(mockSetItem).not.toHaveBeenCalled();
+    expect(mockDeleteItem).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 parcial: fallo de lectura no inicia limpieza ni altera el almacén', async () => {
+    claveLecturaFallida = 'sesion.logoutEnProgreso';
+
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'errorLectura' });
+    expect(mockSetItem).not.toHaveBeenCalled();
+    expect(mockDeleteItem).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: la marca de logout se persiste, verifica y puede cancelarse', async () => {
+    await marcarLogoutEnProgresoSeguro();
+    expect(mockAlmacen.get('sesion.logoutEnProgreso')).toBe('1');
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'logoutEnProgreso' });
+
+    await cancelarLogoutEnProgresoSeguro();
+    expect(mockAlmacen.has('sesion.logoutEnProgreso')).toBe(false);
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'normal' });
+  });
+
+  test('RF-04 CA1: una marca previa impide iniciar otro logout', async () => {
+    mockAlmacen.set('sesion.limpiezaPendiente', '1');
+    await expect(marcarLogoutEnProgresoSeguro()).rejects.toThrow('logout_bloqueado');
+    expect(mockAlmacen.has('sesion.logoutEnProgreso')).toBe(false);
+  });
+
+  test('RF-04 CA1: marca limpieza pendiente antes de la limpieza verificada', async () => {
+    mockAlmacen.set('sesion.logoutEnProgreso', '1');
+    await marcarLimpiezaPendienteSeguro();
+    expect(mockAlmacen.get('sesion.limpiezaPendiente')).toBe('1');
+    expect(mockAlmacen.has('sesion.logoutEnProgreso')).toBe(false);
+    await expect(obtenerEstadoPreparacionLogout()).resolves.toEqual({ tipo: 'limpiezaPendiente' });
   });
 });
