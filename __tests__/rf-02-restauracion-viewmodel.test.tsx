@@ -4,18 +4,27 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { useRestauracionSesionViewModel } from '@/features/cuenta/hooks/useRestauracionSesionViewModel';
 import { authService } from '@/services/auth.service';
 import * as EventosSesion from '@/services/api/eventosSesion';
+import * as LogoutService from '@/services/logout.service';
 import * as SesionService from '@/services/sesion.service';
 
 jest.mock('@/services/sesion.service', () => ({
   obtenerSesionSegura: jest.fn(),
+  obtenerEstadoPreparacionLogout: jest.fn(),
   limpiarSesionSeguraVerificada: jest.fn(),
   actualizarAccesoSeguro: jest.fn(),
 }));
+jest.mock('@/services/logout.service', () => ({ reanudarLogoutTemporal: jest.fn() }));
 jest.mock('@/services/auth.service', () => ({ authService: { renovarSesion: jest.fn() } }));
 jest.mock('@/services/api/eventosSesion', () => ({ emitirSesionRevocada: jest.fn() }));
 
 const obtener = SesionService.obtenerSesionSegura as jest.MockedFunction<
   typeof SesionService.obtenerSesionSegura
+>;
+const obtenerPreparacion = SesionService.obtenerEstadoPreparacionLogout as jest.MockedFunction<
+  typeof SesionService.obtenerEstadoPreparacionLogout
+>;
+const reanudarLogout = LogoutService.reanudarLogoutTemporal as jest.MockedFunction<
+  typeof LogoutService.reanudarLogoutTemporal
 >;
 const limpiar = SesionService.limpiarSesionSeguraVerificada as jest.MockedFunction<
   typeof SesionService.limpiarSesionSeguraVerificada
@@ -47,6 +56,8 @@ describe('RF-02 REST — orquestación del arranque', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-11-27T12:00:00.000Z'));
     jest.clearAllMocks();
+    obtenerPreparacion.mockResolvedValue({ tipo: 'normal' });
+    reanudarLogout.mockResolvedValue({ tipo: 'errorTecnico' });
     limpiar.mockResolvedValue({ tipo: 'limpiada' });
     actualizar.mockResolvedValue({ tipo: 'actualizada' });
   });
@@ -63,6 +74,80 @@ describe('RF-02 REST — orquestación del arranque', () => {
     expect(renovar).not.toHaveBeenCalled();
     expect(onPanel).not.toHaveBeenCalled();
     expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: logout interrumpido se reanuda antes de restaurar la sesión', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    reanudarLogout.mockResolvedValue({ tipo: 'exito' });
+
+    const { result, onLogin } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('inicio'));
+    expect(reanudarLogout).toHaveBeenCalledTimes(1);
+    expect(obtener).not.toHaveBeenCalled();
+    // El servicio emite el evento global; el ViewModel no compite por la navegación.
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: limpieza pendiente se completa sin repetir la revocación', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'limpiezaPendiente' });
+
+    const { onLogin } = await montar();
+    await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+    expect(limpiar).toHaveBeenCalledTimes(1);
+    expect(reanudarLogout).not.toHaveBeenCalled();
+    expect(obtener).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: reanudación sin conexión bloquea el cierre sin borrar datos', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    reanudarLogout.mockResolvedValue({ tipo: 'sinConexion' });
+
+    const { result, onLogin } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('cierreSinConfirmar'));
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: reanudación con 5xx bloquea el cierre sin borrar datos', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    reanudarLogout.mockResolvedValue({ tipo: 'errorTecnico' });
+
+    const { result, onLogin } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('cierreSinConfirmar'));
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: 429 durante la reanudación cancela la marca y permite reintentar', async () => {
+    obtenerPreparacion
+      .mockResolvedValueOnce({ tipo: 'logoutEnProgreso' })
+      .mockResolvedValueOnce({ tipo: 'normal' });
+    reanudarLogout.mockResolvedValue({ tipo: 'limiteSolicitudes' });
+
+    const { result, onLogin } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('errorTecnico'));
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: token inválido cancelado no deja la app bloqueada', async () => {
+    obtenerPreparacion
+      .mockResolvedValueOnce({ tipo: 'logoutEnProgreso' })
+      .mockResolvedValueOnce({ tipo: 'normal' });
+    reanudarLogout.mockResolvedValue({ tipo: 'sesionNoDisponible' });
+
+    const { result } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('errorTecnico'));
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: si la marca sigue activa tras la reanudación, bloquea', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    reanudarLogout.mockResolvedValue({ tipo: 'sesionNoDisponible' });
+
+    const { result } = await montar();
+    await waitFor(() => expect(result.current.estado).toBe('cierreSinConfirmar'));
+    expect(limpiar).not.toHaveBeenCalled();
   });
 
   test('RF-02 CA1/CA4: access vigente abre panel aun sin petición de red', async () => {

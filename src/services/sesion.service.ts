@@ -37,6 +37,14 @@ export type ResultadoActualizacionAcceso =
   | { tipo: 'requiereLogin' }
   | { tipo: 'errorLimpieza' };
 
+export type EstadoPreparacionLogout =
+  | { tipo: 'normal' }
+  | { tipo: 'logoutEnProgreso' }
+  | { tipo: 'limpiezaPendiente' }
+  | { tipo: 'autenticacionEnProgreso' }
+  | { tipo: 'inconsistente' }
+  | { tipo: 'errorLectura' };
+
 const CLAVES_SESION = {
   tokenAcceso: 'sesion.tokenAcceso',
   tokenRenovacion: 'sesion.tokenRenovacion',
@@ -142,16 +150,27 @@ async function limpiarSesionSinCola(): Promise<ResultadoLimpiezaSesion> {
     // RF-04 CA1: la marca bloquea lecturas durante una limpieza parcial o interrumpida.
     await marcarAutenticacionEnProgresoSinCola();
     const eliminaciones = await Promise.allSettled(
-      [...Object.values(CLAVES_SESION), CLAVE_PERFIL].map((clave) =>
+      [
+        ...Object.values(CLAVES_SESION),
+        CLAVE_PERFIL,
+        CLAVE_LOGOUT_EN_PROGRESO,
+        CLAVE_LIMPIEZA_PENDIENTE,
+      ].map((clave) =>
         SecureStore.deleteItemAsync(clave),
       ),
     );
     const valores = await leerClavesSinCola();
     const perfil = await SecureStore.getItemAsync(CLAVE_PERFIL);
+    const [logout, limpieza] = await Promise.all([
+      SecureStore.getItemAsync(CLAVE_LOGOUT_EN_PROGRESO),
+      SecureStore.getItemAsync(CLAVE_LIMPIEZA_PENDIENTE),
+    ]);
     if (
       eliminaciones.some((eliminacion) => eliminacion.status === 'rejected') ||
       Object.values(valores).some((valor) => valor !== null) ||
-      perfil !== null
+      perfil !== null ||
+      logout !== null ||
+      limpieza !== null
     ) {
       throw new Error('sesion_no_eliminada');
     }
@@ -165,6 +184,45 @@ async function limpiarSesionSinCola(): Promise<ResultadoLimpiezaSesion> {
     await intentarConservarMarcaSinCola();
     return { tipo: 'errorLimpieza' };
   }
+}
+
+async function escribirMarcaVerificadaSinCola(clave: string): Promise<void> {
+  await SecureStore.setItemAsync(clave, '1');
+  if ((await SecureStore.getItemAsync(clave)) !== '1') {
+    throw new Error('marca_no_persistida');
+  }
+}
+
+export function marcarLogoutEnProgresoSeguro(): Promise<void> {
+  return serializarOperacion(async () => {
+    if (await existeBloqueoRecuperacionPerfilSinCola()) {
+      throw new Error('logout_bloqueado');
+    }
+    await escribirMarcaVerificadaSinCola(CLAVE_LOGOUT_EN_PROGRESO);
+  });
+}
+
+export function cancelarLogoutEnProgresoSeguro(): Promise<void> {
+  return serializarOperacion(async () => {
+    await SecureStore.deleteItemAsync(CLAVE_LOGOUT_EN_PROGRESO);
+    if ((await SecureStore.getItemAsync(CLAVE_LOGOUT_EN_PROGRESO)) !== null) {
+      throw new Error('marca_logout_no_eliminada');
+    }
+  });
+}
+
+export function marcarLimpiezaPendienteSeguro(): Promise<void> {
+  return serializarOperacion(async () => {
+    await escribirMarcaVerificadaSinCola(CLAVE_LIMPIEZA_PENDIENTE);
+    await SecureStore.deleteItemAsync(CLAVE_LOGOUT_EN_PROGRESO);
+    const [logout, limpieza] = await Promise.all([
+      SecureStore.getItemAsync(CLAVE_LOGOUT_EN_PROGRESO),
+      SecureStore.getItemAsync(CLAVE_LIMPIEZA_PENDIENTE),
+    ]);
+    if (logout !== null || limpieza !== '1') {
+      throw new Error('transicion_limpieza_no_persistida');
+    }
+  });
 }
 
 export function obtenerSesionSegura(): Promise<ResultadoLecturaSesion> {
@@ -272,6 +330,30 @@ export function obtenerPerfilSeguro(): Promise<ResultadoLecturaPerfil> {
         : { tipo: 'perfilCorrupto' };
     } catch (error) {
       return error instanceof SyntaxError ? { tipo: 'perfilCorrupto' } : { tipo: 'errorLectura' };
+    }
+  });
+}
+
+// RF-04: expone las marcas aprobadas sin iniciar logout ni borrar antes de completar RF-49.
+export function obtenerEstadoPreparacionLogout(): Promise<EstadoPreparacionLogout> {
+  return serializarOperacion(async () => {
+    try {
+      const [logout, limpieza, autenticacion] = await Promise.all([
+        SecureStore.getItemAsync(CLAVE_LOGOUT_EN_PROGRESO),
+        SecureStore.getItemAsync(CLAVE_LIMPIEZA_PENDIENTE),
+        SecureStore.getItemAsync(CLAVE_AUTENTICACION_EN_PROGRESO),
+      ]);
+      // RF-04 CA1: si hubo interrupción entre escribir limpieza y retirar logout,
+      // ambas marcas representan una limpieza pendiente, no una nueva revocación.
+      if (autenticacion !== null && (logout !== null || limpieza !== null)) {
+        return { tipo: 'inconsistente' };
+      }
+      if (limpieza !== null) return { tipo: 'limpiezaPendiente' };
+      if (logout !== null) return { tipo: 'logoutEnProgreso' };
+      if (autenticacion !== null) return { tipo: 'autenticacionEnProgreso' };
+      return { tipo: 'normal' };
+    } catch {
+      return { tipo: 'errorLectura' };
     }
   });
 }

@@ -6,6 +6,7 @@ import IndexRoute from '../app/index';
 import { ProveedorSesion } from '@/features/cuenta/components/ProveedorSesion';
 import { authService } from '@/services/auth.service';
 import * as Eventos from '@/services/api/eventosSesion';
+import * as Logout from '@/services/logout.service';
 import * as Sesion from '@/services/sesion.service';
 
 let mockPathname = '/panel';
@@ -21,15 +22,22 @@ function MockInicioScreen() {
 function MockRestauracionScreen({
   estado,
   onReintentar,
+  procesando,
 }: {
   estado: string;
   onReintentar?: () => void;
+  procesando?: boolean;
 }) {
   return (
     <>
       <Text>{`restauración:${estado}`}</Text>
       {onReintentar ? (
-        <Pressable accessibilityRole="button" onPress={onReintentar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: procesando }}
+          disabled={procesando}
+          onPress={onReintentar}
+        >
           <Text>Reintentar</Text>
         </Pressable>
       ) : null}
@@ -44,12 +52,20 @@ jest.mock('@/features/cuenta/components/RestauracionSesionScreen', () => ({
 }));
 jest.mock('@/services/sesion.service', () => ({
   obtenerSesionSegura: jest.fn(),
+  obtenerEstadoPreparacionLogout: jest.fn(),
   limpiarSesionSeguraVerificada: jest.fn(),
   actualizarAccesoSeguro: jest.fn(),
 }));
+jest.mock('@/services/logout.service', () => ({ reanudarLogoutTemporal: jest.fn() }));
 jest.mock('@/services/auth.service', () => ({ authService: { renovarSesion: jest.fn() } }));
 
 const obtener = Sesion.obtenerSesionSegura as jest.MockedFunction<typeof Sesion.obtenerSesionSegura>;
+const obtenerPreparacion = Sesion.obtenerEstadoPreparacionLogout as jest.MockedFunction<
+  typeof Sesion.obtenerEstadoPreparacionLogout
+>;
+const reanudarLogout = Logout.reanudarLogoutTemporal as jest.MockedFunction<
+  typeof Logout.reanudarLogoutTemporal
+>;
 const limpiar = Sesion.limpiarSesionSeguraVerificada as jest.MockedFunction<
   typeof Sesion.limpiarSesionSeguraVerificada
 >;
@@ -78,6 +94,8 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     mockPathname = '/panel';
     jest.clearAllMocks();
     obtener.mockReset();
+    obtenerPreparacion.mockReset().mockResolvedValue({ tipo: 'normal' });
+    reanudarLogout.mockReset().mockResolvedValue({ tipo: 'errorTecnico' });
     renovar.mockReset();
     limpiar.mockReset().mockResolvedValue({ tipo: 'limpiada' });
     actualizar.mockReset().mockResolvedValue({ tipo: 'actualizada' });
@@ -87,12 +105,275 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     jest.restoreAllMocks();
   });
 
+  async function bloquearCierre() {
+    await act(async () => Eventos.emitirCierreSinConfirmar());
+    // El ViewModel inicia su reinicio con setTimeout(0); se drena dentro de act.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   test('RF-02 CA1/CA4: deep link /panel sin sesión nunca muestra contenido protegido', async () => {
     obtener.mockResolvedValue({ tipo: 'sinSesion' });
     const vista = await render(puerta());
     expect(vista.queryByText('contenido protegido')).toBeNull();
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
     expect(vista.queryByText('contenido protegido')).toBeNull();
+  });
+
+  test('RF-04 CA1: reanudación navega una sola vez mediante el proveedor global', async () => {
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    reanudarLogout.mockImplementation(async () => {
+      Eventos.emitirRequiereLogin(true);
+      return { tipo: 'exito' };
+    });
+
+    const vista = await render(puerta());
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
+    expect(mockReplace.mock.calls.filter(([ruta]) => ruta === '/login')).toHaveLength(1);
+    expect(reanudarLogout).toHaveBeenCalledTimes(1);
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: cierre sin confirmar bloquea toda la app y reintenta el mismo cierre', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    reanudarLogout.mockResolvedValueOnce({ tipo: 'sinConexion' });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await bloquearCierre();
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
+    );
+    expect(reanudarLogout).toHaveBeenCalledTimes(1);
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+    expect(limpiar).not.toHaveBeenCalled();
+
+    reanudarLogout.mockImplementationOnce(async () => {
+      Eventos.emitirRequiereLogin(true, 'logout');
+      return { tipo: 'exito' };
+    });
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
+    );
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: 429 al reintentar el cierre conserva la sesión y libera la app', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    reanudarLogout.mockResolvedValueOnce({ tipo: 'limiteSolicitudes' });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await bloquearCierre();
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
+    );
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/login');
+  });
+
+  test('RF-04 CA1: cierre sin confirmar también bloquea una ruta pública', async () => {
+    mockPathname = '/login';
+    const vista = await render(puerta('contenido público'));
+
+    await waitFor(() => expect(vista.getByText('contenido público')).toBeTruthy());
+    await bloquearCierre();
+    expect(vista.queryByText('contenido público')).toBeNull();
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+  });
+
+  test('RF-04 CA1: arranque en /login con logout pendiente no permite autenticarse', async () => {
+    mockPathname = '/login';
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+
+    const vista = await render(puerta('contenido de login'));
+
+    await waitFor(() => expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy());
+    expect(vista.queryByText('contenido de login')).toBeNull();
+    expect(obtener).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: error al leer marcas en arranque público bloquea sin mostrar contenido', async () => {
+    mockPathname = '/login';
+    obtenerPreparacion.mockResolvedValue({ tipo: 'errorLectura' });
+
+    const vista = await render(puerta('contenido de login'));
+
+    await waitFor(() => expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy());
+    expect(vista.queryByText('contenido de login')).toBeNull();
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: marcas inconsistentes en arranque público se resuelven con limpieza', async () => {
+    mockPathname = '/registro';
+    obtenerPreparacion.mockResolvedValue({ tipo: 'inconsistente' });
+    limpiar.mockResolvedValueOnce({ tipo: 'limpiada' });
+
+    const vista = await render(puerta('contenido de registro'));
+
+    await waitFor(() => expect(limpiar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
+    expect(vista.queryByText('contenido de registro')).toBeNull();
+  });
+
+  test('RF-04 CA1: arranque público con limpieza pendiente limpia antes de mostrar login', async () => {
+    mockPathname = '/registro';
+    obtenerPreparacion.mockResolvedValue({ tipo: 'limpiezaPendiente' });
+
+    const vista = await render(puerta('contenido de registro'));
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
+    expect(limpiar).toHaveBeenCalledTimes(1);
+    expect(vista.queryByText('contenido de registro')).toBeNull();
+  });
+
+  test('RF-04 CA1: un errorLimpieza ajeno no borra durante un cierre sin confirmar', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await bloquearCierre();
+    await act(async () => Eventos.emitirErrorLimpieza());
+
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+  });
+
+  test('RF-04 CA1: primer POST pendiente ignora eventos ajenos y un timeout conserva el bloqueo', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await act(async () => Eventos.emitirCierreIniciado());
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+    expect(vista.getByText('restauración:verificando')).toBeTruthy();
+
+    await act(async () => Eventos.emitirRequiereLogin(false));
+    await act(async () => Eventos.emitirErrorLimpieza());
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/login');
+    expect(vista.getByText('restauración:verificando')).toBeTruthy();
+
+    await bloquearCierre();
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/login');
+  });
+
+  test('RF-04 CA1: cancelación verificada del primer cierre conserva la sesión', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await act(async () => Eventos.emitirCierreIniciado());
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+    await act(async () => Eventos.emitirCierreCancelado());
+
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/login');
+  });
+
+  test('RF-04 CA1: sesionRevocada sí libera y limpia el cierre sin confirmar', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+
+    await bloquearCierre();
+    await act(async () => Eventos.emitirSesionRevocada());
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/sesion-revocada'));
+    expect(limpiar).toHaveBeenCalledTimes(1);
+  });
+
+  test('RF-04 CA1: un evento ajeno durante el reintento tampoco libera el bloqueo', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    let resolver!: (valor: { tipo: 'errorTecnico' }) => void;
+    reanudarLogout.mockImplementationOnce(() => new Promise((resolve) => (resolver = resolve)));
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    await bloquearCierre();
+
+    fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() =>
+      expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
+    );
+
+    await act(async () => Eventos.emitirRequiereLogin(false));
+    await act(async () => Eventos.emitirErrorLimpieza());
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+
+    await act(async () => resolver({ tipo: 'errorTecnico' }));
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: si la marca sigue activa tras el reintento, no libera la app', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    reanudarLogout.mockResolvedValueOnce({ tipo: 'errorTecnico' });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    await bloquearCierre();
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
+    );
+
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+    expect(limpiar).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/login');
+  });
+
+  test('RF-04 CA1: 429 al reintentar con la marca aún activa conserva el bloqueo', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    reanudarLogout.mockResolvedValueOnce({ tipo: 'limiteSolicitudes' });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    await bloquearCierre();
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
+    );
+
+    expect(vista.getByText('restauración:cierreSinConfirmar')).toBeTruthy();
+    expect(vista.queryByText('contenido protegido')).toBeNull();
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: mientras reintenta, el cierre no acepta otro intento', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    let resolver!: (valor: { tipo: 'errorTecnico' }) => void;
+    reanudarLogout.mockImplementationOnce(() => new Promise((resolve) => (resolver = resolve)));
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    await bloquearCierre();
+
+    fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+    expect(reanudarLogout).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
+    );
+
+    // Un segundo toque sobre el botón ya deshabilitado no debe iniciar otro envío.
+    fireEvent.press(vista.getByRole('button', { name: 'Reintentar', disabled: true }));
+    expect(reanudarLogout).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolver({ tipo: 'errorTecnico' }));
   });
 
   test.each(['/registro', '/cuenta-creada'] as const)(
@@ -103,7 +384,7 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
 
       const vista = await render(puerta('contenido público de registro'));
 
-      expect(vista.getByText('contenido público de registro')).toBeTruthy();
+      await waitFor(() => expect(vista.getByText('contenido público de registro')).toBeTruthy());
       expect(obtener).not.toHaveBeenCalled();
       expect(mockReplace).not.toHaveBeenCalled();
     },

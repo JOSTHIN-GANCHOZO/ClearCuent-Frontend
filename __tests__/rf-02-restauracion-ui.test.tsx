@@ -39,6 +39,11 @@ describe('RF-02 CA1/CA4: UI accesible de restauración', () => {
       'No pudimos cerrar la sesión',
       'Por seguridad, no puedes continuar todavía. Vuelve a intentarlo.',
     ],
+    [
+      'cierreSinConfirmar',
+      'Cierre de sesión sin confirmar',
+      'No pudimos confirmar que tu sesión se cerró. Conéctate a internet y vuelve a intentarlo. No se borrará nada hasta confirmarlo.',
+    ],
   ] as const)('RF-02 CA4: estado %s usa los microtextos exactos', async (estado, titulo, detalle) => {
     const vista = await render(<RestauracionSesionScreen estado={estado} />);
     expect(vista.getByRole('header', { name: titulo })).toBeTruthy();
@@ -102,5 +107,23 @@ describe('RF-02 CA1/CA4: UI accesible de restauración', () => {
     const vista = await render(<RestauracionSesionScreen estado="errorLimpieza" />);
     expect(vista.getByRole('header', { name: 'No pudimos cerrar la sesión' })).toBeTruthy();
     expect(vista.getAllByRole('button')).toHaveLength(1);
+  });
+
+  test('RF-04 CA1: cierre sin confirmar solo ofrece reintentar y no muestra progreso inventado', async () => {
+    const onReintentar = jest.fn();
+    const vista = await render(
+      <RestauracionSesionScreen
+        estado="cierreSinConfirmar"
+        onReintentar={onReintentar}
+        procesando
+      />,
+    );
+
+    expect(vista.getByRole('header', { name: 'Cierre de sesión sin confirmar' })).toBeTruthy();
+    expect(vista.getByText(/No se borrará nada hasta confirmarlo/)).toBeTruthy();
+    expect(vista.queryByText(/Comprobando|Restableciendo|%/)).toBeNull();
+    const boton = vista.getByRole('button', { name: 'Reintentar', disabled: true });
+    fireEvent.press(boton);
+    expect(onReintentar).not.toHaveBeenCalled();
   });
 });

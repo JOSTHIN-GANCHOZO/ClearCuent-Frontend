@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
   AccessibilityInfo,
+  ActivityIndicator,
+  Alert,
   BackHandler,
   findNodeHandle,
   Pressable,
@@ -62,43 +64,66 @@ function FilaAjuste({
   icono,
   titulo,
   detalle,
+  deshabilitada = true,
+  onPress,
+  procesando = false,
   tituloError = false,
 }: {
   icono: 'privacidad' | 'logout';
   titulo: string;
   detalle: string;
+  deshabilitada?: boolean;
+  onPress?: () => void;
+  procesando?: boolean;
   tituloError?: boolean;
 }) {
   return (
-    <View accessible accessibilityState={{ disabled: true }} style={styles.filaAjuste}>
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityState={{ busy: procesando, disabled: deshabilitada }}
+      disabled={deshabilitada}
+      onPress={onPress}
+      style={({ pressed }) => [styles.filaAjuste, pressed && styles.filaAjustePresionada]}
+    >
       <View accessibilityElementsHidden style={styles.contenedorIconoAjuste}>
-        <IconoLinea color={colores.textoSecundario} nombre={icono} size={20} />
+        {procesando ? (
+          <ActivityIndicator color={colores.primario} size="small" />
+        ) : (
+          <IconoLinea color={colores.textoSecundario} nombre={icono} size={20} />
+        )}
       </View>
       <View style={styles.textoAjuste}>
         <Text style={[styles.tituloAjuste, tituloError && styles.tituloAjusteError]}>{titulo}</Text>
-        <Text style={styles.detalleAjuste}>{detalle}</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.detalleAjuste}>
+          {detalle}
+        </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
-  const { estado, reintentar } = usePerfilViewModel();
+  const perfilViewModel = usePerfilViewModel();
+  const { estado, reintentar } = perfilViewModel;
+  // Compatibilidad defensiva para restauraciones/tests de una versión anterior del ViewModel.
+  const cerrarSesion = perfilViewModel.cerrarSesion ?? (async () => undefined);
+  const estadoLogout = perfilViewModel.estadoLogout ?? { tipo: 'inactivo' as const };
   const { altura, setOculta } = useBarraInferior();
   const tituloRef = useRef<number | null | undefined>(null);
   const recuperable = estado.tipo === 'recuperable';
+  const cerrandoSesion = estadoLogout.tipo === 'procesando';
 
   useEffect(() => {
-    setOculta(recuperable);
+    setOculta(recuperable || cerrandoSesion);
     return () => setOculta(false);
-  }, [recuperable, setOculta]);
+  }, [cerrandoSesion, recuperable, setOculta]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!recuperable) return;
+      if (!recuperable && !cerrandoSesion) return;
       const suscripcion = BackHandler.addEventListener('hardwareBackPress', () => true);
       return () => suscripcion.remove();
-    }, [recuperable]),
+    }, [cerrandoSesion, recuperable]),
   );
 
   useFocusEffect(
@@ -224,6 +249,31 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     { etiqueta: 'Correo', valor: estado.perfil.correo },
     { etiqueta: 'Zona horaria', valor: estado.perfil.zonaHoraria },
   ];
+  const mensajesLogout = {
+    sinConexion: 'Conéctate a internet para cerrar sesión.',
+    pendientes: 'Hay cambios pendientes. Sincronízalos antes de cerrar sesión.',
+    sesionNoDisponible: 'No pudimos confirmar esta sesión. Vuelve a iniciar la aplicación.',
+    limiteSolicitudes: 'Espera un momento antes de volver a intentarlo.',
+    errorTecnico: 'No pudimos confirmar el cierre. Reintenta para proteger tu sesión.',
+    errorLimpieza: 'La sesión fue bloqueada, pero falta terminar la limpieza local.',
+  } as const;
+  const detalleLogout =
+    estadoLogout.tipo === 'inactivo'
+      ? 'Revoca esta sesión y vuelve al inicio.'
+      : estadoLogout.tipo === 'procesando'
+        ? 'Cerrando sesión de forma segura…'
+        : mensajesLogout[estadoLogout.tipo];
+
+  const confirmarCierre = () => {
+    Alert.alert(
+      '¿Cerrar sesión?',
+      'Necesitas conexión. Podrás iniciar sesión nuevamente con esta u otra cuenta.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Cerrar sesión', style: 'destructive', onPress: () => void cerrarSesion() },
+      ],
+    );
+  };
 
   return (
     <SafeAreaView edges={['top']} style={styles.seguro}>
@@ -279,9 +329,12 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           <FilaAjuste icono="privacidad" titulo="Privacidad y términos" detalle="Próximamente" />
           <View style={styles.divisor} />
           <FilaAjuste
+            deshabilitada={cerrandoSesion}
             icono="logout"
             titulo="Cerrar sesión"
-            detalle="Disponible cuando el cierre seguro esté habilitado."
+            detalle={detalleLogout}
+            onPress={confirmarCierre}
+            procesando={cerrandoSesion}
           />
         </View>
 
@@ -382,6 +435,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
   },
+  filaAjustePresionada: { backgroundColor: colores.superficieSecundaria },
   filaDato: { paddingHorizontal: 16, paddingVertical: 14 },
   divisor: { borderBottomColor: colores.borde, borderBottomWidth: 1 },
   etiquetaDato: { color: colores.textoSecundario, fontSize: 14, fontWeight: '600' },

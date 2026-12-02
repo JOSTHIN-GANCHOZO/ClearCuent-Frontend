@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { authService } from '@/services/auth.service';
 import { emitirSesionRevocada } from '@/services/api/eventosSesion';
+import { reanudarLogoutTemporal } from '@/services/logout.service';
 import {
   actualizarAccesoSeguro,
   limpiarSesionSeguraVerificada,
+  obtenerEstadoPreparacionLogout,
   obtenerSesionSegura,
 } from '@/services/sesion.service';
 
@@ -15,6 +17,7 @@ export type EstadoRestauracionSesion =
   | 'limiteSolicitudes'
   | 'errorTecnico'
   | 'errorLimpieza'
+  | 'cierreSinConfirmar'
   | 'autorizada'
   | 'inicio';
 
@@ -98,6 +101,52 @@ export function useRestauracionSesionViewModel({
     if (intento === null) return;
 
     try {
+      const preparacionLogout = await obtenerEstadoPreparacionLogout();
+      if (!esIntentoActual(intento)) return;
+      if (preparacionLogout.tipo === 'errorLectura') {
+        setEstado('errorTecnico');
+        return;
+      }
+      if (preparacionLogout.tipo === 'logoutEnProgreso') {
+        const reanudacion = await reanudarLogoutTemporal();
+        if (!esIntentoActual(intento)) return;
+        if (reanudacion.tipo === 'exito') {
+          setEstado('inicio');
+          return;
+        }
+        if (reanudacion.tipo === 'errorLimpieza') {
+          destinoLimpiezaRef.current = 'login';
+          setEstado('errorLimpieza');
+          return;
+        }
+        if (reanudacion.tipo === 'sinConexion' || reanudacion.tipo === 'errorTecnico') {
+          // RF-04: la marca sigue activa; se bloquea el cierre hasta confirmarlo.
+          setEstado('cierreSinConfirmar');
+          return;
+        }
+
+        // 429 o token inválido cancelan la marca; solo se libera si ya no está activa.
+        const preparacionTrasReintento = await obtenerEstadoPreparacionLogout();
+        if (!esIntentoActual(intento)) return;
+        if (preparacionTrasReintento.tipo === 'normal') {
+          setEstado('errorTecnico');
+        } else if (preparacionTrasReintento.tipo === 'limpiezaPendiente') {
+          await limpiarYNavegar('login', intento);
+        } else {
+          setEstado('cierreSinConfirmar');
+        }
+        return;
+      }
+      if (preparacionLogout.tipo === 'limpiezaPendiente') {
+        await limpiarYNavegar('login', intento);
+        return;
+      }
+      if (preparacionLogout.tipo === 'inconsistente') {
+        destinoLimpiezaRef.current = 'login';
+        setEstado('errorLimpieza');
+        return;
+      }
+
       const lectura = await obtenerSesionSegura();
       if (!esIntentoActual(intento)) return;
       if (lectura.tipo === 'sinSesion') {
@@ -192,24 +241,31 @@ export function useRestauracionSesionViewModel({
   }, [estado, finalizarIntento, iniciarIntento, limpiarYNavegar, restaurar]);
 
   useEffect(() => {
-    // H-7/RF-02 CA4: cada activación invalida cualquier continuación asíncrona anterior.
+    if (habilitado) return undefined;
+    // H-7/RF-02 CA4: al deshabilitarse se invalida cualquier continuación asíncrona anterior.
     generacionRef.current += 1;
     intentoActivoRef.current = null;
     procesandoRef.current = false;
 
-    if (!habilitado) {
-      const reinicio = setTimeout(() => {
-        setEstado('verificando');
-        setSegundosRestantes(undefined);
-        setProcesando(false);
-      }, 0);
-      return () => {
-        clearTimeout(reinicio);
-        generacionRef.current += 1;
-        intentoActivoRef.current = null;
-        procesandoRef.current = false;
-      };
-    }
+    const reinicio = setTimeout(() => {
+      setEstado('verificando');
+      setSegundosRestantes(undefined);
+      setProcesando(false);
+    }, 0);
+    return () => {
+      clearTimeout(reinicio);
+      generacionRef.current += 1;
+      intentoActivoRef.current = null;
+      procesandoRef.current = false;
+    };
+  }, [habilitado]);
+
+  useEffect(() => {
+    if (!habilitado) return undefined;
+    // H-7/RF-02 CA4: cada activación invalida cualquier continuación asíncrona anterior.
+    generacionRef.current += 1;
+    intentoActivoRef.current = null;
+    procesandoRef.current = false;
 
     const inicio = setTimeout(() => void restaurar(), 0);
     return () => {
