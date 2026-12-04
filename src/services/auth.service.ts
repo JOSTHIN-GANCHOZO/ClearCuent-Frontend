@@ -8,12 +8,17 @@ import type {
 } from '@/features/cuenta/schemas/registro.schema';
 import { crearClienteApi } from '@/services/api/clienteApi';
 import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
+import { emitirErrorLimpieza } from '@/services/api/eventosSesion';
 import {
   guardarDispositivoIdCuenta,
   obtenerDispositivoIdLogin,
   obtenerDispositivoIdRegistro,
 } from '@/services/dispositivo.service';
-import { esFechaIsoUtcValida, guardarAutenticacionSegura } from '@/services/sesion.service';
+import {
+  esFechaIsoUtcValida,
+  guardarAutenticacionSegura,
+  limpiarSesionSeguraVerificada,
+} from '@/services/sesion.service';
 
 const respuestaLoginSchema = z
   .object({
@@ -72,6 +77,29 @@ const respuestaSolicitudVerificacionSchema = z
     datos: z
       .object({
         mensaje: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+// RF-03 CA1/RN 5.5.3: solo se acepta la respuesta opaca exacta del contrato.
+const respuestaSolicitudRecuperacionSchema = z
+  .object({
+    datos: z
+      .object({
+        mensaje: z.literal('Si el correo está registrado, recibirás un código.'),
+      })
+      .strict(),
+  })
+  .strict();
+
+// RF-03 CA2: el comprobante opaco y su vencimiento solo se entregan tras confirmar el código.
+const respuestaConfirmacionRecuperacionSchema = z
+  .object({
+    datos: z
+      .object({
+        comprobanteRecuperacion: z.string().trim().min(32).max(128),
+        expiraEn: z.string().refine(esFechaIsoUtcValida),
       })
       .strict(),
   })
@@ -141,6 +169,29 @@ export type ResultadoSolicitudVerificacion =
 export type ResultadoConfirmacionVerificacion =
   | { tipo: 'exito'; comprobanteVerificacion: string }
   | { tipo: 'codigoInvalidoOVencido' }
+  | { tipo: 'datosInvalidos' }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+export type ResultadoSolicitudRecuperacion =
+  | { tipo: 'exito' }
+  | { tipo: 'datosInvalidos' }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+export type ResultadoConfirmacionRecuperacion =
+  | { tipo: 'exito'; comprobanteRecuperacion: string; expiraEn: string }
+  | { tipo: 'codigoInvalidoOVencido' }
+  | { tipo: 'datosInvalidos' }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+export type ResultadoRestablecimientoContrasena =
+  | { tipo: 'exito' }
+  | { tipo: 'comprobanteInvalidoOVencido' }
   | { tipo: 'datosInvalidos' }
   | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
   | { tipo: 'sinConexion' }
@@ -374,6 +425,46 @@ function mapearErrorConfirmacionVerificacion(error: unknown): ResultadoConfirmac
   return { tipo: 'errorTecnico' };
 }
 
+function mapearErrorRecuperacion(
+  error: unknown,
+  etapa: 'solicitar' | 'confirmar' | 'restablecer',
+):
+  | ResultadoSolicitudRecuperacion
+  | ResultadoConfirmacionRecuperacion
+  | ResultadoRestablecimientoContrasena {
+  if (!isAxiosError(error)) return { tipo: 'errorTecnico' };
+  if (!error.response) return { tipo: 'sinConexion' };
+
+  const cuerpo = respuestaErrorSchema.safeParse(error.response.data);
+  if (!cuerpo.success) return { tipo: 'errorTecnico' };
+
+  const { codigo } = cuerpo.data.error;
+  if (error.response.status === 400 && codigo === 'datos_invalidos') {
+    return { tipo: 'datosInvalidos' };
+  }
+  if (
+    etapa === 'confirmar' &&
+    error.response.status === 400 &&
+    codigo === 'codigo_invalido_o_vencido'
+  ) {
+    return { tipo: 'codigoInvalidoOVencido' };
+  }
+  if (
+    etapa === 'restablecer' &&
+    error.response.status === 400 &&
+    codigo === 'comprobante_invalido_o_vencido'
+  ) {
+    return { tipo: 'comprobanteInvalidoOVencido' };
+  }
+  if (error.response.status === 429 && codigo === 'limite_solicitudes') {
+    return {
+      tipo: 'limiteSolicitudes',
+      reintentarEnSegundos: leerRetryAfter(error.response.headers['retry-after']),
+    };
+  }
+  return { tipo: 'errorTecnico' };
+}
+
 class AuthService {
   private credencialesPendientes: CredencialesPendientes | null = null;
 
@@ -449,6 +540,70 @@ class AuthService {
       };
     } catch (error) {
       return mapearErrorConfirmacionVerificacion(error);
+    }
+  }
+
+  // RF-03 CA1/CA4: solicitud online con salida indistinguible y sin persistencia local.
+  async solicitarRecuperacion(correo: string): Promise<ResultadoSolicitudRecuperacion> {
+    try {
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(
+        obtenerUrlEndpoint('/api/v1/auth/recuperacion/solicitar'),
+        { correo },
+      );
+      const validacion = respuestaSolicitudRecuperacionSchema.safeParse(respuesta.data);
+      return respuesta.status === 202 && validacion.success
+        ? { tipo: 'exito' }
+        : { tipo: 'errorTecnico' };
+    } catch (error) {
+      return mapearErrorRecuperacion(error, 'solicitar') as ResultadoSolicitudRecuperacion;
+    }
+  }
+
+  // RF-03 CA2/CA4: confirma el código sin enviar todavía una contraseña.
+  async confirmarCodigoRecuperacion(
+    correo: string,
+    codigo: string,
+  ): Promise<ResultadoConfirmacionRecuperacion> {
+    try {
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(
+        obtenerUrlEndpoint('/api/v1/auth/recuperacion/confirmar'),
+        { correo, codigo },
+      );
+      const validacion = respuestaConfirmacionRecuperacionSchema.safeParse(respuesta.data);
+      if (respuesta.status !== 200 || !validacion.success) return { tipo: 'errorTecnico' };
+      return { tipo: 'exito', ...validacion.data.datos };
+    } catch (error) {
+      return mapearErrorRecuperacion(error, 'confirmar') as ResultadoConfirmacionRecuperacion;
+    }
+  }
+
+  // RF-03 CA2/CA3: 204 no inicia sesión y retira cualquier credencial local residual.
+  async restablecerContrasena(
+    comprobanteRecuperacion: string,
+    nuevaContrasena: string,
+    confirmarContrasena: string,
+  ): Promise<ResultadoRestablecimientoContrasena> {
+    try {
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(
+        obtenerUrlEndpoint('/api/v1/auth/recuperacion/restablecer'),
+        { comprobanteRecuperacion, nuevaContrasena, confirmarContrasena },
+      );
+      if (respuesta.status !== 204) return { tipo: 'errorTecnico' };
+
+      const limpieza = await limpiarSesionSeguraVerificada();
+      if (limpieza.tipo !== 'limpiada') {
+        // RF-03 CA3/RF-04: una limpieza parcial bloquea globalmente el acceso a credenciales.
+        emitirErrorLimpieza();
+      }
+      return { tipo: 'exito' };
+    } catch (error) {
+      return mapearErrorRecuperacion(
+        error,
+        'restablecer',
+      ) as ResultadoRestablecimientoContrasena;
     }
   }
 

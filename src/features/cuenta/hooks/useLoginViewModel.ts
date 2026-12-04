@@ -27,17 +27,24 @@ export type ResultadoLoginUi =
   | 'exito';
 
 type UseLoginViewModelParams = {
+  correoInicial?: string;
   onIniciarSesion: (datos: LoginForm) => Promise<ResultadoLoginUi>;
 };
 
-export function useLoginViewModel({ onIniciarSesion }: UseLoginViewModelParams) {
+export function useLoginViewModel({ correoInicial, onIniciarSesion }: UseLoginViewModelParams) {
   const [estado, setEstado] = useState<EstadoLoginUi>('inicial');
   const [reintentarEnSegundos, setReintentarEnSegundos] = useState<number>();
   const [mostrarContrasena, setMostrarContrasena] = useState(false);
   const form = useForm<LoginForm>({
-    defaultValues: { correo: '', contrasena: '' },
+    defaultValues: { correo: correoInicial ?? '', contrasena: '' },
     mode: 'onSubmit',
   });
+
+  useEffect(() => {
+    // RF-03 CA3: tras cambiar la contraseña se precarga el correo para reintentar el acceso.
+    if (!correoInicial) return;
+    form.reset({ correo: correoInicial, contrasena: '' });
+  }, [correoInicial, form]);
 
   useEffect(() => {
     if (estado !== 'bloqueado' && reintentarEnSegundos === undefined) {

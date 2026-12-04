@@ -5,6 +5,7 @@ import CuentaCreadaRoute from '../app/cuenta-creada';
 import LoginRoute from '../app/login';
 import RegistroRoute from '../app/registro';
 import { authService } from '@/services/auth.service';
+import { ProveedorRecuperacionContrasena } from '@/features/cuenta/components/ProveedorRecuperacionContrasena';
 
 const NOMBRE = 'Comerciante sintetico';
 const NEGOCIO = 'Negocio sintetico';
@@ -24,6 +25,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({}),
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 
@@ -38,7 +40,11 @@ describe('Rutas de RF-01 CA1 — cableado con router simulado', () => {
   });
 
   test('RF-01 CA1: el boton «Crear cuenta» del login envia a /registro', async () => {
-    const vista = await render(<LoginRoute />);
+    const vista = await render(
+      <ProveedorRecuperacionContrasena>
+        <LoginRoute />
+      </ProveedorRecuperacionContrasena>,
+    );
 
     // El enlace del login no exige credenciales: solo comprueba el cableado de la ruta.
     await fireEvent.press(vista.getByRole('button', { name: /Crear cuenta/ }));

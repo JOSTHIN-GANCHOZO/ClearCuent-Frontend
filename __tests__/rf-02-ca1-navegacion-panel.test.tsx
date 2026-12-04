@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 
 import LoginRoute from '../app/login';
 import { authService } from '@/services/auth.service';
+import { ProveedorRecuperacionContrasena } from '@/features/cuenta/components/ProveedorRecuperacionContrasena';
 
 const CORREO = 'comerciante@example.test';
 const CONTRASENA = 'Clave-Sintetica-1';
@@ -12,6 +13,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({}),
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 
@@ -31,7 +33,11 @@ describe('Ruta de login — transito hacia el panel', () => {
     const iniciarSesion = jest
       .spyOn(authService, 'iniciarSesion')
       .mockResolvedValue({ tipo: 'exito' });
-    const vista = await render(<LoginRoute />);
+    const vista = await render(
+      <ProveedorRecuperacionContrasena>
+        <LoginRoute />
+      </ProveedorRecuperacionContrasena>,
+    );
 
     await fireEvent.changeText(vista.getByPlaceholderText('tu@negocio.com'), CORREO);
     await fireEvent.changeText(vista.getByPlaceholderText('Ingresa tu contraseña'), CONTRASENA);
