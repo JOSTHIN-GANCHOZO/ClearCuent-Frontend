@@ -26,6 +26,7 @@ jest.mock('@/services/dispositivo.service', () => ({
 
 const DISPOSITIVO_ID = '11111111-1111-4111-8111-111111111111';
 const OTRO_DISPOSITIVO_ID = '22222222-2222-4222-8222-222222222222';
+const COMPROBANTE = 'c'.repeat(43);
 
 const DATOS: RegistroForm = {
   nombre: 'Comerciante sintetico',
@@ -36,6 +37,7 @@ const DATOS: RegistroForm = {
   aceptaPolitica: true,
   aceptaTerminos: true,
   declaraMayoriaEdad: true,
+  comprobanteVerificacion: COMPROBANTE,
 };
 
 const RESPUESTA_VALIDA = {
@@ -85,7 +87,7 @@ const guardarAutenticacion = jest
   .spyOn(SesionService, 'guardarAutenticacionSegura')
   .mockResolvedValue(undefined);
 
-describe('authService.registrar — RF-01 CA1 a CA4', () => {
+describe('authService.registrar — RF-01 CA1 a CA6', () => {
   beforeEach(() => {
     mockPost.mockReset();
     mockObtenerDispositivoIdRegistro.mockClear();
@@ -112,7 +114,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     );
   });
 
-  test('RF-01 CA1: el payload fija MERCHANT por omision, zona horaria y tokenExpo nulo', async () => {
+  test('RF-01 CA1/CA6: el payload incluye el comprobante, MERCHANT por omision y tokenExpo nulo', async () => {
     mockPost.mockResolvedValueOnce({ data: RESPUESTA_VALIDA });
 
     await authService.registrar(DATOS);
@@ -126,6 +128,7 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     });
     const cuerpo = mockPost.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(cuerpo).not.toHaveProperty('rol');
+    expect(cuerpo.comprobanteVerificacion).toBe(COMPROBANTE);
     expect(cuerpo.tokenExpo).toBeNull();
   });
 
@@ -200,6 +203,33 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'datosInvalidos' });
   });
 
+  test('RF-01 CA6: 400 codigo_invalido_o_vencido se mapea a comprobante vencido', async () => {
+    mockPost.mockRejectedValueOnce(crearErrorAxios(400, 'codigo_invalido_o_vencido'));
+
+    expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'comprobanteVencido' });
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
+  });
+
+  test('RF-01 CA6: 503 servicio_no_disponible no crea la cuenta', async () => {
+    mockPost.mockRejectedValueOnce(crearErrorAxios(503, 'servicio_no_disponible'));
+
+    expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'servicioNoDisponible' });
+    expect(guardarAutenticacion).not.toHaveBeenCalled();
+  });
+
+  test('RF-01 CA6: un comprobante invalido se marca como motivo de sistema', async () => {
+    mockPost.mockRejectedValueOnce(
+      crearErrorAxios(400, 'datos_invalidos', {}, [
+        { campo: 'comprobanteVerificacion', codigo: 'too_small' },
+      ]),
+    );
+
+    expect(await authService.registrar(DATOS)).toStrictEqual({
+      tipo: 'datosInvalidos',
+      motivoSistema: 'comprobante',
+    });
+  });
+
   test('RF-01 CA2: 429 acceso_bloqueado conserva el Retry-After en segundos', async () => {
     mockPost.mockRejectedValueOnce(
       crearErrorAxios(429, 'acceso_bloqueado', { 'retry-after': '900' }),
@@ -250,5 +280,115 @@ describe('authService.registrar — RF-01 CA1 a CA4', () => {
 
     expect(await authService.registrar(DATOS)).toStrictEqual({ tipo: 'errorTecnico' });
     expect(guardarAutenticacion).not.toHaveBeenCalled();
+  });
+});
+
+describe('authService.solicitarCodigoVerificacion — AM-48/RF-01 CA6', () => {
+  beforeEach(() => {
+    mockPost.mockReset();
+  });
+
+  test('envia solo el correo y reporta exito cuando la API acepta el envio', async () => {
+    mockPost.mockResolvedValueOnce({ data: { datos: { mensaje: 'Código enviado' } } });
+
+    const resultado = await authService.solicitarCodigoVerificacion(DATOS.correo);
+
+    expect(resultado).toStrictEqual({ tipo: 'exito' });
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.example.test/api/v1/auth/registro/verificacion/solicitar',
+      { correo: DATOS.correo },
+    );
+  });
+
+  test('409 correo_ya_registrado no revela datos de la cuenta existente', async () => {
+    mockPost.mockRejectedValueOnce(
+      crearErrorAxios(409, 'correo_ya_registrado', {}, { nombre: 'Cuenta ajena' }),
+    );
+
+    expect(await authService.solicitarCodigoVerificacion(DATOS.correo)).toStrictEqual({
+      tipo: 'correoYaRegistrado',
+    });
+  });
+
+  test('503 servicio_no_disponible se informa sin presentar el envio como exitoso', async () => {
+    mockPost.mockRejectedValueOnce(crearErrorAxios(503, 'servicio_no_disponible'));
+
+    expect(await authService.solicitarCodigoVerificacion(DATOS.correo)).toStrictEqual({
+      tipo: 'servicioNoDisponible',
+    });
+  });
+
+  test('429 limite_solicitudes conserva el Retry-After en segundos', async () => {
+    mockPost.mockRejectedValueOnce(
+      crearErrorAxios(429, 'limite_solicitudes', { 'retry-after': '60' }),
+    );
+
+    expect(await authService.solicitarCodigoVerificacion(DATOS.correo)).toStrictEqual({
+      tipo: 'limiteSolicitudes',
+      reintentarEnSegundos: 60,
+    });
+  });
+
+  test('sin respuesta de red se reporta sin conexion', async () => {
+    mockPost.mockRejectedValueOnce(
+      new AxiosError('red caida sintetica', 'ERR_NETWORK', {
+        headers: {},
+      } as InternalAxiosRequestConfig),
+    );
+
+    expect(await authService.solicitarCodigoVerificacion(DATOS.correo)).toStrictEqual({
+      tipo: 'sinConexion',
+    });
+  });
+});
+
+describe('authService.confirmarCodigoVerificacion — AM-48/RF-01 CA6', () => {
+  beforeEach(() => {
+    mockPost.mockReset();
+  });
+
+  test('devuelve el comprobante opaco sin persistirlo', async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { datos: { comprobanteVerificacion: COMPROBANTE } },
+    });
+
+    const resultado = await authService.confirmarCodigoVerificacion(DATOS.correo, '123456');
+
+    expect(resultado).toStrictEqual({
+      tipo: 'exito',
+      comprobanteVerificacion: COMPROBANTE,
+    });
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.example.test/api/v1/auth/registro/verificacion/confirmar',
+      { correo: DATOS.correo, codigo: '123456' },
+    );
+  });
+
+  test('400 codigo_invalido_o_vencido se mapea sin exponer el codigo', async () => {
+    mockPost.mockRejectedValueOnce(
+      crearErrorAxios(400, 'codigo_invalido_o_vencido', {}, { codigo: '123456' }),
+    );
+
+    expect(await authService.confirmarCodigoVerificacion(DATOS.correo, '123456')).toStrictEqual({
+      tipo: 'codigoInvalidoOVencido',
+    });
+  });
+
+  test('400 datos_invalidos no devuelve detalles del servidor', async () => {
+    mockPost.mockRejectedValueOnce(
+      crearErrorAxios(400, 'datos_invalidos', {}, { codigo: '123456' }),
+    );
+
+    expect(await authService.confirmarCodigoVerificacion(DATOS.correo, '123456')).toStrictEqual({
+      tipo: 'datosInvalidos',
+    });
+  });
+
+  test('una respuesta sin comprobante se rechaza como error tecnico', async () => {
+    mockPost.mockResolvedValueOnce({ data: { datos: {} } });
+
+    expect(await authService.confirmarCodigoVerificacion(DATOS.correo, '123456')).toStrictEqual({
+      tipo: 'errorTecnico',
+    });
   });
 });
