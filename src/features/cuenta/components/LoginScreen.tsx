@@ -26,6 +26,8 @@ import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
 import { colores } from '@/shared/theme/colores';
 
 type LoginScreenProps = {
+  contrasenaActualizada?: boolean;
+  correoInicial?: string;
   onCrearCuenta?: () => void;
   onIniciarSesion: (datos: LoginForm) => Promise<ResultadoLoginUi>;
   onRecuperarContrasena?: () => void;
@@ -78,6 +80,8 @@ function colorIconoGuia(estado: EstadoCampo): string {
 }
 
 export function LoginScreen({
+  contrasenaActualizada = false,
+  correoInicial,
   onCrearCuenta,
   onIniciarSesion,
   onRecuperarContrasena,
@@ -90,7 +94,7 @@ export function LoginScreen({
     formState: { errors },
     mostrarContrasena,
     reintentarEnSegundos,
-  } = useLoginViewModel({ onIniciarSesion });
+  } = useLoginViewModel({ correoInicial, onIniciarSesion });
   // RF-02, UI/UX aprobada (§9.1): foco local solo para el estilo, sin tocar RHF ni mensajes.
   const [correoEnfocado, setCorreoEnfocado] = useState(false);
   const [contrasenaEnfocada, setContrasenaEnfocada] = useState(false);
@@ -144,6 +148,14 @@ export function LoginScreen({
           </View>
 
           <View style={styles.tarjeta}>
+            {contrasenaActualizada && estado === 'inicial' ? (
+              <View accessibilityLiveRegion="polite" style={[styles.mensaje, styles.mensajeExito]}>
+                <Text style={styles.mensajeTitulo}>Contraseña actualizada</Text>
+                <Text style={styles.mensajeDetalle}>
+                  Ya puedes iniciar sesión con tu nueva contraseña.
+                </Text>
+              </View>
+            ) : null}
             {mensaje ? (
               <View
                 accessibilityLiveRegion="polite"
@@ -396,6 +408,7 @@ const styles = StyleSheet.create({
   },
   mensaje: { borderRadius: 14, borderWidth: 1, marginBottom: 18, padding: 13 },
   mensajeError: { backgroundColor: colores.errorFondo, borderColor: colores.error },
+  mensajeExito: { backgroundColor: colores.exitoFondo, borderColor: colores.exito },
   mensajeAdvertencia: {
     backgroundColor: colores.advertenciaFondo,
     borderColor: colores.advertencia,

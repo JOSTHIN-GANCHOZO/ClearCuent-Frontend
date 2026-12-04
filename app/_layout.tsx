@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ProveedorSesion } from '@/features/cuenta/components/ProveedorSesion';
+import { ProveedorRecuperacionContrasena } from '@/features/cuenta/components/ProveedorRecuperacionContrasena';
 import { colores } from '@/shared/theme/colores';
 
 export default function RootLayout() {
@@ -10,15 +11,17 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <ProveedorSesion>
-        <Stack
+        <ProveedorRecuperacionContrasena>
+          <Stack
           screenOptions={{
             contentStyle: { backgroundColor: colores.fondo },
             headerShown: false,
           }}
-        >
+          >
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="recuperar-perfil" />
-        </Stack>
+          </Stack>
+        </ProveedorRecuperacionContrasena>
       </ProveedorSesion>
     </SafeAreaProvider>
   );
