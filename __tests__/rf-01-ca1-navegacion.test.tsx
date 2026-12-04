@@ -10,6 +10,8 @@ const NOMBRE = 'Comerciante sintetico';
 const NEGOCIO = 'Negocio sintetico';
 const CORREO = 'comerciante@example.test';
 const CONTRASENA = 'Clave-Sintetica-1';
+const CODIGO = '123456';
+const COMPROBANTE = 'c'.repeat(43);
 
 const CASILLAS = [
   'Acepto la política de privacidad',
@@ -47,14 +49,27 @@ describe('Rutas de RF-01 CA1 — cableado con router simulado', () => {
   });
 
   test('RF-01 CA1: un registro correcto reemplaza el formulario por /cuenta-creada', async () => {
+    const solicitar = jest
+      .spyOn(authService, 'solicitarCodigoVerificacion')
+      .mockResolvedValue({ tipo: 'exito' });
+    const confirmar = jest
+      .spyOn(authService, 'confirmarCodigoVerificacion')
+      .mockResolvedValue({ tipo: 'exito', comprobanteVerificacion: COMPROBANTE });
     const registrar = jest
       .spyOn(authService, 'registrar')
       .mockResolvedValue({ tipo: 'exito' });
     const vista = await render(<RegistroRoute />);
 
-    await fireEvent.changeText(vista.getByLabelText('Nombre'), NOMBRE);
+    await fireEvent.changeText(vista.getByLabelText('Correo'), CORREO);
+    await fireEvent.press(vista.getByRole('button', { name: 'Enviar código' }));
+    await vista.findByText('Revisa tu correo');
+
+    await fireEvent.changeText(vista.getByLabelText('Código de 6 dígitos'), CODIGO);
+    await fireEvent.press(vista.getByRole('button', { name: 'Verificar código' }));
+    await vista.findByText('Completa tu cuenta');
+
+    await fireEvent.changeText(vista.getByLabelText('Nombre y apellido'), NOMBRE);
     await fireEvent.changeText(vista.getByLabelText('Nombre del negocio'), NEGOCIO);
-    await fireEvent.changeText(vista.getByLabelText('Correo electrónico'), CORREO);
     await fireEvent.changeText(vista.getByLabelText('Contraseña'), CONTRASENA);
     await fireEvent.changeText(vista.getByLabelText('Confirmar contraseña'), CONTRASENA);
     for (const etiqueta of CASILLAS) {
@@ -66,7 +81,12 @@ describe('Rutas de RF-01 CA1 — cableado con router simulado', () => {
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/cuenta-creada'));
     expect(mockReplace).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();
+    expect(solicitar).toHaveBeenCalledWith(CORREO);
+    expect(confirmar).toHaveBeenCalledWith(CORREO, CODIGO);
     expect(registrar).toHaveBeenCalledTimes(1);
+    expect(registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ correo: CORREO, comprobanteVerificacion: COMPROBANTE }),
+    );
   });
 
   test('RF-01 CA1: el enlace «¿Ya tienes cuenta? Inicia sesión» reemplaza por /login', async () => {

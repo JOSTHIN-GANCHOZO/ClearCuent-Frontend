@@ -2,7 +2,10 @@ import { isAxiosError } from 'axios';
 import { z } from 'zod';
 
 import type { LoginForm } from '@/features/cuenta/schemas/login.schema';
-import type { RegistroForm } from '@/features/cuenta/schemas/registro.schema';
+import type {
+  DatosRegistroForm,
+  RegistroForm,
+} from '@/features/cuenta/schemas/registro.schema';
 import { crearClienteApi } from '@/services/api/clienteApi';
 import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
 import {
@@ -63,6 +66,28 @@ const respuestaRenovacionSchema = z
   })
   .strict();
 
+// AM-48/RF-01 CA6: la solicitud no crea cuenta y solo confirma que el envío fue aceptado.
+const respuestaSolicitudVerificacionSchema = z
+  .object({
+    datos: z
+      .object({
+        mensaje: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+
+// AM-48/RF-01 CA6: el comprobante opaco solo vive en memoria hasta crear la cuenta.
+const respuestaConfirmacionVerificacionSchema = z
+  .object({
+    datos: z
+      .object({
+        comprobanteVerificacion: z.string().trim().min(32).max(128),
+      })
+      .strict(),
+  })
+  .strict();
+
 type CredencialesPendientes = LoginForm;
 
 export type ResultadoAutenticacion =
@@ -88,24 +113,44 @@ export type ResultadoRenovacion =
 export type ResultadoRegistro =
   | { tipo: 'exito' }
   | { tipo: 'correoYaRegistrado' }
+  | { tipo: 'comprobanteVencido' }
+  | { tipo: 'servicioNoDisponible' }
   | { tipo: 'tokenExpoEnUso' }
   | { tipo: 'dispositivoEnUso' }
   | {
       tipo: 'datosInvalidos';
       campos?: CampoRegistroInvalido[];
-      motivoSistema?: 'dispositivo' | 'zonaHoraria';
+      motivoSistema?: 'dispositivo' | 'zonaHoraria' | 'comprobante';
     }
   | { tipo: 'bloqueado'; reintentarEnSegundos?: number }
   | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
   | { tipo: 'sinConexion' }
   | { tipo: 'errorTecnico' };
 
-export type CampoRegistroInvalido = keyof RegistroForm;
+// AM-48/RF-01 CA6: la solicitud solo puede terminar en envío aceptado o en un conflicto conocido.
+export type ResultadoSolicitudVerificacion =
+  | { tipo: 'exito' }
+  | { tipo: 'correoYaRegistrado' }
+  | { tipo: 'datosInvalidos' }
+  | { tipo: 'servicioNoDisponible' }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+// AM-48/RF-01 CA6: el comprobante se devuelve una sola vez y no se persiste en el móvil.
+export type ResultadoConfirmacionVerificacion =
+  | { tipo: 'exito'; comprobanteVerificacion: string }
+  | { tipo: 'codigoInvalidoOVencido' }
+  | { tipo: 'datosInvalidos' }
+  | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'errorTecnico' };
+
+export type CampoRegistroInvalido = keyof DatosRegistroForm;
 
 const camposRegistroInvalidos = new Set<CampoRegistroInvalido>([
   'nombre',
   'negocio',
-  'correo',
   'contrasena',
   'confirmarContrasena',
   'aceptaPolitica',
@@ -142,7 +187,9 @@ function extraerDatosInvalidos(detalles: unknown): Extract<
     ? ('dispositivo' as const)
     : camposSistema.has('zonaHoraria')
       ? ('zonaHoraria' as const)
-      : undefined;
+      : camposSistema.has('comprobanteVerificacion')
+        ? ('comprobante' as const)
+        : undefined;
 
   if (campos.length === 0 && motivoSistema === undefined) return { tipo: 'datosInvalidos' };
   return {
@@ -255,6 +302,13 @@ function mapearErrorRegistro(error: unknown): ResultadoRegistro {
   if (error.response.status === 409 && codigo === 'dispositivo_en_uso') {
     return { tipo: 'dispositivoEnUso' };
   }
+  // AM-48: el comprobante venció, se usó o no corresponde al correo verificado.
+  if (error.response.status === 400 && codigo === 'codigo_invalido_o_vencido') {
+    return { tipo: 'comprobanteVencido' };
+  }
+  if (error.response.status === 503 && codigo === 'servicio_no_disponible') {
+    return { tipo: 'servicioNoDisponible' };
+  }
   // RF-01 CA1/CA3: solo se aceptan nombres de campos conocidos; nunca valores ni mensajes remotos.
   if (error.response.status === 400 && codigo === 'datos_invalidos') {
     return extraerDatosInvalidos(cuerpo.data.error.detalles);
@@ -267,6 +321,55 @@ function mapearErrorRegistro(error: unknown): ResultadoRegistro {
     if (codigo === 'limite_solicitudes') {
       return { tipo: 'limiteSolicitudes', reintentarEnSegundos };
     }
+  }
+  return { tipo: 'errorTecnico' };
+}
+
+function mapearErrorSolicitudVerificacion(error: unknown): ResultadoSolicitudVerificacion {
+  if (!isAxiosError(error)) return { tipo: 'errorTecnico' };
+  if (!error.response) return { tipo: 'sinConexion' };
+
+  const cuerpo = respuestaErrorSchema.safeParse(error.response.data);
+  if (!cuerpo.success) return { tipo: 'errorTecnico' };
+
+  const { codigo } = cuerpo.data.error;
+  if (error.response.status === 409 && codigo === 'correo_ya_registrado') {
+    return { tipo: 'correoYaRegistrado' };
+  }
+  if (error.response.status === 400 && codigo === 'datos_invalidos') {
+    return { tipo: 'datosInvalidos' };
+  }
+  if (error.response.status === 503 && codigo === 'servicio_no_disponible') {
+    return { tipo: 'servicioNoDisponible' };
+  }
+  if (error.response.status === 429 && codigo === 'limite_solicitudes') {
+    return {
+      tipo: 'limiteSolicitudes',
+      reintentarEnSegundos: leerRetryAfter(error.response.headers['retry-after']),
+    };
+  }
+  return { tipo: 'errorTecnico' };
+}
+
+function mapearErrorConfirmacionVerificacion(error: unknown): ResultadoConfirmacionVerificacion {
+  if (!isAxiosError(error)) return { tipo: 'errorTecnico' };
+  if (!error.response) return { tipo: 'sinConexion' };
+
+  const cuerpo = respuestaErrorSchema.safeParse(error.response.data);
+  if (!cuerpo.success) return { tipo: 'errorTecnico' };
+
+  const { codigo } = cuerpo.data.error;
+  if (error.response.status === 400 && codigo === 'codigo_invalido_o_vencido') {
+    return { tipo: 'codigoInvalidoOVencido' };
+  }
+  if (error.response.status === 400 && codigo === 'datos_invalidos') {
+    return { tipo: 'datosInvalidos' };
+  }
+  if (error.response.status === 429 && codigo === 'limite_solicitudes') {
+    return {
+      tipo: 'limiteSolicitudes',
+      reintentarEnSegundos: leerRetryAfter(error.response.headers['retry-after']),
+    };
   }
   return { tipo: 'errorTecnico' };
 }
@@ -309,6 +412,43 @@ class AuthService {
       return { tipo: 'exito', ...validacion.data.datos };
     } catch (error) {
       return mapearErrorRenovacion(error);
+    }
+  }
+
+  // AM-48/RF-01 CA6: el envío solo se reporta exitoso cuando la API confirma la aceptación SMTP.
+  async solicitarCodigoVerificacion(correo: string): Promise<ResultadoSolicitudVerificacion> {
+    try {
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(
+        obtenerUrlEndpoint('/api/v1/auth/registro/verificacion/solicitar'),
+        { correo },
+      );
+      const validacion = respuestaSolicitudVerificacionSchema.safeParse(respuesta.data);
+      return validacion.success ? { tipo: 'exito' } : { tipo: 'errorTecnico' };
+    } catch (error) {
+      return mapearErrorSolicitudVerificacion(error);
+    }
+  }
+
+  // AM-48/RF-01 CA6: el comprobante se mantiene solo en memoria y no se registra.
+  async confirmarCodigoVerificacion(
+    correo: string,
+    codigo: string,
+  ): Promise<ResultadoConfirmacionVerificacion> {
+    try {
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(
+        obtenerUrlEndpoint('/api/v1/auth/registro/verificacion/confirmar'),
+        { correo, codigo },
+      );
+      const validacion = respuestaConfirmacionVerificacionSchema.safeParse(respuesta.data);
+      if (!validacion.success) return { tipo: 'errorTecnico' };
+      return {
+        tipo: 'exito',
+        comprobanteVerificacion: validacion.data.datos.comprobanteVerificacion,
+      };
+    } catch (error) {
+      return mapearErrorConfirmacionVerificacion(error);
     }
   }
 
