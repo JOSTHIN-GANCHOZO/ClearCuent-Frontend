@@ -1,9 +1,9 @@
 import { isAxiosError } from 'axios';
-import * as Network from 'expo-network';
 import { z } from 'zod';
 
 import { crearClienteApi } from '@/services/api/clienteApi';
 import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
+import { hayConexion } from '@/services/conexion.service';
 import {
   emitirCierreCancelado,
   emitirCierreIniciado,
@@ -19,6 +19,7 @@ import {
   obtenerEstadoPreparacionLogout,
   obtenerSesionSegura,
 } from '@/services/sesion.service';
+import { sincronizarClientes } from '@/sync/clientesSync.service';
 import { comprobarPendientesLogout } from '@/sync/precondicionesLogout.service';
 
 // RF-04: una respuesta colgada no puede dejar la marca activa sin bloqueo global.
@@ -38,7 +39,9 @@ export type ResultadoRevocacionLogout =
 export type ResultadoLogoutTemporal =
   | { tipo: 'exito' }
   | { tipo: 'sinConexion' }
-  | { tipo: 'pendientes' }
+  | { tipo: 'pendientes'; pendientes: number }
+  | { tipo: 'sincronizacionFallida' }
+  | { tipo: 'colaNoDisponible' }
   | { tipo: 'sesionNoDisponible' }
   | { tipo: 'limiteSolicitudes' }
   | { tipo: 'errorTecnico' }
@@ -72,15 +75,6 @@ export async function solicitarRevocacionLogout(
   }
 }
 
-async function hayConexion(): Promise<boolean> {
-  try {
-    const estado = await Network.getNetworkStateAsync();
-    return estado.isConnected === true && estado.isInternetReachable !== false;
-  } catch {
-    return false;
-  }
-}
-
 async function cancelarMarcaConResultado(
   resultado: ResultadoLogoutTemporal,
 ): Promise<ResultadoLogoutTemporal> {
@@ -93,6 +87,48 @@ async function cancelarMarcaConResultado(
     emitirCierreSinConfirmar();
     return { tipo: 'errorTecnico' };
   }
+}
+
+type EstadoColaLogout =
+  | { tipo: 'vacia' }
+  | { tipo: 'sincronizada' }
+  | { tipo: 'bloqueada'; resultado: ResultadoLogoutTemporal };
+
+// RF-49: la sincronización empuja hasta 100 operaciones por lote; se permiten varios lotes.
+const LOTES_MAXIMOS_COLA = 5;
+
+// RF-04/RF-49: con conexión, el cierre intenta vaciar la cola antes de revocar.
+// Nunca se descarta ni se ignora una operación local.
+async function prepararColaLogout(): Promise<EstadoColaLogout> {
+  let estado = await comprobarPendientesLogout();
+  if (estado.tipo === 'comprobacionNoDisponible') {
+    return { tipo: 'bloqueada', resultado: { tipo: 'colaNoDisponible' } };
+  }
+  if (estado.tipo === 'sinPendientes') return { tipo: 'vacia' };
+
+  for (let lote = 0; lote < LOTES_MAXIMOS_COLA; lote += 1) {
+    try {
+      await sincronizarClientes();
+    } catch {
+      return {
+        tipo: 'bloqueada',
+        resultado: (await hayConexion())
+          ? { tipo: 'sincronizacionFallida' }
+          : { tipo: 'sinConexion' },
+      };
+    }
+
+    estado = await comprobarPendientesLogout();
+    if (estado.tipo === 'comprobacionNoDisponible') {
+      return { tipo: 'bloqueada', resultado: { tipo: 'colaNoDisponible' } };
+    }
+    if (estado.tipo === 'sinPendientes') return { tipo: 'sincronizada' };
+    // Una operación rechazada por el servidor exige corrección: no se borra ni se omite.
+    if (estado.errores > 0) break;
+  }
+
+  const pendientes = estado.tipo === 'pendientes' ? estado.pendientes + estado.errores : 0;
+  return { tipo: 'bloqueada', resultado: { tipo: 'pendientes', pendientes } };
 }
 
 async function ejecutarLogoutMarcado(): Promise<ResultadoLogoutTemporal> {
@@ -136,11 +172,12 @@ async function ejecutarLogoutMarcado(): Promise<ResultadoLogoutTemporal> {
   return { tipo: 'exito' };
 }
 
-// RF-04 temporal: válido solo mientras no existan escrituras comerciales locales.
+// RF-04/RF-49: el cierre exige cola local vacía; si hay cambios, se sincronizan antes.
 export async function iniciarLogoutTemporal(): Promise<ResultadoLogoutTemporal> {
-  const pendientes = await comprobarPendientesLogout();
-  if (pendientes.tipo !== 'sinPendientes') return { tipo: 'pendientes' };
-  if (!(await hayConexion())) return { tipo: 'sinConexion' };
+  const cola = await prepararColaLogout();
+  if (cola.tipo === 'bloqueada') return cola.resultado;
+  // Si la cola estaba vacía, la conexión aún no se ha comprobado.
+  if (cola.tipo === 'vacia' && !(await hayConexion())) return { tipo: 'sinConexion' };
 
   const lectura = await obtenerSesionSegura();
   if (lectura.tipo !== 'sesion') return { tipo: 'sesionNoDisponible' };
@@ -155,14 +192,13 @@ export async function iniciarLogoutTemporal(): Promise<ResultadoLogoutTemporal> 
 }
 
 export async function reanudarLogoutTemporal(): Promise<ResultadoLogoutTemporal> {
-  if (!(await hayConexion())) return { tipo: 'sinConexion' };
-
   // RF-04: reintentar exige que la marca siga activa; nunca se envía un logout sin precondición.
   const preparacion = await obtenerEstadoPreparacionLogout();
   if (preparacion.tipo !== 'logoutEnProgreso') return { tipo: 'sesionNoDisponible' };
 
   // RF-49: un reintento tampoco puede revocar si aparecieron pendientes desde el primer intento.
-  const pendientes = await comprobarPendientesLogout();
-  if (pendientes.tipo !== 'sinPendientes') return { tipo: 'pendientes' };
+  const cola = await prepararColaLogout();
+  if (cola.tipo === 'bloqueada') return cola.resultado;
+  if (cola.tipo === 'vacia' && !(await hayConexion())) return { tipo: 'sinConexion' };
   return ejecutarLogoutMarcado();
 }

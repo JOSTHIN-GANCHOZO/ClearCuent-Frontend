@@ -9,10 +9,15 @@ type NombreIcono =
   | 'egreso'
   | 'info'
   | 'logout'
+  | 'mas'
+  | 'nota'
   | 'panel'
   | 'perfil'
   | 'privacidad'
   | 'reloj'
+  | 'telefono'
+  | 'ubicacion'
+  | 'usuario'
   | 'venta'
   | 'wallet';
 
@@ -36,6 +41,11 @@ export function IconoLinea({ color, nombre, size = 20 }: IconoLineaProps) {
       {nombre === 'logout' && <><Path {...comunes} d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7" /><Path {...comunes} d="M12 12h8m-3-3 3 3-3 3" /></>}
       {nombre === 'info' && <><Circle {...comunes} cx="12" cy="12" r="9" /><Line {...comunes} x1="12" x2="12" y1="11" y2="16" /><Circle cx="12" cy="7.8" fill={color} r="1" /></>}
       {nombre === 'chevron' && <Polyline {...comunes} points="9 6 15 12 9 18" />}
+      {nombre === 'usuario' && <><Circle {...comunes} cx="12" cy="8" r="4" /><Path {...comunes} d="M4 21a8 8 0 0 1 16 0" /></>}
+      {nombre === 'telefono' && <Path {...comunes} d="M6.5 3h3l1.5 4-2 1.5a15 15 0 0 0 6.5 6.5l1.5-2 4 1.5v3a3 3 0 0 1-3 3C10 20.5 3.5 14 3.5 6.5a3 3 0 0 1 3-3Z" />}
+      {nombre === 'ubicacion' && <><Path {...comunes} d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><Circle {...comunes} cx="12" cy="10" r="2.5" /></>}
+      {nombre === 'nota' && <><Path {...comunes} d="M5 3h14v18H5z" /><Line {...comunes} x1="8" x2="16" y1="8" y2="8" /><Line {...comunes} x1="8" x2="16" y1="12" y2="12" /><Line {...comunes} x1="8" x2="13" y1="16" y2="16" /></>}
+      {nombre === 'mas' && <><Line {...comunes} x1="12" x2="12" y1="5" y2="19" /><Line {...comunes} x1="5" x2="19" y1="12" y2="12" /></>}
     </Svg>
   );
 }

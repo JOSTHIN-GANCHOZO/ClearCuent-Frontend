@@ -206,7 +206,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     fireEvent.press(vista.getByRole('button', { name: /Cerrar sesión/ }));
     expect(alerta).toHaveBeenCalledWith(
       '¿Cerrar sesión?',
-      expect.stringContaining('Necesitas conexión'),
+      expect.stringContaining('se sincronizarán antes de cerrar'),
       expect.arrayContaining([
         expect.objectContaining({ text: 'Cancelar', style: 'cancel' }),
         expect.objectContaining({ text: 'Cerrar sesión', style: 'destructive' }),
@@ -216,14 +216,36 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
   });
 
   test.each([
-    ['procesando', 'Cerrando sesión de forma segura…'],
-    ['sinConexion', 'Conéctate a internet para cerrar sesión.'],
-    ['errorLimpieza', 'La sesión fue bloqueada, pero falta terminar la limpieza local.'],
-  ] as const)('RF-04 CA1/RNF-14: anuncia el estado %s del logout', async (tipo, mensaje) => {
+    [{ tipo: 'procesando' as const }, 'Cerrando sesión de forma segura…'],
+    [
+      { tipo: 'sinConexion' as const },
+      'Conéctate a internet para cerrar sesión y sincronizar tus cambios.',
+    ],
+    [
+      { tipo: 'errorLimpieza' as const },
+      'La sesión fue bloqueada, pero falta terminar la limpieza local.',
+    ],
+    [
+      { tipo: 'sincronizacionFallida' as const },
+      'No pudimos sincronizar tus cambios. Revisa tu conexión e inténtalo de nuevo.',
+    ],
+    [
+      { tipo: 'colaNoDisponible' as const },
+      'No pudimos comprobar tus cambios pendientes. Reintenta en un momento.',
+    ],
+    [
+      { tipo: 'pendientes' as const, pendientes: 1 },
+      'Tienes 1 cambio que no pudo sincronizarse. Revisa tus clientes antes de cerrar sesión.',
+    ],
+    [
+      { tipo: 'pendientes' as const, pendientes: 2 },
+      'Tienes 2 cambios que no pudieron sincronizarse. Revisa tus clientes antes de cerrar sesión.',
+    ],
+  ])('RF-04 CA1/RNF-14: anuncia el estado %s del logout', async (estadoLogout, mensaje) => {
     mockUsePerfil.mockReturnValue({
       cerrarSesion: jest.fn(async () => undefined),
       estado: { tipo: 'listo', perfil: PERFIL_SINTETICO },
-      estadoLogout: { tipo },
+      estadoLogout,
       reintentar: reintentarPerfil,
     });
     const vista = await render(

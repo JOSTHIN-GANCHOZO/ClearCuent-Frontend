@@ -11,6 +11,7 @@ export default function TabsLayout() {
         tabBar={(props) => <BarraInferior {...props} />}
       >
         <Tabs.Screen name="panel" />
+        <Tabs.Screen name="clientes" />
         <Tabs.Screen name="perfil" />
       </Tabs>
     </ProveedorBarraInferior>
