@@ -1,6 +1,6 @@
 # P-02 — módulo móvil de clientes
 
-**Trazabilidad:** RF-09, RF-10 y RF-11; UI/UX de clientes y `/sync` v1 aprobados.
+**Trazabilidad:** RF-09, RF-10, RF-11 y RF-14 parcial; UI/UX de clientes y `/sync` v1 aprobados.
 
 ## Flujo y capas
 
@@ -10,6 +10,7 @@
 - `src/sync/clientesSync.service.ts` envía la cola por `/sync/push`, aplica resultados idempotentes y descarga páginas de `/sync/cambios`.
 - Editar exige conexión y usa `PATCH /clientes/{id}`. SQLite se actualiza solo después de una respuesta confirmada; una caída de red no crea una operación de cola.
 - Si se pierde la respuesta del PATCH, `Comprobar y reintentar` ejecuta primero `/sync/cambios`: confirma el cambio si ya llegó al servidor o conserva el borrador para un reintento explícito.
+- El perfil permite pausar o reactivar recordatorios mediante `PATCH /clientes/{id}` con `recordatorios_activos`. El interruptor solo cambia tras la confirmación del servidor; sin conexión se conserva visible y deshabilitado, sin crear una operación de cola.
 
 ## Teléfonos y duplicados
 
@@ -41,10 +42,11 @@
 - `src/services/clientes.service.ts`
 - `src/features/clientes/{components,hooks,schemas}/`
 - `app/(tabs)/clientes.tsx` y `app/clientes/**`
-- `__tests__/rf-09*`, `__tests__/rf-11*`, `__tests__/rf-04-logout-parcial.service.test.ts`
+- `__tests__/rf-09*`, `__tests__/rf-11*`, `__tests__/rf-14*`, `__tests__/rf-04-logout-parcial.service.test.ts`
 
 ## Límites y validación pendiente
 
 - SQLCipher no puede certificarse con Jest ni Expo Go: requiere development build y dispositivo.
 - Falta integrar el flujo aprobado de recuperación cuando exista una base sin clave o SQLCipher rechace la clave; no se debe regenerar silenciosamente en ese caso.
 - Esta etapa sincroniza solo clientes y no declara completos RF-46–RF-50 ni RF-04.
+- RF-12 y RF-13 no muestran valores simulados: esperan RF-17, RF-22, RF-24 y RF-40. RF-14 queda parcial hasta que RF-41, RF-44 y RF-45 consuman la preferencia al generar y cancelar avisos.
