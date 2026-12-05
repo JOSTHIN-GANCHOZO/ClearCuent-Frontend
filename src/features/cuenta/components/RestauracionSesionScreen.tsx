@@ -17,6 +17,7 @@ import { colores } from '@/shared/theme/colores';
 
 type RestauracionSesionScreenProps = {
   estado: Exclude<EstadoRestauracionSesion, 'inicio' | 'autorizada'>;
+  onCancelar?: () => void;
   onReintentar?: () => void;
   procesando?: boolean;
   segundosRestantes?: number;
@@ -72,7 +73,7 @@ function obtenerContenido(
       return {
         titulo: 'Cierre de sesión sin confirmar',
         detalle:
-          'No pudimos confirmar que tu sesión se cerró. Conéctate a internet y vuelve a intentarlo. No se borrará nada hasta confirmarlo.',
+          'No pudimos confirmar que tu sesión se cerró. Puedes cancelar para volver a la app sin borrar tus datos, o conectarte a internet y reintentar.',
         semantica: 'advertencia',
       };
     case 'errorLimpieza':
@@ -92,6 +93,7 @@ function obtenerContenido(
 
 export function RestauracionSesionScreen({
   estado,
+  onCancelar,
   onReintentar,
   procesando = false,
   segundosRestantes,
@@ -181,26 +183,43 @@ export function RestauracionSesionScreen({
           <Text style={styles.detalle}>{contenido.detalle}</Text>
 
           {muestraAccion ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: reintentoBloqueado }}
-              disabled={reintentoBloqueado}
-              onPress={onReintentar}
-              style={({ pressed }) => [
-                styles.boton,
-                reintentoBloqueado && styles.botonDeshabilitado,
-                pressed && !reintentoBloqueado && styles.botonPresionado,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.botonTexto,
-                  reintentoBloqueado && styles.botonTextoDeshabilitado,
+            <View style={styles.acciones}>
+              {estado === 'cierreSinConfirmar' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !onCancelar }}
+                  disabled={!onCancelar}
+                  onPress={onCancelar}
+                  style={({ pressed }) => [
+                    styles.botonSecundario,
+                    !onCancelar && styles.botonSecundarioDeshabilitado,
+                    pressed && onCancelar && styles.botonSecundarioPresionado,
+                  ]}
+                >
+                  <Text style={styles.botonSecundarioTexto}>Cancelar y volver a la app</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: reintentoBloqueado }}
+                disabled={reintentoBloqueado}
+                onPress={onReintentar}
+                style={({ pressed }) => [
+                  styles.boton,
+                  reintentoBloqueado && styles.botonDeshabilitado,
+                  pressed && !reintentoBloqueado && styles.botonPresionado,
                 ]}
               >
-                Reintentar
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.botonTexto,
+                    reintentoBloqueado && styles.botonTextoDeshabilitado,
+                  ]}
+                >
+                  Reintentar
+                </Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
 
@@ -256,13 +275,13 @@ const styles = StyleSheet.create({
     maxWidth: 330,
     textAlign: 'center',
   },
+  acciones: { alignSelf: 'stretch', gap: 12, marginTop: 28 },
   boton: {
     alignItems: 'center',
     alignSelf: 'stretch',
     backgroundColor: colores.primario,
     borderRadius: 14,
     justifyContent: 'center',
-    marginTop: 28,
     minHeight: 48,
     paddingHorizontal: 18,
   },
@@ -270,6 +289,18 @@ const styles = StyleSheet.create({
   botonDeshabilitado: { backgroundColor: colores.superficieSecundaria },
   botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '700' },
   botonTextoDeshabilitado: { color: colores.textoApagado },
+  botonSecundario: {
+    alignItems: 'center',
+    borderColor: colores.primario,
+    borderRadius: 14,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 18,
+  },
+  botonSecundarioDeshabilitado: { opacity: 0.45 },
+  botonSecundarioPresionado: { backgroundColor: colores.fondoSuave },
+  botonSecundarioTexto: { color: colores.primario, fontSize: 16, fontWeight: '700' },
   pie: {
     color: colores.textoSecundario,
     fontSize: 12,

@@ -10,6 +10,7 @@ import {
   type ResultadoLogoutTemporal,
 } from '@/services/logout.service';
 import {
+  cancelarLogoutEnProgresoSeguro,
   limpiarSesionSeguraVerificada,
   obtenerEstadoPreparacionLogout,
 } from '@/services/sesion.service';
@@ -44,7 +45,10 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
   const [verificandoMarcas, setVerificandoMarcas] = useState(true);
   const flujoActivoRef = useRef(false);
   const reintentandoCierreRef = useRef(false);
+  const cancelacionCierreSolicitadaRef = useRef(false);
+  const cancelandoCierreRef = useRef(false);
   const cierreLogoutActivoRef = useRef(false);
+  const cierreDefinitivoRef = useRef(false);
   const marcasVerificadasRef = useRef(false);
   const montadoRef = useRef(false);
   const generacionRef = useRef(0);
@@ -68,6 +72,7 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
       const generacion = ++generacionRef.current;
       destinoCierreRef.current = destino;
       flujoActivoRef.current = true;
+      cierreDefinitivoRef.current = true;
       cierreLogoutActivoRef.current = false;
       setEstadoCierre('limpiando');
 
@@ -87,13 +92,40 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     [router],
   );
 
+  const ejecutarCancelacionCierre = useCallback(async () => {
+    if (cancelandoCierreRef.current || cierreDefinitivoRef.current) {
+      cancelacionCierreSolicitadaRef.current = false;
+      return;
+    }
+    cancelandoCierreRef.current = true;
+    cancelacionCierreSolicitadaRef.current = false;
+    setReintentandoCierre(true);
+
+    try {
+      await cancelarLogoutEnProgresoSeguro();
+      const preparacion = await obtenerEstadoPreparacionLogout();
+      if (!montadoRef.current) return;
+      if (preparacion.tipo === 'normal') {
+        cierreLogoutActivoRef.current = false;
+        marcasVerificadasRef.current = true;
+        setEstadoCierre('inactivo');
+        router.replace('/panel');
+      }
+    } catch {
+      // RF-04: si no se confirma la limpieza de la marca, se conserva el bloqueo.
+    } finally {
+      cancelandoCierreRef.current = false;
+      if (montadoRef.current) setReintentandoCierre(false);
+    }
+  }, [router]);
+
   const reintentarCierre = useCallback(async () => {
     if (reintentandoCierreRef.current) return;
     reintentandoCierreRef.current = true;
     setReintentandoCierre(true);
 
+    let resultado: ResultadoLogoutTemporal = { tipo: 'errorTecnico' };
     try {
-      let resultado: ResultadoLogoutTemporal;
       try {
         resultado = await reanudarLogoutTemporal();
       } catch {
@@ -118,9 +150,27 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
       }
     } finally {
       reintentandoCierreRef.current = false;
-      if (montadoRef.current) setReintentandoCierre(false);
+      const cierreDefinitivo =
+        resultado.tipo === 'exito' ||
+        resultado.tipo === 'errorLimpieza' ||
+        cierreDefinitivoRef.current;
+      if (cierreDefinitivo) {
+        // RF-04 CA1/CA4: una cancelación encolada no revive una sesión ya cerrada ni
+        // interrumpe la limpieza definitiva iniciada por el reintento.
+        cancelacionCierreSolicitadaRef.current = false;
+        if (montadoRef.current) setReintentandoCierre(false);
+      } else if (montadoRef.current && cancelacionCierreSolicitadaRef.current) {
+        void ejecutarCancelacionCierre();
+      } else if (montadoRef.current) {
+        setReintentandoCierre(false);
+      }
     }
-  }, [cerrarSesion]);
+  }, [cerrarSesion, ejecutarCancelacionCierre]);
+
+  const cancelarCierre = useCallback(() => {
+    cancelacionCierreSolicitadaRef.current = true;
+    if (!reintentandoCierreRef.current) void ejecutarCancelacionCierre();
+  }, [ejecutarCancelacionCierre]);
 
   useEffect(() => {
     montadoRef.current = true;
@@ -200,6 +250,7 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
           // Un fallo ajeno no puede sustituir el bloqueo de un logout aún no confirmado.
           if (cierreLogoutActivo && evento.origen !== 'logout') return;
           cierreLogoutActivoRef.current = false;
+          cierreDefinitivoRef.current = true;
           flujoActivoRef.current = true;
           destinoCierreRef.current = '/login';
           generacionRef.current += 1;
@@ -207,11 +258,13 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
           return;
         }
         if (evento.tipo === 'cierreIniciado') {
+          cierreDefinitivoRef.current = false;
           cierreLogoutActivoRef.current = true;
           setEstadoCierre('cierreEnProgreso');
           return;
         }
         if (evento.tipo === 'cierreCancelado') {
+          cierreDefinitivoRef.current = false;
           cierreLogoutActivoRef.current = false;
           setEstadoCierre('inactivo');
           return;
@@ -219,6 +272,7 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
         if (evento.tipo === 'cierreSinConfirmar') {
           // RF-04: mientras el servidor no confirme, ninguna ruta puede seguir navegando.
           cierreLogoutActivoRef.current = true;
+          cierreDefinitivoRef.current = false;
           setEstadoCierre('cierreSinConfirmar');
           return;
         }
@@ -265,6 +319,7 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     return (
       <RestauracionSesionScreen
         estado="cierreSinConfirmar"
+        onCancelar={() => void cancelarCierre()}
         onReintentar={() => void reintentarCierre()}
         procesando={reintentandoCierre}
       />

@@ -21,16 +21,23 @@ function MockInicioScreen() {
 }
 function MockRestauracionScreen({
   estado,
+  onCancelar,
   onReintentar,
   procesando,
 }: {
   estado: string;
+  onCancelar?: () => void;
   onReintentar?: () => void;
   procesando?: boolean;
 }) {
   return (
     <>
       <Text>{`restauración:${estado}`}</Text>
+      {onCancelar ? (
+        <Pressable accessibilityRole="button" onPress={onCancelar}>
+          <Text>Cancelar y volver a la app</Text>
+        </Pressable>
+      ) : null}
       {onReintentar ? (
         <Pressable
           accessibilityRole="button"
@@ -53,6 +60,7 @@ jest.mock('@/features/cuenta/components/RestauracionSesionScreen', () => ({
 jest.mock('@/services/sesion.service', () => ({
   obtenerSesionSegura: jest.fn(),
   obtenerEstadoPreparacionLogout: jest.fn(),
+  cancelarLogoutEnProgresoSeguro: jest.fn(),
   limpiarSesionSeguraVerificada: jest.fn(),
   actualizarAccesoSeguro: jest.fn(),
 }));
@@ -62,6 +70,9 @@ jest.mock('@/services/auth.service', () => ({ authService: { renovarSesion: jest
 const obtener = Sesion.obtenerSesionSegura as jest.MockedFunction<typeof Sesion.obtenerSesionSegura>;
 const obtenerPreparacion = Sesion.obtenerEstadoPreparacionLogout as jest.MockedFunction<
   typeof Sesion.obtenerEstadoPreparacionLogout
+>;
+const cancelarLogout = Sesion.cancelarLogoutEnProgresoSeguro as jest.MockedFunction<
+  typeof Sesion.cancelarLogoutEnProgresoSeguro
 >;
 const reanudarLogout = Logout.reanudarLogoutTemporal as jest.MockedFunction<
   typeof Logout.reanudarLogoutTemporal
@@ -95,6 +106,7 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     jest.clearAllMocks();
     obtener.mockReset();
     obtenerPreparacion.mockReset().mockResolvedValue({ tipo: 'normal' });
+    cancelarLogout.mockReset().mockResolvedValue(undefined);
     reanudarLogout.mockReset().mockResolvedValue({ tipo: 'errorTecnico' });
     renovar.mockReset();
     limpiar.mockReset().mockResolvedValue({ tipo: 'limpiada' });
@@ -161,6 +173,23 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
       fireEvent.press(vista.getByRole('button', { name: 'Reintentar' })),
     );
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'));
+    expect(limpiar).not.toHaveBeenCalled();
+  });
+
+  test('RF-04 CA1: cancelar elimina la marca verificada y navega al panel', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    await bloquearCierre();
+    obtenerPreparacion.mockResolvedValueOnce({ tipo: 'normal' });
+
+    await act(async () =>
+      fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' })),
+    );
+
+    await waitFor(() => expect(cancelarLogout).toHaveBeenCalledTimes(1));
+    expect(obtenerPreparacion).toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith('/panel');
     expect(limpiar).not.toHaveBeenCalled();
   });
 
@@ -374,6 +403,59 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     expect(reanudarLogout).toHaveBeenCalledTimes(1);
 
     await act(async () => resolver({ tipo: 'errorTecnico' }));
+  });
+
+  test.each(['exito', 'errorLimpieza'] as const)(
+    'RF-04 CA1 (H-1): cancelar durante reintento se descarta cuando termina en %s',
+    async (tipoResultado) => {
+      obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+      let resolver!: (valor: { tipo: typeof tipoResultado }) => void;
+      reanudarLogout.mockImplementationOnce(() => new Promise((resolve) => (resolver = resolve)));
+      const vista = await render(puerta());
+      await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+      mockReplace.mockClear();
+      obtenerPreparacion.mockClear();
+      obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+      await bloquearCierre();
+
+      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+      await waitFor(() =>
+        expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
+      );
+      fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
+
+      await act(async () => resolver({ tipo: tipoResultado }));
+      await waitFor(() => expect(vista.queryByText('contenido protegido')).toBeNull());
+
+      expect(cancelarLogout).not.toHaveBeenCalled();
+      expect(obtenerPreparacion).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalledWith('/panel');
+    },
+  );
+
+  test('RF-04 CA1 (H-1): un cierre definitivo durante reintento descarta la cancelación encolada', async () => {
+    obtener.mockResolvedValue({ tipo: 'sesion', sesion: SESION_VIGENTE });
+    let resolver!: (valor: { tipo: 'errorTecnico' }) => void;
+    reanudarLogout.mockImplementationOnce(() => new Promise((resolve) => (resolver = resolve)));
+    const vista = await render(puerta());
+    await waitFor(() => expect(vista.getByText('contenido protegido')).toBeTruthy());
+    mockReplace.mockClear();
+    obtenerPreparacion.mockClear();
+    obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
+    await bloquearCierre();
+
+    fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() =>
+      expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
+    );
+    fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
+    await act(async () => Eventos.emitirSesionRevocada());
+    await act(async () => resolver({ tipo: 'errorTecnico' }));
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/sesion-revocada'));
+    expect(cancelarLogout).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalledWith('/panel');
+    expect(limpiar).toHaveBeenCalledTimes(1);
   });
 
   test.each(['/registro', '/cuenta-creada'] as const)(

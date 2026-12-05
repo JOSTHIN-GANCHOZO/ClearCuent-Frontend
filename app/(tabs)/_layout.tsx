@@ -12,6 +12,7 @@ export default function TabsLayout() {
       >
         <Tabs.Screen name="panel" />
         <Tabs.Screen name="clientes" />
+        <Tabs.Screen name="ventas" />
         <Tabs.Screen name="perfil" />
       </Tabs>
     </ProveedorBarraInferior>
