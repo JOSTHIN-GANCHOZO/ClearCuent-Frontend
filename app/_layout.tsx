@@ -22,6 +22,7 @@ export default function RootLayout() {
           <Stack.Screen name="clientes/nuevo" />
           <Stack.Screen name="clientes/[id]/index" />
           <Stack.Screen name="clientes/[id]/editar" />
+          <Stack.Screen name="ventas/nueva" />
           <Stack.Screen name="recuperar-perfil" />
           </Stack>
         </ProveedorRecuperacionContrasena>

@@ -18,7 +18,7 @@ type PropsBarra = {
 const NOMBRES_PESTANAS = [
   'Panel',
   'Clientes',
-  'Ventas, próximamente, no disponible',
+  'Ventas',
   'Egresos, próximamente, no disponible',
   'Perfil',
 ];
@@ -30,6 +30,7 @@ function crearPropsBarra({ index, navigateToTab = jest.fn() }: PropsBarra) {
       routes: [
         { key: 'panel-key', name: 'panel' },
         { key: 'clientes-key', name: 'clientes' },
+        { key: 'ventas-key', name: 'ventas' },
         { key: 'perfil-key', name: 'perfil' },
       ],
     },
@@ -98,22 +99,19 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
     });
   });
 
-  test('RF-04 CA1: Ventas y Egresos están deshabilitados con nombre accesible y sin navegación', async () => {
+  test('RF-04 CA1/RF-17: Ventas está disponible y Egresos sigue deshabilitado', async () => {
     const navigateToTab = jest.fn();
     const { getByRole } = await renderBarra({ index: 0, navigateToTab });
 
-    const futuras = [
-      'Ventas, próximamente, no disponible',
-      'Egresos, próximamente, no disponible',
-    ];
+    const ventas = getByRole('tab', { name: 'Ventas' });
+    expect(ventas).toHaveProp('accessibilityState', { disabled: undefined, selected: false });
+    await fireEvent.press(ventas);
+    expect(navigateToTab).toHaveBeenCalledWith('ventas-key');
 
-    for (const nombre of futuras) {
-      const tab = getByRole('tab', { name: nombre });
-      expect(tab).toHaveProp('accessibilityState', { disabled: true, selected: false });
-      await fireEvent.press(tab);
-    }
-
-    expect(navigateToTab).not.toHaveBeenCalled();
+    const egresos = getByRole('tab', { name: 'Egresos, próximamente, no disponible' });
+    expect(egresos).toHaveProp('accessibilityState', { disabled: true, selected: false });
+    await fireEvent.press(egresos);
+    expect(navigateToTab).toHaveBeenCalledTimes(1);
   });
 
   test('RF-04 CA1/RF-10: tocar una pestaña disponible navega solo cuando no está seleccionada', async () => {
@@ -135,6 +133,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
         routes: [
           { key: 'panel-key', name: 'panel' },
           { key: 'clientes-key', name: 'clientes' },
+          { key: 'ventas-key', name: 'ventas' },
           { key: 'perfil-key', name: 'perfil' },
         ],
       },
@@ -175,7 +174,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
 
     await vista.rerender(
       <ProveedorBarraInferior>
-        <BarraInferior {...crearPropsBarra({ index: 2 })} />
+        <BarraInferior {...crearPropsBarra({ index: 3 })} />
       </ProveedorBarraInferior>,
     );
 
@@ -190,7 +189,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
 
     expect(vista.queryByText('Próximamente')).toBeNull();
     const auxiliares = vista.getAllByText('Próximamente', { includeHiddenElements: true });
-    expect(auxiliares).toHaveLength(2);
+    expect(auxiliares).toHaveLength(1);
     for (const auxiliar of auxiliares) {
       expect(auxiliar).toHaveProp('accessibilityElementsHidden', true);
       expect(auxiliar).toHaveProp('importantForAccessibility', 'no-hide-descendants');

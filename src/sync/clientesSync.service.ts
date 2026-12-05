@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { aplicarClienteServidor } from '@/db/clientes.repository';
 import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
+import { sincronizarVentas } from '@/sync/ventasSync.service';
 
 const clienteServidorSchema = z.object({
   id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(),
@@ -17,11 +17,6 @@ const resultadoSchema = z.object({
 }).passthrough();
 
 const pushSchema = z.object({ resultados: z.array(resultadoSchema) }).strict();
-const cambiosSchema = z.object({
-  version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteServidorSchema) }).passthrough(),
-  siguiente_cursor: z.string().min(1), hay_mas: z.boolean(),
-}).strict();
-
 type ColaFila = { orden_local: number; id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string };
 
 export type ResultadoSincronizacionClientes = {
@@ -71,18 +66,9 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
   }
 
   try {
-    let cursor = estado.siguiente_cursor;
-    let hayMas = true;
-    while (hayMas) {
-      const respuesta = await clienteApi.get('/api/v1/sync/cambios', {
-        params: { version_contrato: 1, limite: 500, ...(cursor ? { desde: cursor } : {}) },
-      });
-      const datos = cambiosSchema.parse(respuesta.data);
-      for (const cliente of datos.cambios.clientes) await aplicarClienteServidor(cliente);
-      cursor = datos.siguiente_cursor;
-      hayMas = datos.hay_mas;
-    }
-    await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursor, new Date().toISOString());
+    // RF-49: clientes y ventas comparten un solo cursor. La descarga comercial
+    // aplica todas las colecciones antes de confirmar ese cursor.
+    await sincronizarVentas();
     return { envio: cola.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'completa' };
   } catch {
     // RF-49: un push ya confirmado no vuelve a pendiente porque falle el pull posterior.

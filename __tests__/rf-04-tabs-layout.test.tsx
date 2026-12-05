@@ -29,13 +29,14 @@ describe('RF-04 CA1/UI — Layout de pestañas', () => {
     await cleanup();
   });
 
-  test('RF-04 CA1/RF-10: el layout registra Panel, Clientes y Perfil y conserva la barra propia', async () => {
+  test('RF-04 CA1/RF-10/RF-17: el layout registra Panel, Clientes, Ventas y Perfil y conserva la barra propia', async () => {
     const vista = await render(<TabsLayout />);
 
     const pantallas = vista.container.queryAll((nodo) => nodo.type === 'tabs-screen');
     expect(pantallas.map((pantalla) => pantalla.props.name)).toStrictEqual([
       'panel',
       'clientes',
+      'ventas',
       'perfil',
     ]);
 

@@ -38,7 +38,7 @@ import { IconoLinea } from '@/shared/components/IconoLinea';
 import { colores } from '@/shared/theme/colores';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
 
-type Props = { modo: 'crear' } | { modo: 'editar'; clienteId: string };
+type Props = { modo: 'crear'; volverAVenta?: boolean } | { modo: 'editar'; clienteId: string };
 type Errores = Partial<Record<keyof ClienteFormulario, string>>;
 type Mensaje = { tono: 'error' | 'advertencia' | 'exito'; titulo: string; detalle?: string };
 
@@ -164,7 +164,9 @@ export function ClienteFormularioScreen(props: Props) {
     setMensaje(null);
     try {
       const cliente = await crearClienteLocal(normalizados);
-      router.replace(`/clientes/${cliente.id}`);
+      router.replace((props.modo === 'crear' && props.volverAVenta
+        ? `/ventas/nueva?clienteId=${cliente.id}`
+        : `/clientes/${cliente.id}`) as never);
     } catch (error) {
       const detalle =
         error instanceof Error && error.message === 'sqlcipher_no_disponible'
@@ -178,7 +180,7 @@ export function ClienteFormularioScreen(props: Props) {
     } finally {
       setGuardando(false);
     }
-  }, [prepararDatos]);
+  }, [prepararDatos, props]);
 
   const confirmarDuplicado = useCallback(async (datos: ClienteFormulario) => {
     setDuplicado(null);

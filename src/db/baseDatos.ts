@@ -49,6 +49,42 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
     );
     CREATE INDEX IF NOT EXISTS clientes_usuario_nombre_idx ON clientes(usuario_id, nombre COLLATE NOCASE);
+    CREATE TABLE IF NOT EXISTS ventas (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, cliente_id TEXT NULL, modalidad TEXT NOT NULL CHECK(modalidad IN ('contado','credito')),
+      total INTEGER NOT NULL CHECK(total > 0), fecha TEXT NOT NULL, numero_cuotas INTEGER NULL CHECK(numero_cuotas BETWEEN 1 AND 12),
+      frecuencia TEXT NULL CHECK(frecuencia IN ('semanal','quincenal','mensual')), estado TEXT NOT NULL CHECK(estado IN ('pagada','abonada','pendiente','vencida','anulada')),
+      motivo_anulacion TEXT NULL, revisar INTEGER NOT NULL DEFAULT 0 CHECK(revisar IN (0,1)), codigo_comprobante TEXT NULL, codigo_provisional TEXT NULL,
+      creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL, estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')),
+      FOREIGN KEY(cliente_id) REFERENCES clientes(id) ON UPDATE RESTRICT ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS venta_items (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, venta_id TEXT NOT NULL, producto_id TEXT NULL, concepto TEXT NOT NULL CHECK(length(trim(concepto)) BETWEEN 1 AND 160),
+      cantidad INTEGER NOT NULL CHECK(cantidad > 0), precio_unitario INTEGER NOT NULL CHECK(precio_unitario > 0), creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL,
+      estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')), FOREIGN KEY(venta_id) REFERENCES ventas(id) ON UPDATE RESTRICT ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS cuotas (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, venta_id TEXT NOT NULL, numero INTEGER NOT NULL CHECK(numero > 0), fecha_vencimiento TEXT NOT NULL,
+      monto INTEGER NOT NULL CHECK(monto > 0), monto_pagado INTEGER NOT NULL DEFAULT 0 CHECK(monto_pagado BETWEEN 0 AND monto), estado TEXT NOT NULL CHECK(estado IN ('pendiente','parcial','pagada','vencida')),
+      creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL, estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')),
+      UNIQUE(venta_id,numero), FOREIGN KEY(venta_id) REFERENCES ventas(id) ON UPDATE RESTRICT ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS abonos (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, venta_id TEXT NOT NULL, monto INTEGER NOT NULL CHECK(monto > 0), fecha TEXT NOT NULL,
+      metodo_pago TEXT NOT NULL CHECK(metodo_pago IN ('efectivo','transferencia')), referencia TEXT NULL, tipo TEXT NOT NULL CHECK(tipo IN ('contado','pago_inicial','abono')),
+      revisar INTEGER NOT NULL DEFAULT 0 CHECK(revisar IN (0,1)), codigo_comprobante TEXT NULL, codigo_provisional TEXT NULL, estado TEXT NOT NULL DEFAULT 'vigente' CHECK(estado IN ('vigente','anulado')),
+      motivo_anulacion TEXT NULL, creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL, estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')),
+      FOREIGN KEY(venta_id) REFERENCES ventas(id) ON UPDATE RESTRICT ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS abonos_cuotas (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, venta_id TEXT NOT NULL, abono_id TEXT NOT NULL, cuota_id TEXT NOT NULL, monto_aplicado INTEGER NOT NULL CHECK(monto_aplicado > 0),
+      creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL, estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')),
+      UNIQUE(abono_id,cuota_id), FOREIGN KEY(venta_id) REFERENCES ventas(id) ON UPDATE RESTRICT ON DELETE CASCADE,
+      FOREIGN KEY(abono_id) REFERENCES abonos(id) ON UPDATE RESTRICT ON DELETE CASCADE, FOREIGN KEY(cuota_id) REFERENCES cuotas(id) ON UPDATE RESTRICT ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS diferencias_sync (
+      id TEXT PRIMARY KEY, id_operacion TEXT NOT NULL, entidad TEXT NOT NULL, entidad_id TEXT NOT NULL, campos TEXT NOT NULL CHECK(json_valid(campos)),
+      creado_en TEXT NOT NULL, estado TEXT NOT NULL CHECK(estado IN ('pendiente_revision','revisada'))
+    );
     CREATE TABLE IF NOT EXISTS cola_operaciones (
       orden_local INTEGER PRIMARY KEY AUTOINCREMENT,
       id_operacion TEXT NOT NULL UNIQUE,
