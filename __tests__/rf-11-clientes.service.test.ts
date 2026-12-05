@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import { aplicarClienteServidor } from '@/db/clientes.repository';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
-import { editarClienteOnline, hayConexion } from '@/services/clientes.service';
+import {
+  cambiarRecordatoriosClienteOnline,
+  editarClienteOnline,
+  hayConexion,
+} from '@/services/clientes.service';
 import * as Network from 'expo-network';
 
 jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
@@ -101,5 +105,55 @@ describe('RF-11 CA1-CA3 — edición online', () => {
   test('hayConexion acepta alcance desconocido cuando el dispositivo está conectado', async () => {
     obtenerRed.mockResolvedValue({ ...red(true), isInternetReachable: undefined });
     await expect(hayConexion()).resolves.toBe(true);
+  });
+});
+
+describe('RF-14 CA1-CA3 — recordatorios por cliente', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    obtenerRed.mockReset();
+    crearApi.mockReturnValue({ patch } as never);
+    obtenerRed.mockResolvedValue(red(true));
+  });
+
+  test.each([false, true])(
+    'confirma recordatorios_activos=%s antes de aplicar la respuesta local',
+    async (activos) => {
+      const confirmado = { ...CLIENTE, recordatorios_activos: activos };
+      patch.mockResolvedValue({ data: { cliente: confirmado } });
+
+      await expect(cambiarRecordatoriosClienteOnline(CLIENTE.id, activos)).resolves.toBe('exito');
+      expect(patch).toHaveBeenCalledWith(
+        `/api/v1/clientes/${CLIENTE.id}`,
+        { recordatorios_activos: activos },
+        { reintentoSesionAutorizado: true },
+      );
+      expect(aplicar).toHaveBeenCalledWith(confirmado);
+    },
+  );
+
+  test('RF-14 CA3: sin conexión no llama al PATCH ni modifica SQLite', async () => {
+    obtenerRed.mockResolvedValue(red(false));
+
+    await expect(cambiarRecordatoriosClienteOnline(CLIENTE.id, false)).resolves.toBe(
+      'sinConexion',
+    );
+    expect(patch).not.toHaveBeenCalled();
+    expect(aplicar).not.toHaveBeenCalled();
+  });
+
+  test('un error del servidor conserva el valor local anterior', async () => {
+    patch.mockRejectedValue(
+      new AxiosError(
+        '500',
+        undefined,
+        undefined,
+        undefined,
+        { status: 500, data: {}, headers: {}, config: {}, statusText: 'Error' } as AxiosResponse,
+      ),
+    );
+
+    await expect(cambiarRecordatoriosClienteOnline(CLIENTE.id, false)).resolves.toBe('error');
+    expect(aplicar).not.toHaveBeenCalled();
   });
 });
