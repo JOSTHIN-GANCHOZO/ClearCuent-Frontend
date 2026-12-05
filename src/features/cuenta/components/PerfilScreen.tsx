@@ -250,8 +250,10 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     { etiqueta: 'Zona horaria', valor: estado.perfil.zonaHoraria },
   ];
   const mensajesLogout = {
-    sinConexion: 'Conéctate a internet para cerrar sesión.',
-    pendientes: 'Hay cambios pendientes. Sincronízalos antes de cerrar sesión.',
+    sinConexion: 'Conéctate a internet para cerrar sesión y sincronizar tus cambios.',
+    sincronizacionFallida:
+      'No pudimos sincronizar tus cambios. Revisa tu conexión e inténtalo de nuevo.',
+    colaNoDisponible: 'No pudimos comprobar tus cambios pendientes. Reintenta en un momento.',
     sesionNoDisponible: 'No pudimos confirmar esta sesión. Vuelve a iniciar la aplicación.',
     limiteSolicitudes: 'Espera un momento antes de volver a intentarlo.',
     errorTecnico: 'No pudimos confirmar el cierre. Reintenta para proteger tu sesión.',
@@ -262,12 +264,14 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
       ? 'Revoca esta sesión y vuelve al inicio.'
       : estadoLogout.tipo === 'procesando'
         ? 'Cerrando sesión de forma segura…'
-        : mensajesLogout[estadoLogout.tipo];
+        : estadoLogout.tipo === 'pendientes'
+          ? `Tienes ${estadoLogout.pendientes} ${estadoLogout.pendientes === 1 ? 'cambio que no pudo sincronizarse' : 'cambios que no pudieron sincronizarse'}. Revisa tus clientes antes de cerrar sesión.`
+          : mensajesLogout[estadoLogout.tipo];
 
   const confirmarCierre = () => {
     Alert.alert(
       '¿Cerrar sesión?',
-      'Necesitas conexión. Podrás iniciar sesión nuevamente con esta u otra cuenta.',
+      'Si tienes cambios pendientes, se sincronizarán antes de cerrar. Podrás iniciar sesión nuevamente con esta u otra cuenta.',
       [
         { text: 'Cancelar', style: 'cancel' },
         { text: 'Cerrar sesión', style: 'destructive', onPress: () => void cerrarSesion() },

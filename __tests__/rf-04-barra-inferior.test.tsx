@@ -17,7 +17,7 @@ type PropsBarra = {
 
 const NOMBRES_PESTANAS = [
   'Panel',
-  'Clientes, próximamente, no disponible',
+  'Clientes',
   'Ventas, próximamente, no disponible',
   'Egresos, próximamente, no disponible',
   'Perfil',
@@ -29,6 +29,7 @@ function crearPropsBarra({ index, navigateToTab = jest.fn() }: PropsBarra) {
       index,
       routes: [
         { key: 'panel-key', name: 'panel' },
+        { key: 'clientes-key', name: 'clientes' },
         { key: 'perfil-key', name: 'perfil' },
       ],
     },
@@ -77,7 +78,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
     await cleanup();
   });
 
-  test('RF-04 CA1: muestra 5 pestañas con Panel y Perfil seleccionables', async () => {
+  test('RF-04 CA1/RF-10: muestra 5 pestañas con Panel, Clientes y Perfil seleccionables', async () => {
     const { getAllByRole, getByLabelText, getByRole } = await renderBarra({ index: 0 });
     const tabs = getAllByRole('tab');
 
@@ -91,14 +92,17 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
       disabled: undefined,
       selected: false,
     });
+    expect(getByRole('tab', { name: 'Clientes' })).toHaveProp('accessibilityState', {
+      disabled: undefined,
+      selected: false,
+    });
   });
 
-  test('RF-04 CA1: Clientes, Ventas y Egresos están deshabilitados con nombre accesible y sin navegación', async () => {
+  test('RF-04 CA1: Ventas y Egresos están deshabilitados con nombre accesible y sin navegación', async () => {
     const navigateToTab = jest.fn();
     const { getByRole } = await renderBarra({ index: 0, navigateToTab });
 
     const futuras = [
-      'Clientes, próximamente, no disponible',
       'Ventas, próximamente, no disponible',
       'Egresos, próximamente, no disponible',
     ];
@@ -112,16 +116,16 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
     expect(navigateToTab).not.toHaveBeenCalled();
   });
 
-  test('RF-04 CA1: tocar Panel o Perfil disponible navega solo cuando no está seleccionada', async () => {
+  test('RF-04 CA1/RF-10: tocar una pestaña disponible navega solo cuando no está seleccionada', async () => {
     const navigateToTab = jest.fn();
     const { getByRole } = await renderBarra({ index: 0, navigateToTab });
 
     await fireEvent.press(getByRole('tab', { name: 'Panel' }));
     expect(navigateToTab).not.toHaveBeenCalled();
 
-    await fireEvent.press(getByRole('tab', { name: 'Perfil' }));
+    await fireEvent.press(getByRole('tab', { name: 'Clientes' }));
     expect(navigateToTab).toHaveBeenCalledTimes(1);
-    expect(navigateToTab).toHaveBeenCalledWith('perfil-key');
+    expect(navigateToTab).toHaveBeenCalledWith('clientes-key');
   });
 
   test('RF-04 CA1: la barra se oculta cuando el contexto la marca como oculta', async () => {
@@ -130,6 +134,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
         index: 0,
         routes: [
           { key: 'panel-key', name: 'panel' },
+          { key: 'clientes-key', name: 'clientes' },
           { key: 'perfil-key', name: 'perfil' },
         ],
       },
@@ -170,7 +175,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
 
     await vista.rerender(
       <ProveedorBarraInferior>
-        <BarraInferior {...crearPropsBarra({ index: 1 })} />
+        <BarraInferior {...crearPropsBarra({ index: 2 })} />
       </ProveedorBarraInferior>,
     );
 
@@ -185,7 +190,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
 
     expect(vista.queryByText('Próximamente')).toBeNull();
     const auxiliares = vista.getAllByText('Próximamente', { includeHiddenElements: true });
-    expect(auxiliares).toHaveLength(3);
+    expect(auxiliares).toHaveLength(2);
     for (const auxiliar of auxiliares) {
       expect(auxiliar).toHaveProp('accessibilityElementsHidden', true);
       expect(auxiliar).toHaveProp('importantForAccessibility', 'no-hide-descendants');

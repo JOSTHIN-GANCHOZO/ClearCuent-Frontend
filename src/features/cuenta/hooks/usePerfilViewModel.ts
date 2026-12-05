@@ -21,12 +21,7 @@ type EstadoPerfil =
 export type EstadoLogoutPerfil =
   | { tipo: 'inactivo' }
   | { tipo: 'procesando' }
-  | { tipo: 'sinConexion' }
-  | { tipo: 'pendientes' }
-  | { tipo: 'sesionNoDisponible' }
-  | { tipo: 'limiteSolicitudes' }
-  | { tipo: 'errorTecnico' }
-  | { tipo: 'errorLimpieza' };
+  | Exclude<ResultadoLogoutTemporal, { tipo: 'exito' }>;
 
 function convertirResultado(
   resultado: Awaited<ReturnType<typeof obtenerPerfilSeguro>>,
@@ -80,7 +75,7 @@ export function usePerfilViewModel() {
 
     const preparacion = await obtenerEstadoPreparacionLogout();
     reanudarRef.current = preparacion.tipo === 'logoutEnProgreso';
-    setEstadoLogout({ tipo: resultado.tipo });
+    setEstadoLogout(resultado);
   }, []);
 
   return { cerrarSesion, estado, estadoLogout, reintentar };

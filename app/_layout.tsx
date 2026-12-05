@@ -19,6 +19,9 @@ export default function RootLayout() {
           }}
           >
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="clientes/nuevo" />
+          <Stack.Screen name="clientes/[id]/index" />
+          <Stack.Screen name="clientes/[id]/editar" />
           <Stack.Screen name="recuperar-perfil" />
           </Stack>
         </ProveedorRecuperacionContrasena>

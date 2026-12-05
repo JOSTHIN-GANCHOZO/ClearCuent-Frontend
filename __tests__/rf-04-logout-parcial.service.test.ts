@@ -10,6 +10,7 @@ import {
 import * as ClienteApi from '@/services/api/clienteApi';
 import * as EventosSesion from '@/services/api/eventosSesion';
 import * as SesionService from '@/services/sesion.service';
+import * as ClientesSync from '@/sync/clientesSync.service';
 import * as PrecondicionesLogout from '@/sync/precondicionesLogout.service';
 
 jest.mock('@/services/api/clienteApi');
@@ -29,6 +30,7 @@ jest.mock('@/services/sesion.service', () => ({
   obtenerEstadoPreparacionLogout: jest.fn(),
   obtenerSesionSegura: jest.fn(),
 }));
+jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
 jest.mock('@/sync/precondicionesLogout.service', () => ({ comprobarPendientesLogout: jest.fn() }));
 
 const post = jest.fn<
@@ -62,6 +64,9 @@ const comprobarPendientes =
   PrecondicionesLogout.comprobarPendientesLogout as jest.MockedFunction<
     typeof PrecondicionesLogout.comprobarPendientesLogout
   >;
+const sincronizarClientes = ClientesSync.sincronizarClientes as jest.MockedFunction<
+  typeof ClientesSync.sincronizarClientes
+>;
 const emitirLogin = EventosSesion.emitirRequiereLogin as jest.MockedFunction<
   typeof EventosSesion.emitirRequiereLogin
 >;
@@ -107,7 +112,8 @@ describe('RF-04 parcial — cliente logout', () => {
     jest.clearAllMocks();
     process.env.EXPO_PUBLIC_API_URL = 'https://api.example.test';
     crearCliente.mockReturnValue({ post } as never);
-    comprobarPendientes.mockResolvedValue({ tipo: 'sinPendientes', motivo: 'sinAlmacenComercial' });
+    comprobarPendientes.mockResolvedValue({ tipo: 'sinPendientes', motivo: 'colaVacia' });
+    sincronizarClientes.mockResolvedValue();
     obtenerRed.mockResolvedValue({
       isConnected: true,
       isInternetReachable: true,
@@ -189,7 +195,7 @@ describe('RF-04 parcial — cliente logout', () => {
   test('RF-04 CA2-CA4: una comprobación de pendientes no disponible bloquea el logout', async () => {
     comprobarPendientes.mockResolvedValue({ tipo: 'comprobacionNoDisponible' });
 
-    await expect(iniciarLogoutTemporal()).resolves.toEqual({ tipo: 'pendientes' });
+    await expect(iniciarLogoutTemporal()).resolves.toEqual({ tipo: 'colaNoDisponible' });
     expect(obtenerRed).not.toHaveBeenCalled();
     expect(marcarLogout).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
@@ -254,10 +260,74 @@ describe('RF-04 parcial — cliente logout', () => {
   test('RF-49: reanudar con pendientes no revoca ni cancela la marca', async () => {
     comprobarPendientes.mockResolvedValue({ tipo: 'comprobacionNoDisponible' });
 
-    await expect(reanudarLogoutTemporal()).resolves.toEqual({ tipo: 'pendientes' });
+    await expect(reanudarLogoutTemporal()).resolves.toEqual({ tipo: 'colaNoDisponible' });
     expect(post).not.toHaveBeenCalled();
     expect(cancelarLogout).not.toHaveBeenCalled();
     expect(limpiarSesion).not.toHaveBeenCalled();
+  });
+
+  test('RF-49: con cambios pendientes sincroniza, reconsulta la cola y luego cierra', async () => {
+    comprobarPendientes
+      .mockResolvedValueOnce({ tipo: 'pendientes', pendientes: 1, errores: 0 })
+      .mockResolvedValueOnce({ tipo: 'sinPendientes', motivo: 'colaVacia' });
+    post.mockResolvedValue({ status: 204 });
+
+    await expect(iniciarLogoutTemporal()).resolves.toEqual({ tipo: 'exito' });
+    expect(sincronizarClientes).toHaveBeenCalledTimes(1);
+    expect(comprobarPendientes).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(limpiarSesion).toHaveBeenCalledTimes(1);
+  });
+
+  test('RF-49: un fallo de sincronización conserva la sesión y el bloqueo local', async () => {
+    comprobarPendientes.mockResolvedValue({ tipo: 'pendientes', pendientes: 1, errores: 0 });
+    sincronizarClientes.mockRejectedValueOnce(new Error('red'));
+
+    await expect(iniciarLogoutTemporal()).resolves.toEqual({ tipo: 'sincronizacionFallida' });
+    expect(marcarLogout).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(limpiarSesion).not.toHaveBeenCalled();
+    expect(emitirCierreIniciado).not.toHaveBeenCalled();
+  });
+
+  test('RF-49: sin conexión durante la sincronización no marca ni revoca', async () => {
+    comprobarPendientes.mockResolvedValue({ tipo: 'pendientes', pendientes: 1, errores: 0 });
+    sincronizarClientes.mockRejectedValueOnce(new Error('red'));
+    obtenerRed.mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
+      type: 'NONE',
+    } as Awaited<ReturnType<typeof Network.getNetworkStateAsync>>);
+
+    await expect(iniciarLogoutTemporal()).resolves.toEqual({ tipo: 'sinConexion' });
+    expect(marcarLogout).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test('RF-49: un rechazo del servidor bloquea el cierre con el número de cambios', async () => {
+    comprobarPendientes
+      .mockResolvedValueOnce({ tipo: 'pendientes', pendientes: 1, errores: 0 })
+      .mockResolvedValueOnce({ tipo: 'pendientes', pendientes: 0, errores: 1 });
+    post.mockResolvedValue({ status: 204 });
+
+    await expect(iniciarLogoutTemporal()).resolves.toEqual({
+      tipo: 'pendientes',
+      pendientes: 1,
+    });
+    expect(sincronizarClientes).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+    expect(limpiarSesion).not.toHaveBeenCalled();
+  });
+
+  test('RF-49: reanudar sincroniza los cambios nuevos antes de revocar', async () => {
+    comprobarPendientes
+      .mockResolvedValueOnce({ tipo: 'pendientes', pendientes: 2, errores: 0 })
+      .mockResolvedValueOnce({ tipo: 'sinPendientes', motivo: 'colaVacia' });
+    post.mockResolvedValue({ status: 204 });
+
+    await expect(reanudarLogoutTemporal()).resolves.toEqual({ tipo: 'exito' });
+    expect(sincronizarClientes).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   test('RF-04 CA1: un timeout se trata como respuesta perdida y bloquea', async () => {

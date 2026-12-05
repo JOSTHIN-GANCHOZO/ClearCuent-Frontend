@@ -24,8 +24,8 @@ const PESTANAS: Pestana[] = [
     clave: 'clientes',
     nombre: 'clientes',
     etiqueta: 'Clientes',
-    deshabilitada: true,
-    nombreAccesible: 'Clientes, próximamente, no disponible',
+    ruta: 'clientes',
+    nombreAccesible: 'Clientes',
   },
   {
     clave: 'ventas',
