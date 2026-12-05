@@ -42,7 +42,7 @@ describe('RF-02 CA1/CA4: UI accesible de restauración', () => {
     [
       'cierreSinConfirmar',
       'Cierre de sesión sin confirmar',
-      'No pudimos confirmar que tu sesión se cerró. Conéctate a internet y vuelve a intentarlo. No se borrará nada hasta confirmarlo.',
+      'No pudimos confirmar que tu sesión se cerró. Puedes cancelar para volver a la app sin borrar tus datos, o conectarte a internet y reintentar.',
     ],
   ] as const)('RF-02 CA4: estado %s usa los microtextos exactos', async (estado, titulo, detalle) => {
     const vista = await render(<RestauracionSesionScreen estado={estado} />);
@@ -109,21 +109,30 @@ describe('RF-02 CA1/CA4: UI accesible de restauración', () => {
     expect(vista.getAllByRole('button')).toHaveLength(1);
   });
 
-  test('RF-04 CA1: cierre sin confirmar solo ofrece reintentar y no muestra progreso inventado', async () => {
+  test('RF-04 CA1: cierre sin confirmar permite cancelar aunque el reintento esté procesando', async () => {
+    const onCancelar = jest.fn();
     const onReintentar = jest.fn();
     const vista = await render(
       <RestauracionSesionScreen
         estado="cierreSinConfirmar"
+        onCancelar={onCancelar}
         onReintentar={onReintentar}
         procesando
       />,
     );
 
     expect(vista.getByRole('header', { name: 'Cierre de sesión sin confirmar' })).toBeTruthy();
-    expect(vista.getByText(/No se borrará nada hasta confirmarlo/)).toBeTruthy();
+    expect(vista.getByText(/Puedes cancelar para volver a la app sin borrar tus datos/)).toBeTruthy();
     expect(vista.queryByText(/Comprobando|Restableciendo|%/)).toBeNull();
-    const boton = vista.getByRole('button', { name: 'Reintentar', disabled: true });
-    fireEvent.press(boton);
+    const cancelar = vista.getByRole('button', {
+      name: 'Cancelar y volver a la app',
+      disabled: false,
+    });
+    fireEvent.press(cancelar);
+    expect(onCancelar).toHaveBeenCalledTimes(1);
+
+    const reintentar = vista.getByRole('button', { name: 'Reintentar', disabled: true });
+    fireEvent.press(reintentar);
     expect(onReintentar).not.toHaveBeenCalled();
   });
 });
