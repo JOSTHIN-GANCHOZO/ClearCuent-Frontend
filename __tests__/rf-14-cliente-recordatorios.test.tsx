@@ -28,6 +28,8 @@ const CLIENTE = {
   estadoSync: 'sincronizado' as const,
 };
 
+const RESUMEN = { saldoPendiente: 12000, ultimaActividad: '2026-12-05T10:00:00.000Z', creditos: 1 };
+
 function configurar(
   cambios: Partial<Extract<ReturnType<typeof useClienteViewModel>['estado'], { tipo: 'listo' }>> = {},
 ) {
@@ -37,6 +39,7 @@ function configurar(
     estado: {
       tipo: 'listo',
       cliente: CLIENTE,
+      resumen: RESUMEN,
       online: true,
       guardandoRecordatorios: false,
       errorRecordatorios: null,

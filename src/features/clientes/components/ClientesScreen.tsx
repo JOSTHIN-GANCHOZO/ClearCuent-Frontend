@@ -1,49 +1,244 @@
-import { useRef, useState } from 'react';
 import { router } from 'expo-router';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useClientesViewModel } from '@/features/clientes/hooks/useClientesViewModel';
-import type { ClienteLocal } from '@/db/clientes.repository';
+import type { ClienteResumen } from '@/db/clientes.repository';
+import { useClientesViewModel, type FiltroClientes } from '@/features/clientes/hooks/useClientesViewModel';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { etiquetaActividad } from '@/shared/actividad';
+import { formatearDinero } from '@/shared/dinero';
+import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
+
+const FILTROS: { clave: FiltroClientes; etiqueta: string }[] = [
+  { clave: 'todos', etiqueta: 'Todos' },
+  { clave: 'con_deuda', etiqueta: 'Con deuda' },
+  { clave: 'al_dia', etiqueta: 'Al día' },
+];
 
 export function ClientesScreen() {
   const { altura } = useBarraInferior();
-  const { busqueda, buscar, cargar, sincronizar, estado } = useClientesViewModel();
+  const { busqueda, buscar, cargar, sincronizar, estado, filtro, setFiltro, visibles, resumen } =
+    useClientesViewModel();
   const [busquedaActiva, setBusquedaActiva] = useState(false);
-  const listaRef = useRef<FlatList<ClienteLocal>>(null);
+  const listaRef = useRef<FlatList<ClienteResumen>>(null);
 
   const cambiarBusqueda = (texto: string) => {
     void buscar(texto);
     listaRef.current?.scrollToOffset({ animated: false, offset: 0 });
   };
 
+  const irANuevo = () => router.push('/clientes/nuevo');
+
   return (
     <SafeAreaView style={styles.segura}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.contenido, { paddingBottom: busquedaActiva ? 8 : altura + 20 }]}>
-        {!busquedaActiva ? <View style={styles.encabezado}>
-          <View style={styles.tituloGrupo}><View style={styles.riel} /><View style={styles.tituloTexto}><Text accessibilityRole="header" style={styles.titulo}>Clientes</Text><Text style={styles.subtitulo}>Tus contactos de negocio</Text></View></View>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/clientes/nuevo')} style={styles.nuevo}><IconoLinea color={colores.primario} nombre="mas" size={18} /><Text style={styles.nuevoTexto}>Nuevo cliente</Text></Pressable>
-        </View> : null}
-        <TextInput accessibilityLabel="Buscar clientes por nombre" onBlur={() => setBusquedaActiva(false)} onChangeText={cambiarBusqueda} onFocus={() => { setBusquedaActiva(true); listaRef.current?.scrollToOffset({ animated: false, offset: 0 }); }} placeholder="Buscar por nombre" placeholderTextColor={colores.textoApagado} style={styles.buscador} value={busqueda} />
-        {!busquedaActiva && estado.tipo === 'listo' && estado.online && !estado.sincronizando && estado.errorSync && !estado.actualizacionIncompleta ? <View style={styles.avisoError}><Text style={styles.avisoErrorTitulo}>No pudimos sincronizar</Text><Text style={styles.avisoTexto}>Tus cambios siguen guardados en este teléfono. Revisa tu conexión e inténtalo de nuevo.</Text><Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.reintentar}><Text style={styles.reintentarTexto}>Reintentar sincronización</Text></Pressable></View> : null}
-        {!busquedaActiva && estado.tipo === 'listo' && estado.online && !estado.sincronizando && !estado.errorSync && estado.actualizacionIncompleta ? <View style={styles.aviso}><Text style={styles.avisoTitulo}>Cambios enviados</Text><Text style={styles.avisoTexto}>El cliente se sincronizó, pero no pudimos actualizar otros cambios del servidor. Puedes volver a intentarlo.</Text><Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.reintentar}><Text style={styles.reintentarTexto}>Actualizar ahora</Text></Pressable></View> : null}
-        {!busquedaActiva && estado.tipo === 'listo' && estado.online && (estado.sincronizando || (!estado.errorSync && !estado.actualizacionIncompleta)) ? <View style={styles.syncFila}>{estado.sincronizando ? <ActivityIndicator color={colores.primario} size="small" /> : null}<Text style={styles.syncEstado}>{estado.sincronizando ? 'Sincronizando cambios…' : 'Cambios sincronizados'}</Text>{!estado.sincronizando ? <Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.syncBoton}><Text style={styles.syncBotonTexto}>Sincronizar ahora</Text></Pressable> : null}</View> : null}
-        {!busquedaActiva && estado.tipo === 'listo' && !estado.online ? <View style={styles.aviso}><Text style={styles.avisoTitulo}>Sin conexión</Text><Text style={styles.avisoTexto}>Puedes buscar y registrar clientes. Para editar uno, conéctate a internet.</Text></View> : null}
-        {estado.tipo === 'cargando' ? <View style={styles.centro}><ActivityIndicator color={colores.primario} /><Text style={styles.estadoTitulo}>Cargando clientes</Text></View> : null}
-        {estado.tipo === 'error' ? <View style={styles.centro}><Text style={styles.estadoTitulo}>No pudimos mostrar tus clientes</Text><Pressable onPress={() => void cargar()} style={styles.boton}><Text style={styles.botonTexto}>Reintentar</Text></Pressable></View> : null}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[styles.contenido, { paddingBottom: busquedaActiva ? 8 : altura + 8 }]}
+      >
+        <View style={styles.superior}>
+          {!busquedaActiva ? (
+            <View style={styles.encabezado}>
+              <View style={styles.riel} />
+              <View style={styles.tituloTexto}>
+                <Text accessibilityRole="header" style={styles.titulo}>Clientes</Text>
+                <Text style={styles.subtitulo}>Gestiona tus clientes y saldos pendientes</Text>
+              </View>
+              <Pressable accessibilityRole="button" onPress={irANuevo} style={styles.nuevo}>
+                <IconoLinea color={colores.superficie} nombre="mas" size={16} />
+                <Text style={styles.nuevoTexto}>Nuevo cliente</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {!busquedaActiva && estado.tipo === 'listo' && estado.online && !estado.sincronizando && !estado.errorSync && estado.actualizacionIncompleta ? (
+            <View
+              accessibilityLabel="Cambios enviados. No pudimos actualizar otros cambios del servidor."
+              style={styles.cambiosFila}
+            >
+              <View style={styles.punto} />
+              <Text style={styles.cambiosTexto}>Cambios enviados</Text>
+              <Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.cambiosBoton}>
+                <Text style={styles.cambiosBotonTexto}>Actualizar ahora</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <View style={styles.buscadorCaja}>
+            <IconoLinea color={colores.textoSecundario} nombre="buscar" size={18} />
+            <TextInput
+              accessibilityLabel="Buscar clientes por nombre"
+              onBlur={() => setBusquedaActiva(false)}
+              onChangeText={cambiarBusqueda}
+              onFocus={() => {
+                setBusquedaActiva(true);
+                listaRef.current?.scrollToOffset({ animated: false, offset: 0 });
+              }}
+              placeholder="Buscar por nombre o teléfono…"
+              placeholderTextColor={colores.textoApagado}
+              style={styles.buscador}
+              value={busqueda}
+            />
+          </View>
+
+          {!busquedaActiva && estado.tipo === 'listo' && estado.online && !estado.sincronizando && estado.errorSync && !estado.actualizacionIncompleta ? (
+            <View style={styles.avisoError}>
+              <Text style={styles.avisoErrorTitulo}>No pudimos sincronizar</Text>
+              <Text style={styles.avisoTexto}>Tus cambios siguen guardados en este teléfono. Revisa tu conexión e inténtalo de nuevo.</Text>
+              <Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.reintentar}>
+                <Text style={styles.reintentarTexto}>Reintentar sincronización</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {!busquedaActiva && estado.tipo === 'listo' && estado.online && (estado.sincronizando || (!estado.errorSync && !estado.actualizacionIncompleta)) ? (
+            <View style={styles.syncFila}>
+              {estado.sincronizando ? <ActivityIndicator color={colores.primario} size="small" /> : null}
+              <Text style={styles.syncEstado}>{estado.sincronizando ? 'Sincronizando cambios…' : 'Cambios sincronizados'}</Text>
+              {!estado.sincronizando ? (
+                <Pressable accessibilityRole="button" onPress={() => void sincronizar()} style={styles.syncBoton}>
+                  <Text style={styles.syncBotonTexto}>Sincronizar ahora</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {!busquedaActiva && estado.tipo === 'listo' && !estado.online ? (
+            <View style={styles.aviso}>
+              <Text style={styles.avisoTitulo}>Sin conexión</Text>
+              <Text style={styles.avisoTexto}>Puedes buscar y registrar clientes. Para editar uno, conéctate a internet.</Text>
+            </View>
+          ) : null}
+
+          {!busquedaActiva && estado.tipo === 'listo' ? (
+            <>
+              <View style={styles.chips}>
+                {FILTROS.map(({ clave, etiqueta }) => {
+                  const activo = filtro === clave;
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: activo }}
+                      key={clave}
+                      onPress={() => setFiltro(clave)}
+                      style={[styles.chip, activo && styles.chipActivo]}
+                    >
+                      <Text style={[styles.chipTexto, activo && styles.chipTextoActivo]}>{etiqueta}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.resumenFila}>
+                <View style={styles.resumenTarjeta}>
+                  <Text style={styles.resumenEtiqueta}>Total clientes</Text>
+                  <Text adjustsFontSizeToFit numberOfLines={1} style={styles.resumenValor}>{resumen.total}</Text>
+                </View>
+                <View style={styles.resumenTarjeta}>
+                  <Text style={styles.resumenEtiqueta}>Con deuda</Text>
+                  <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.resumenValor, styles.resumenDeuda]}>{resumen.conDeuda}</Text>
+                </View>
+                <View style={styles.resumenTarjeta}>
+                  <Text style={styles.resumenEtiqueta}>Por cobrar</Text>
+                  <Text adjustsFontSizeToFit numberOfLines={1} style={styles.resumenValor}>
+                    {formatearDinero(resumen.porCobrar)}
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : null}
+        </View>
+
+        {estado.tipo === 'cargando' ? (
+          <View style={styles.centro}>
+            <ActivityIndicator color={colores.primario} />
+            <Text style={styles.estadoTitulo}>Cargando clientes</Text>
+          </View>
+        ) : null}
+        {estado.tipo === 'error' ? (
+          <View style={styles.centro}>
+            <Text style={styles.estadoTitulo}>No pudimos mostrar tus clientes</Text>
+            <Pressable onPress={() => void cargar()} style={styles.boton}>
+              <Text style={styles.botonTexto}>Reintentar</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {estado.tipo === 'listo' ? (
           <FlatList
             ref={listaRef}
             contentContainerStyle={estado.clientes.length === 0 ? styles.listaVacia : [styles.lista, busquedaActiva && styles.listaBusqueda]}
-            data={estado.clientes}
+            data={visibles}
             keyboardDismissMode="none"
             keyboardShouldPersistTaps="handled"
             keyExtractor={(item) => item.id}
-            ListEmptyComponent={<View style={styles.centro}><Text style={styles.estadoTitulo}>{busqueda ? 'No encontramos clientes' : 'Aún no tienes clientes'}</Text><Text style={styles.estadoTexto}>{busqueda ? 'Prueba con otro nombre.' : 'Registra tu primer cliente para tener sus datos a mano.'}</Text>{!busqueda ? <Pressable onPress={() => router.push('/clientes/nuevo')} style={styles.boton}><Text style={styles.botonTexto}>Registrar cliente</Text></Pressable> : null}</View>}
-            renderItem={({ item }) => <Pressable accessibilityLabel={`Cliente, ${item.nombre}, teléfono ${item.telefono}`} accessibilityRole="button" onPress={() => router.push(`/clientes/${item.id}`)} style={styles.fila}><View style={styles.rielFila} /><View style={styles.datos}><Text style={styles.nombre}>{item.nombre}</Text><Text style={styles.telefono}>{item.telefono}</Text><Text style={[styles.sync, item.estadoSync === 'error' ? styles.syncError : item.estadoSync === 'pendiente' ? styles.syncPendiente : styles.syncExito]}>{item.estadoSync === 'error' ? 'Error de sincronización' : item.estadoSync === 'pendiente' ? 'Pendiente' : 'Sincronizado'}</Text></View><IconoLinea color={colores.textoSecundario} nombre="chevron" /></Pressable>}
+            ListEmptyComponent={
+              <View style={styles.centro}>
+                <Text style={styles.estadoTitulo}>
+                  {busqueda ? 'No encontramos clientes' : filtro !== 'todos' ? 'No hay clientes en este filtro' : 'Aún no tienes clientes'}
+                </Text>
+                <Text style={styles.estadoTexto}>
+                  {busqueda ? 'Prueba con otro nombre o teléfono.' : filtro !== 'todos' ? 'Cambia el filtro para ver todos.' : 'Registra tu primer cliente para tener sus datos a mano.'}
+                </Text>
+                {!busqueda && filtro === 'todos' ? (
+                  <Pressable onPress={irANuevo} style={styles.boton}>
+                    <Text style={styles.botonTexto}>Registrar cliente</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            }
+            renderItem={({ item }) => {
+              const conDeuda = item.saldoPendiente > 0;
+              return (
+                <Pressable
+                  accessibilityLabel={`Cliente, ${item.nombre}, teléfono ${item.telefono}, ${conDeuda ? `debe ${formatearDinero(item.saldoPendiente)}` : 'al día'}`}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/clientes/${item.id}`)}
+                  style={({ pressed }) => [styles.tarjeta, pressed && styles.tarjetaPresionada]}
+                >
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarTexto}>{inicialesNombre(item.nombre)}</Text>
+                  </View>
+                  <View style={styles.datos}>
+                    <Text numberOfLines={1} style={styles.nombre}>{item.nombre}</Text>
+                    <View style={styles.telefonoFila}>
+                      <IconoLinea color={colores.textoSecundario} nombre="telefono" size={13} />
+                      <Text numberOfLines={1} style={styles.telefono}>{item.telefono}</Text>
+                    </View>
+                    <View style={styles.etiquetasFila}>
+                      <View style={[styles.badge, conDeuda ? styles.badgeDeuda : styles.badgeAlDia]}>
+                        <Text style={[styles.badgeTexto, conDeuda ? styles.badgeTextoDeuda : styles.badgeTextoAlDia]}>
+                          {conDeuda ? 'Con deuda' : 'Al día'}
+                        </Text>
+                      </View>
+                      {item.estadoSync !== 'sincronizado' ? (
+                        <Text style={[styles.sync, item.estadoSync === 'error' ? styles.syncError : styles.syncPendiente]}>
+                          {item.estadoSync === 'error' ? 'Error de sincronización' : 'Pendiente'}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                  <View style={styles.derecha}>
+                    <Text numberOfLines={1} style={[styles.monto, conDeuda && styles.montoDeuda]}>
+                      {formatearDinero(item.saldoPendiente)}
+                    </Text>
+                    <Text style={styles.actividad}>{etiquetaActividad(item.ultimaActividad)}</Text>
+                  </View>
+                  <IconoLinea color={colores.textoApagado} nombre="chevron" size={16} />
+                </Pressable>
+              );
+            }}
             style={styles.listaContenedor}
           />
         ) : null}
@@ -53,8 +248,124 @@ export function ClientesScreen() {
 }
 
 const styles = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 }, contenido: { flex: 1, paddingHorizontal: 22, paddingTop: 18 }, encabezado: { alignItems: 'stretch', marginBottom: 20 }, tituloGrupo: { alignItems: 'center', flexDirection: 'row' }, tituloTexto: { flex: 1 }, riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, marginRight: 12, width: 5 }, titulo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800' }, subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 }, nuevo: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: colores.fondoSuave, borderRadius: 14, flexDirection: 'row', gap: 7, marginTop: 14, minHeight: 48, justifyContent: 'center', paddingHorizontal: 14 }, nuevoTexto: { color: colores.primario, fontSize: 14, fontWeight: '700' }, buscador: { backgroundColor: colores.superficie, borderColor: colores.borde, borderRadius: 14, borderWidth: 1, color: colores.textoPrincipal, fontSize: 16, minHeight: 52, paddingHorizontal: 16 }, aviso: { backgroundColor: colores.informacionFondo, borderLeftColor: colores.informacion, borderLeftWidth: 4, borderRadius: 12, marginTop: 14, padding: 12 }, avisoTitulo: { color: colores.informacion, fontWeight: '700' }, avisoTexto: { color: colores.textoPrincipal, marginTop: 3 }, centro: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 }, estadoTitulo: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginTop: 10, textAlign: 'center' }, estadoTexto: { color: colores.textoSecundario, fontSize: 15, marginTop: 8, textAlign: 'center' }, boton: { backgroundColor: colores.primario, borderRadius: 14, marginTop: 18, minHeight: 52, justifyContent: 'center', paddingHorizontal: 24 }, botonTexto: { color: colores.superficie, fontWeight: '700' }, lista: { backgroundColor: colores.superficie, borderColor: colores.borde, borderRadius: 18, borderWidth: 1, marginTop: 16, overflow: 'hidden' }, listaVacia: { flexGrow: 1 }, fila: { alignItems: 'center', borderBottomColor: colores.borde, borderBottomWidth: 1, flexDirection: 'row', minHeight: 82, paddingRight: 14 }, rielFila: { alignSelf: 'stretch', backgroundColor: colores.esmeralda, width: 4 }, datos: { flex: 1, padding: 14 }, nombre: { color: colores.textoPrincipal, fontSize: 17, fontWeight: '700' }, telefono: { color: colores.textoSecundario, fontSize: 15, marginTop: 3 }, sync: { fontSize: 13, fontWeight: '600', marginTop: 5 }, syncPendiente: { color: colores.advertencia }, syncError: { color: colores.error }, syncExito: { color: colores.exito },
-  syncFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 12 }, syncEstado: { color: colores.textoSecundario, flex: 1, fontSize: 13 }, syncBoton: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 8 }, syncBotonTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
-  listaContenedor: { flex: 1 }, listaBusqueda: { paddingBottom: 16 },
-  avisoError: { backgroundColor: colores.errorFondo, borderLeftColor: colores.error, borderLeftWidth: 4, borderRadius: 12, marginTop: 14, padding: 12 }, avisoErrorTitulo: { color: colores.error, fontWeight: '700' }, reintentar: { alignSelf: 'flex-start', justifyContent: 'center', marginTop: 8, minHeight: 44 }, reintentarTexto: { color: colores.error, fontWeight: '700' },
+  segura: { backgroundColor: colores.fondo, flex: 1 },
+  contenido: { flex: 1 },
+  superior: { paddingHorizontal: 16, paddingTop: 12 },
+  encabezado: { alignItems: 'center', flexDirection: 'row', marginBottom: 12 },
+  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, marginRight: 10, width: 5 },
+  tituloTexto: { flex: 1 },
+  titulo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800' },
+  subtitulo: { color: colores.textoSecundario, fontSize: 13, marginTop: 2 },
+  nuevo: {
+    alignItems: 'center',
+    backgroundColor: colores.primario,
+    borderRadius: 12,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    marginLeft: 8,
+    minHeight: 42,
+    paddingHorizontal: 12,
+  },
+  nuevoTexto: { color: colores.superficie, fontSize: 13, fontWeight: '700' },
+  buscadorCaja: {
+    alignItems: 'center',
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 8,
+    minHeight: 52,
+    paddingHorizontal: 14,
+  },
+  buscador: { color: colores.textoPrincipal, flex: 1, fontSize: 16, paddingVertical: 12 },
+  chips: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  chip: {
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 999,
+    justifyContent: 'center',
+    minHeight: 38,
+    paddingHorizontal: 14,
+  },
+  chipActivo: { backgroundColor: colores.primario },
+  chipTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
+  chipTextoActivo: { color: colores.superficie },
+  resumenFila: { flexDirection: 'row', gap: 8, marginBottom: 4, marginTop: 14 },
+  resumenTarjeta: {
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 14,
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+  },
+  resumenEtiqueta: { color: colores.textoSecundario, fontSize: 11, fontWeight: '600' },
+  resumenValor: { color: colores.verdeProfundo, fontSize: 19, fontWeight: '800', marginTop: 4 },
+  resumenDeuda: { color: colores.error },
+  cambiosFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 12, paddingVertical: 2 },
+  punto: { backgroundColor: colores.advertencia, borderRadius: 999, height: 8, width: 8 },
+  cambiosTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 13, fontWeight: '600' },
+  cambiosBoton: { justifyContent: 'center', minHeight: 32, paddingHorizontal: 4 },
+  cambiosBotonTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
+  aviso: { backgroundColor: colores.informacionFondo, borderLeftColor: colores.informacion, borderLeftWidth: 4, borderRadius: 12, marginTop: 14, padding: 12 },
+  avisoTitulo: { color: colores.informacion, fontWeight: '700' },
+  avisoTexto: { color: colores.textoPrincipal, marginTop: 3 },
+  avisoError: { backgroundColor: colores.errorFondo, borderLeftColor: colores.error, borderLeftWidth: 4, borderRadius: 12, marginTop: 14, padding: 12 },
+  avisoErrorTitulo: { color: colores.error, fontWeight: '700' },
+  reintentar: { alignSelf: 'flex-start', justifyContent: 'center', marginTop: 8, minHeight: 44 },
+  reintentarTexto: { color: colores.error, fontWeight: '700' },
+  syncFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 12 },
+  syncEstado: { color: colores.textoSecundario, flex: 1, fontSize: 13 },
+  syncBoton: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 8 },
+  syncBotonTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
+  centro: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 },
+  estadoTitulo: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginTop: 10, textAlign: 'center' },
+  estadoTexto: { color: colores.textoSecundario, fontSize: 15, marginTop: 8, textAlign: 'center' },
+  boton: { backgroundColor: colores.primario, borderRadius: 14, justifyContent: 'center', marginTop: 18, minHeight: 52, paddingHorizontal: 24 },
+  botonTexto: { color: colores.superficie, fontWeight: '700' },
+  lista: { gap: 8, paddingBottom: 8, paddingHorizontal: 6, paddingTop: 14 },
+  listaVacia: { flexGrow: 1 },
+  listaBusqueda: { paddingBottom: 16, paddingTop: 10 },
+  listaContenedor: { flex: 1 },
+  tarjeta: {
+    alignItems: 'center',
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderLeftColor: colores.esmeralda,
+    borderLeftWidth: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 10,
+    padding: 12,
+  },
+  tarjetaPresionada: { backgroundColor: colores.superficieSecundaria },
+  avatar: {
+    alignItems: 'center',
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 999,
+    height: 46,
+    justifyContent: 'center',
+    width: 46,
+  },
+  avatarTexto: { color: colores.primario, fontSize: 15, fontWeight: '800' },
+  datos: { flex: 1 },
+  nombre: { color: colores.textoPrincipal, fontSize: 16, fontWeight: '800' },
+  telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 5, marginTop: 2 },
+  telefono: { color: colores.textoSecundario, flex: 1, fontSize: 13 },
+  etiquetasFila: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  badgeDeuda: { backgroundColor: colores.errorFondo },
+  badgeAlDia: { backgroundColor: colores.exitoFondo },
+  badgeTexto: { fontSize: 11, fontWeight: '700' },
+  badgeTextoDeuda: { color: colores.error },
+  badgeTextoAlDia: { color: colores.exito },
+  sync: { fontSize: 11, fontWeight: '600' },
+  syncPendiente: { color: colores.advertencia },
+  syncExito: { color: colores.exito },
+  syncError: { color: colores.error },
+  derecha: { alignItems: 'flex-end', maxWidth: 96 },
+  monto: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '800' },
+  montoDeuda: { color: colores.verdeProfundo },
+  actividad: { color: colores.textoSecundario, fontSize: 11, marginTop: 3, textAlign: 'right' },
 });

@@ -58,6 +58,7 @@ describe('RF-09/RF-10 — repositorio local de clientes', () => {
       expect.stringContaining('instr(lower(nombre), lower(?))'),
       USUARIO_ID,
       'anA',
+      'anA',
     );
   });
 
