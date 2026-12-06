@@ -1,11 +1,63 @@
 import { randomUUID } from 'expo-crypto';
 import { format } from 'date-fns';
 
-import { conTransaccionLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
+import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { calcularTotalSeguro, ventaCreditoSchema, type VentaCreditoFormulario } from '@/features/ventas/schemas/ventaCredito.schema';
 import { calcularCronograma } from '@/features/ventas/utils/cronogramaCuotas';
 
 export type VentaCreadaLocal = { id: string; idOperacion: string; estadoSync: 'pendiente' };
+
+export type VentaLista = {
+  id: string;
+  clienteNombre: string;
+  modalidad: 'credito' | 'contado';
+  fecha: string;
+  total: number;
+  saldo: number;
+  pagado: number;
+  estado: 'pagada' | 'abonada' | 'pendiente' | 'vencida' | 'anulada';
+  estadoSync: 'pendiente' | 'sincronizado' | 'error';
+};
+
+// RF-19 CA1/CA4: lista cronológica con estado y saldo calculados desde los pagos vigentes.
+export async function listarVentas(): Promise<VentaLista[]> {
+  const db = await obtenerBaseDatosLocal();
+  const filas = await db.getAllAsync<{
+    id: string;
+    cliente_nombre: string | null;
+    modalidad: 'credito' | 'contado';
+    fecha: string;
+    total: number;
+    estado: VentaLista['estado'];
+    estado_sync: VentaLista['estadoSync'];
+    pagado: number;
+  }>(
+    `SELECT v.id, c.nombre AS cliente_nombre, v.modalidad, v.fecha, v.total, v.estado, v.estado_sync,
+       COALESCE((
+         SELECT SUM(a.monto) FROM abonos a
+         WHERE a.venta_id = v.id AND a.estado = 'vigente'
+       ), 0) AS pagado
+     FROM ventas v
+     LEFT JOIN clientes c ON c.id = v.cliente_id
+     ORDER BY v.fecha DESC, v.creado_en DESC`,
+  );
+  return filas.map((fila) => {
+    // RN 5.1.5: una venta anulada no se borra; su saldo deja de ser exigible.
+    const pagado = Math.max(0, fila.pagado);
+    const saldo = fila.estado === 'anulada' ? 0 : Math.max(0, fila.total - pagado);
+    return {
+      id: fila.id,
+      clienteNombre: fila.cliente_nombre ?? 'Sin cliente',
+      modalidad: fila.modalidad,
+      fecha: fila.fecha,
+      total: fila.total,
+      saldo,
+      pagado,
+      estado: fila.estado,
+      estadoSync: fila.estado_sync,
+    };
+  });
+}
 
 // RF-17 CA7/RF-48: venta, ítems, cuotas, pago inicial y cola son una unidad atómica.
 export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Promise<VentaCreadaLocal> {

@@ -2,12 +2,16 @@ import { act, cleanup, renderHook } from '@testing-library/react-native';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 
 import { useVentaCreditoViewModel } from '@/features/ventas/hooks/useVentaCreditoViewModel';
+import { siguienteFechaPago } from '@/features/ventas/utils/cronogramaCuotas';
 
 jest.mock('@/db/clientes.repository', () => ({
-  listarClientes: jest.fn().mockResolvedValue([]),
+  listarClientes: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
 }));
 jest.mock('@/db/ventas.repository', () => ({ crearVentaCreditoLocal: jest.fn() }));
-jest.mock('@/services/conexion.service', () => ({ hayConexion: jest.fn().mockResolvedValue(false) }));
+jest.mock('@/services/conexion.service', () => ({
+  hayConexion: jest.fn<() => Promise<boolean>>().mockResolvedValue(false),
+  observarConexion: jest.fn(() => () => undefined),
+}));
 jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
 
 describe('RF-15/RF-17 — entradas adversas en el ViewModel de venta', () => {
@@ -34,5 +38,21 @@ describe('RF-15/RF-17 — entradas adversas en el ViewModel de venta', () => {
     await act(() => vista.result.current.setFechaPrimeraCuota('2026-02-30'));
     expect(vista.result.current.validacion.success).toBe(false);
     expect(vista.result.current.cronograma).toEqual([]);
+  });
+
+  test('RF-17 CA3: elegir frecuencia recalcula la primera cuota desde hoy', async () => {
+    const hoy = new Date();
+    const vista = await renderHook(() => useVentaCreditoViewModel());
+
+    expect(vista.result.current.fechaPrimeraCuota).toBe(siguienteFechaPago('mensual', hoy));
+
+    await act(() => vista.result.current.setFrecuencia('semanal'));
+    expect(vista.result.current.fechaPrimeraCuota).toBe(siguienteFechaPago('semanal', hoy));
+
+    await act(() => vista.result.current.setFrecuencia('quincenal'));
+    expect(vista.result.current.fechaPrimeraCuota).toBe(siguienteFechaPago('quincenal', hoy));
+
+    await act(() => vista.result.current.setFrecuencia('mensual'));
+    expect(vista.result.current.fechaPrimeraCuota).toBe(siguienteFechaPago('mensual', hoy));
   });
 });

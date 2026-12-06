@@ -34,13 +34,16 @@ import {
   type DatosCliente,
 } from '@/db/clientes.repository';
 import { editarClienteOnline } from '@/services/clientes.service';
+import { ConfirmacionCliente } from '@/features/clientes/components/ConfirmacionCliente';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
 
 type Props = { modo: 'crear'; volverAVenta?: boolean } | { modo: 'editar'; clienteId: string };
 type Errores = Partial<Record<keyof ClienteFormulario, string>>;
 type Mensaje = { tono: 'error' | 'advertencia' | 'exito'; titulo: string; detalle?: string };
+type Exito = 'creado' | 'editado' | null;
 
 const MAXIMOS = { nombre: 120, direccion: 300, notas: 1000 } as const;
 
@@ -51,6 +54,7 @@ export function ClienteFormularioScreen(props: Props) {
   const [guardando, setGuardando] = useState(false);
   const [errores, setErrores] = useState<Errores>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const [exito, setExito] = useState<Exito>(null);
   const [clienteOriginal, setClienteOriginal] = useState<ClienteLocal | null>(null);
   const [duplicado, setDuplicado] = useState<ClienteLocal | null>(null);
   const [pendienteConfirmacion, setPendienteConfirmacion] = useState<ClienteFormulario | null>(null);
@@ -164,9 +168,11 @@ export function ClienteFormularioScreen(props: Props) {
     setMensaje(null);
     try {
       const cliente = await crearClienteLocal(normalizados);
-      router.replace((props.modo === 'crear' && props.volverAVenta
-        ? `/ventas/nueva?clienteId=${cliente.id}`
-        : `/clientes/${cliente.id}`) as never);
+      if (props.modo === 'crear' && props.volverAVenta) {
+        router.replace(`/ventas/nueva?clienteId=${cliente.id}` as never);
+        return;
+      }
+      setExito('creado');
     } catch (error) {
       const detalle =
         error instanceof Error && error.message === 'sqlcipher_no_disponible'
@@ -206,7 +212,7 @@ export function ClienteFormularioScreen(props: Props) {
       const resultado = await editarClienteOnline(clienteOriginal.id, cambios);
       setGuardando(false);
       if (resultado === 'exito') {
-        router.replace(`/clientes/${clienteOriginal.id}`);
+        setExito('editado');
         return;
       }
       if (resultado === 'inexistente') {
@@ -255,8 +261,7 @@ export function ClienteFormularioScreen(props: Props) {
         reconciliado.direccion === (borrador.direccion ?? null) &&
         reconciliado.notas === (borrador.notas ?? null);
       if (yaAplicado) {
-        setMensaje({ tono: 'exito', titulo: 'Cambios confirmados' });
-        router.replace(`/clientes/${clienteOriginal.id}`);
+        setExito('editado');
         return;
       }
       setPendienteReconciliar(false);
@@ -276,62 +281,136 @@ export function ClienteFormularioScreen(props: Props) {
     }
   }, [clienteOriginal, getValues, prepararDatos]);
 
+  const irAlPanel = useCallback(() => {
+    // Vuelve a la pestaña de Clientes sin dejar el formulario en el historial.
+    router.dismissTo('/clientes');
+  }, []);
+
   if (cargando) {
-    return <SafeAreaView style={styles.segura}><View style={styles.centro}><ActivityIndicator color={colores.primario} /><Text style={styles.tituloEstado}>Cargando cliente</Text></View></SafeAreaView>;
+    return (
+      <SafeAreaView style={styles.segura}>
+        <View style={styles.centro}>
+          <ActivityIndicator color={colores.primario} />
+          <Text style={styles.tituloEstado}>Cargando cliente</Text>
+        </View>
+      </SafeAreaView>
+    );
   }
+
+  const sinCambios = editando && !hayCambios && !pendienteReconciliar;
+  const perfilNombre = nombre.trim() || 'Nombre del cliente';
+  const perfilTelefono = numeroNacional.trim() ? `${pais} ${numeroNacional}` : 'Teléfono de contacto';
 
   return (
     <SafeAreaView style={styles.segura}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.segura}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.segura}
+      >
         <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
-          <Pressable onPress={() => router.back()} style={styles.volver}><Text style={styles.volverTexto}>‹ Volver</Text></Pressable>
-          <Text accessibilityRole="header" style={styles.titulo}>{editando ? 'Editar cliente' : 'Nuevo cliente'}</Text>
-          <Text style={styles.subtitulo}>{editando ? 'Actualiza sus datos de contacto.' : 'Guarda sus datos de contacto.'}</Text>
-
-          {mensaje ? <View style={[styles.mensaje, mensaje.tono === 'error' ? styles.mensajeError : mensaje.tono === 'advertencia' ? styles.mensajeAdvertencia : styles.mensajeExito]}><Text style={styles.mensajeTitulo}>{mensaje.titulo}</Text>{mensaje.detalle ? <Text style={styles.mensajeTexto}>{mensaje.detalle}</Text> : null}</View> : null}
-
-          <Campo etiqueta="Nombre" error={errores.nombre} icono="usuario" maximo={MAXIMOS.nombre} valor={nombre}>
-            <Controller control={control} name="nombre" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Nombre" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('nombre', texto); }} placeholder="Ej. María González" placeholderTextColor={colores.textoApagado} style={styles.entradaTexto} value={value} />} />
-          </Campo>
-
-          <View style={styles.grupo}>
-            <Text style={styles.etiqueta}>Teléfono</Text>
-            <View style={styles.telefonoFila}>
-              <CountryPicker
-                countryCode={pais}
-                onSelect={(country: Country) => { setPais(country.cca2); validarCampoTiempoReal('numeroNacional', numeroNacional, country.cca2 as PaisTelefono); requestAnimationFrame(() => telefonoRef.current?.focus()); }}
-                theme={{ primaryColor: colores.primario, backgroundColor: colores.superficie, onBackgroundTextColor: colores.textoPrincipal, fontSize: 16 }}
-                translation="spa"
-                withCallingCode
-                withCountryNameButton
-                withFilter
-                withFlag
-              />
-              <View style={[styles.entradaTelefonoContenedor, errores.numeroNacional && styles.entradaError]}><IconoLinea color={errores.numeroNacional ? colores.error : colores.textoSecundario} nombre="telefono" size={20} /><Controller control={control} name="numeroNacional" render={({ field: { onChange, onBlur, value } }) => <TextInput ref={telefonoRef} accessibilityLabel="Número nacional" keyboardType="phone-pad" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('numeroNacional', texto); }} placeholder={ejemploNacional(pais)} placeholderTextColor={colores.textoApagado} style={styles.entradaTelefono} value={value} />} /></View>
+          <View style={styles.cabecera}>
+            <Pressable accessibilityLabel="Volver a clientes" onPress={() => router.back()} style={styles.volver}>
+              <Text style={styles.volverTexto}>‹ Clientes</Text>
+            </Pressable>
+            <View style={styles.tituloGrupo}>
+              <View style={styles.riel} />
+              <View style={styles.tituloTexto}>
+                <Text accessibilityRole="header" style={styles.titulo}>
+                  {editando ? 'Editar cliente' : 'Nuevo cliente'}
+                </Text>
+                <Text style={styles.subtitulo}>
+                  {editando ? 'Actualiza sus datos de contacto.' : 'Registra sus datos de contacto.'}
+                </Text>
+              </View>
             </View>
-            <Text style={styles.ayuda}>Elige el país y escribe el número sin prefijo. Teléfono completo: máximo 32 caracteres.</Text>
-            {errores.numeroNacional ? <Text style={styles.error}>{errores.numeroNacional}</Text> : null}
           </View>
 
-          <Campo etiqueta="Dirección (opcional)" error={errores.direccion} icono="ubicacion" maximo={MAXIMOS.direccion} multiline valor={direccion}>
-            <Controller control={control} name="direccion" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Dirección (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('direccion', texto); }} placeholder="Ej. Av. Principal y Calle 10" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.area]} value={value} />} />
-          </Campo>
+          {mensaje ? (
+            <View
+              style={[
+                styles.mensaje,
+                mensaje.tono === 'error'
+                  ? styles.mensajeError
+                  : mensaje.tono === 'advertencia'
+                    ? styles.mensajeAdvertencia
+                    : styles.mensajeExito,
+              ]}
+            >
+              <Text style={styles.mensajeTitulo}>{mensaje.titulo}</Text>
+              {mensaje.detalle ? <Text style={styles.mensajeTexto}>{mensaje.detalle}</Text> : null}
+            </View>
+          ) : null}
 
-          <Campo etiqueta="Notas (opcional)" error={errores.notas} icono="nota" maximo={MAXIMOS.notas} multiline valor={notas}>
-            <Controller control={control} name="notas" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Notas (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('notas', texto); }} placeholder="Ej. Prefiere contacto por la tarde" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.areaGrande]} value={value} />} />
-          </Campo>
+          <View style={styles.tarjeta}>
+            <View style={styles.perfil}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarTexto}>{inicialesNombre(nombre)}</Text>
+              </View>
+              <View style={styles.perfilDatos}>
+                <Text numberOfLines={1} style={styles.perfilNombre}>{perfilNombre}</Text>
+                <Text numberOfLines={1} style={styles.perfilMeta}>{perfilTelefono}</Text>
+              </View>
+            </View>
 
-          {editando && !hayCambios && !pendienteReconciliar ? <Text style={styles.ayuda}>No hay cambios para guardar.</Text> : null}
-          <Pressable
-            accessibilityHint={editando && !hayCambios && !pendienteReconciliar ? 'No hay cambios para guardar.' : undefined}
-            accessibilityRole="button"
-            disabled={guardando || (editando && !hayCambios && !pendienteReconciliar)}
-            onPress={() => void (pendienteReconciliar ? comprobarYReintentar() : onSubmit())}
-            style={[styles.boton, (guardando || (editando && !hayCambios && !pendienteReconciliar)) && styles.deshabilitado]}
-          >
-            {guardando ? <><ActivityIndicator color={colores.superficie} /><Text style={styles.botonTexto}>{editando ? 'Guardando cambios' : 'Guardando cliente'}</Text></> : <Text style={styles.botonTexto}>{pendienteReconciliar ? 'Comprobar y reintentar' : editando ? 'Guardar cambios' : 'Guardar cliente'}</Text>}
-          </Pressable>
+            <Text style={styles.seccion}>Información de contacto</Text>
+
+            <Campo etiqueta="Nombre" error={errores.nombre} icono="usuario" maximo={MAXIMOS.nombre} valor={nombre}>
+              <Controller control={control} name="nombre" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Nombre" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('nombre', texto); }} placeholder="Ej. María González" placeholderTextColor={colores.textoApagado} style={styles.entradaTexto} value={value} />} />
+            </Campo>
+
+            <View style={styles.grupo}>
+              <Text style={styles.etiqueta}>Teléfono</Text>
+              <View style={styles.telefonoFila}>
+                <CountryPicker
+                  countryCode={pais}
+                  onSelect={(country: Country) => { setPais(country.cca2); validarCampoTiempoReal('numeroNacional', numeroNacional, country.cca2 as PaisTelefono); requestAnimationFrame(() => telefonoRef.current?.focus()); }}
+                  theme={{ primaryColor: colores.primario, backgroundColor: colores.superficie, onBackgroundTextColor: colores.textoPrincipal, fontSize: 16 }}
+                  translation="spa"
+                  withCallingCode
+                  withCountryNameButton
+                  withFilter
+                  withFlag
+                />
+                <View style={[styles.entradaTelefonoContenedor, errores.numeroNacional && styles.entradaError]}>
+                  <IconoLinea color={errores.numeroNacional ? colores.error : colores.textoSecundario} nombre="telefono" size={18} />
+                  <Controller control={control} name="numeroNacional" render={({ field: { onChange, onBlur, value } }) => <TextInput ref={telefonoRef} accessibilityLabel="Número nacional" keyboardType="phone-pad" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('numeroNacional', texto); }} placeholder={ejemploNacional(pais)} placeholderTextColor={colores.textoApagado} style={styles.entradaTelefono} value={value} />} />
+                </View>
+              </View>
+              <Text style={styles.ayuda}>Elige el país y escribe el número sin prefijo. Teléfono completo: máximo 32 caracteres.</Text>
+              {errores.numeroNacional ? <Text style={styles.error}>{errores.numeroNacional}</Text> : null}
+            </View>
+
+            <Campo etiqueta="Dirección (opcional)" error={errores.direccion} icono="ubicacion" maximo={MAXIMOS.direccion} multiline valor={direccion}>
+              <Controller control={control} name="direccion" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Dirección (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('direccion', texto); }} placeholder="Ej. Av. Principal y Calle 10" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.area]} value={value} />} />
+            </Campo>
+
+            <Campo etiqueta="Notas (opcional)" error={errores.notas} icono="nota" maximo={MAXIMOS.notas} multiline valor={notas}>
+              <Controller control={control} name="notas" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Notas (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('notas', texto); }} placeholder="Ej. Prefiere contacto por la tarde" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.areaGrande]} value={value} />} />
+            </Campo>
+          </View>
         </ScrollView>
+
+        <View style={styles.pie}>
+          {sinCambios ? <Text style={styles.ayuda}>No hay cambios para guardar.</Text> : null}
+          <Pressable
+            accessibilityHint={sinCambios ? 'No hay cambios para guardar.' : undefined}
+            accessibilityRole="button"
+            disabled={guardando || sinCambios}
+            onPress={() => void (pendienteReconciliar ? comprobarYReintentar() : onSubmit())}
+            style={[styles.boton, (guardando || sinCambios) && styles.deshabilitado]}
+          >
+            {guardando ? (
+              <>
+                <ActivityIndicator color={colores.superficie} />
+                <Text style={styles.botonTexto}>{editando ? 'Guardando cambios' : 'Guardando cliente'}</Text>
+              </>
+            ) : (
+              <Text style={styles.botonTexto}>
+                {pendienteReconciliar ? 'Comprobar y reintentar' : editando ? 'Guardar cambios' : 'Guardar cliente'}
+              </Text>
+            )}
+          </Pressable>
+        </View>
       </KeyboardAvoidingView>
 
       {duplicado ? (
@@ -345,6 +424,8 @@ export function ClienteFormularioScreen(props: Props) {
           </View>
         </View>
       ) : null}
+
+      {exito ? <ConfirmacionCliente onContinuar={irAlPanel} tipo={exito} /> : null}
     </SafeAreaView>
   );
 }
@@ -355,48 +436,163 @@ function ejemploNacional(pais: CountryCode): string {
 }
 
 function Campo({ children, error, etiqueta, icono, maximo, multiline = false, valor }: { children: React.ReactNode; error?: string; etiqueta: string; icono: 'usuario' | 'ubicacion' | 'nota'; maximo: number; multiline?: boolean; valor: string }) {
-  return <View style={styles.grupo}><View style={styles.filaEtiqueta}><Text style={styles.etiqueta}>{etiqueta}</Text><Text style={styles.contador}>{valor.length}/{maximo}</Text></View><View style={[styles.entradaContenedor, multiline && styles.entradaMultilinea, error && styles.entradaError]}><View style={multiline ? styles.iconoMultilinea : undefined}><IconoLinea color={error ? colores.error : colores.textoSecundario} nombre={icono} size={20} /></View>{children}</View>{error ? <Text style={styles.error}>{error}</Text> : null}</View>;
+  return (
+    <View style={styles.grupo}>
+      <View style={styles.filaEtiqueta}>
+        <Text style={styles.etiqueta}>{etiqueta}</Text>
+        <Text style={styles.contador}>{valor.length}/{maximo}</Text>
+      </View>
+      <View style={[styles.entradaContenedor, multiline && styles.entradaMultilinea, error && styles.entradaError]}>
+        <View style={[styles.iconoCaja, multiline && styles.iconoMultilinea]}>
+          <IconoLinea color={error ? colores.error : colores.textoSecundario} nombre={icono} size={18} />
+        </View>
+        {children}
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   segura: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { padding: 22, paddingBottom: 48 },
-  volver: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },
-  volverTexto: { color: colores.primario, fontSize: 17, fontWeight: '700' },
-  titulo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800', marginTop: 6 },
-  subtitulo: { color: colores.textoSecundario, fontSize: 15, marginBottom: 18, marginTop: 4 },
-  grupo: { marginBottom: 18 },
+  contenido: { padding: 20, paddingBottom: 28, paddingTop: 8 },
+  cabecera: { marginBottom: 16 },
+  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+  volverTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
+  tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
+  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 46, width: 5 },
+  tituloTexto: { flex: 1 },
+  titulo: { color: colores.verdeProfundo, fontSize: 27, fontWeight: '800' },
+  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
+  tarjeta: {
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+  },
+  perfil: {
+    alignItems: 'center',
+    borderBottomColor: colores.borde,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 16,
+    paddingBottom: 16,
+  },
+  avatar: {
+    alignItems: 'center',
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 999,
+    height: 54,
+    justifyContent: 'center',
+    width: 54,
+  },
+  avatarTexto: { color: colores.primario, fontSize: 18, fontWeight: '800' },
+  perfilDatos: { flex: 1 },
+  perfilNombre: { color: colores.verdeProfundo, fontSize: 18, fontWeight: '800' },
+  perfilMeta: { color: colores.textoSecundario, fontSize: 13, marginTop: 3 },
+  seccion: {
+    color: colores.textoSecundario,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    marginBottom: 14,
+    textTransform: 'uppercase',
+  },
+  grupo: { marginBottom: 16 },
   filaEtiqueta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 },
-  etiqueta: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '600' },
-  contador: { color: colores.textoSecundario, fontSize: 13 },
-  entradaContenedor: { alignItems: 'center', backgroundColor: colores.superficie, borderColor: colores.borde, borderRadius: 14, borderWidth: 1, flexDirection: 'row', minHeight: 52, paddingLeft: 14 },
+  etiqueta: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '700' },
+  contador: { color: colores.textoSecundario, fontSize: 12 },
+  entradaContenedor: {
+    alignItems: 'center',
+    backgroundColor: colores.fondo,
+    borderColor: colores.borde,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    minHeight: 54,
+    paddingLeft: 8,
+  },
   entradaMultilinea: { alignItems: 'flex-start' },
-  entradaTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 50, paddingHorizontal: 12 },
-  iconoMultilinea: { paddingTop: 15 },
+  iconoCaja: {
+    alignItems: 'center',
+    borderRadius: 10,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  iconoMultilinea: { marginTop: 8 },
+  entradaTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 8 },
   entradaError: { borderColor: colores.error },
-  area: { minHeight: 72, paddingTop: 14, textAlignVertical: 'top' },
-  areaGrande: { minHeight: 110, paddingTop: 14, textAlignVertical: 'top' },
+  area: { minHeight: 76, paddingTop: 14, textAlignVertical: 'top' },
+  areaGrande: { minHeight: 112, paddingTop: 14, textAlignVertical: 'top' },
   telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  entradaTelefonoContenedor: { alignItems: 'center', backgroundColor: colores.superficie, borderColor: colores.borde, borderRadius: 14, borderWidth: 1, flex: 1, flexDirection: 'row', minHeight: 52, paddingLeft: 12 },
-  entradaTelefono: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 50, paddingHorizontal: 10 },
-  ayuda: { color: colores.textoSecundario, fontSize: 13, marginTop: 6 },
-  error: { color: colores.error, fontSize: 14, marginTop: 6 },
-  boton: { alignItems: 'center', backgroundColor: colores.primario, borderRadius: 14, justifyContent: 'center', marginTop: 8, minHeight: 52, paddingHorizontal: 20 },
-  botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '700' },
-  deshabilitado: { opacity: 0.6 },
+  entradaTelefonoContenedor: {
+    alignItems: 'center',
+    backgroundColor: colores.fondo,
+    borderColor: colores.borde,
+    borderRadius: 16,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    minHeight: 54,
+    paddingLeft: 10,
+  },
+  entradaTelefono: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 4 },
+  ayuda: { color: colores.textoSecundario, fontSize: 13, marginBottom: 6, marginTop: 6 },
+  error: { color: colores.error, fontSize: 13, marginTop: 6 },
+  pie: {
+    backgroundColor: colores.superficie,
+    borderTopColor: colores.borde,
+    borderTopWidth: 1,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  boton: {
+    alignItems: 'center',
+    backgroundColor: colores.primario,
+    borderRadius: 16,
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+    minHeight: 54,
+    paddingHorizontal: 20,
+  },
+  botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '800' },
+  deshabilitado: { opacity: 0.5 },
   centro: { alignItems: 'center', flex: 1, justifyContent: 'center' },
   tituloEstado: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginTop: 10 },
-  mensaje: { borderRadius: 12, borderWidth: 1, marginBottom: 18, padding: 12 },
+  mensaje: { borderRadius: 14, borderWidth: 1, marginBottom: 16, padding: 12 },
   mensajeError: { backgroundColor: colores.errorFondo, borderColor: colores.error },
   mensajeAdvertencia: { backgroundColor: colores.advertenciaFondo, borderColor: colores.advertencia },
   mensajeExito: { backgroundColor: colores.exitoFondo, borderColor: colores.exito },
   mensajeTitulo: { color: colores.textoPrincipal, fontWeight: '700' },
   mensajeTexto: { color: colores.textoPrincipal, marginTop: 4 },
-  modalFondo: { alignItems: 'center', backgroundColor: 'rgba(18, 53, 43, 0.45)', bottom: 0, justifyContent: 'center', left: 0, padding: 24, position: 'absolute', right: 0, top: 0 },
-  modal: { backgroundColor: colores.superficie, borderRadius: 18, padding: 22, width: '100%' },
+  modalFondo: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(18, 53, 43, 0.45)',
+    bottom: 0,
+    justifyContent: 'center',
+    left: 0,
+    padding: 24,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+  modal: { backgroundColor: colores.superficie, borderRadius: 20, padding: 22, width: '100%' },
   modalTitulo: { color: colores.verdeProfundo, fontSize: 21, fontWeight: '800' },
   modalTexto: { color: colores.textoPrincipal, fontSize: 15, marginBottom: 18, marginTop: 8 },
-  botonSecundario: { alignItems: 'center', backgroundColor: colores.fondoSuave, borderRadius: 14, justifyContent: 'center', marginTop: 10, minHeight: 52, paddingHorizontal: 20 },
+  botonSecundario: {
+    alignItems: 'center',
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 16,
+    justifyContent: 'center',
+    marginTop: 10,
+    minHeight: 52,
+    paddingHorizontal: 20,
+  },
   botonSecundarioTexto: { color: colores.primario, fontSize: 16, fontWeight: '700' },
-  botonTextoPlano: { alignItems: 'center', justifyContent: 'center', minHeight: 48, marginTop: 4 },
+  botonTextoPlano: { alignItems: 'center', justifyContent: 'center', marginTop: 4, minHeight: 48 },
 });

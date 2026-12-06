@@ -12,7 +12,7 @@ import { sincronizarClientes } from '@/sync/clientesSync.service';
 import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() },
 }));
 jest.mock('react-native-country-picker-modal', () => ({
   __esModule: true,
@@ -31,7 +31,7 @@ const editar = editarClienteOnline as jest.MockedFunction<typeof editarClienteOn
 const sincronizar = sincronizarClientes as jest.MockedFunction<typeof sincronizarClientes>;
 const buscar = buscarClientePorTelefono as jest.MockedFunction<typeof buscarClientePorTelefono>;
 const crear = crearClienteLocal as jest.MockedFunction<typeof crearClienteLocal>;
-const replace = router.replace as jest.MockedFunction<typeof router.replace>;
+const dismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
 
 const CLIENTE = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -160,7 +160,11 @@ describe('RF-11 — formulario de edición', () => {
     });
 
     await waitFor(() => expect(sincronizar).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/clientes/${CLIENTE.id}`));
+    await waitFor(() => expect(vista.getByText('Cliente editado correctamente')).toBeOnTheScreen());
     expect(obtener).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      fireEvent.press(vista.getByText('Ir al panel de clientes'));
+    });
+    expect(dismissTo).toHaveBeenCalledWith('/clientes');
   });
 });

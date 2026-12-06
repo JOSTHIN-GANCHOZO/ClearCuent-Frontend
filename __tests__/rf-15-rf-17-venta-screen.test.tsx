@@ -1,10 +1,13 @@
-import { cleanup, fireEvent, render } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
+import { router } from 'expo-router';
 
 import { VentaCreditoScreen } from '@/features/ventas/components/VentaCreditoScreen';
 import { useVentaCreditoViewModel } from '@/features/ventas/hooks/useVentaCreditoViewModel';
 
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+}));
 jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/features/ventas/hooks/useVentaCreditoViewModel', () => ({ useVentaCreditoViewModel: jest.fn() }));
 
@@ -47,5 +50,28 @@ describe('RF-15/RF-17 — asistente mínimo de cinco pasos', () => {
     const vista = await render(<VentaCreditoScreen />);
     fireEvent.press(vista.getByRole('button', { name: 'Confirmar venta' }));
     expect(estado.confirmar).toHaveBeenCalledTimes(1);
+  });
+
+  test('RF-17: cancelar pide confirmación antes de salir y permite seguir editando', async () => {
+    usarVm.mockReturnValue(vm(2));
+    const vista = await render(<VentaCreditoScreen />);
+
+    await act(async () => {
+      fireEvent.press(vista.getByText('Cancelar'));
+    });
+    expect(vista.getByText('¿Cancelar esta venta?')).toBeOnTheScreen();
+
+    await act(async () => {
+      fireEvent.press(vista.getByText('Seguir editando'));
+    });
+    expect(vista.queryByText('¿Cancelar esta venta?')).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(vista.getByText('Cancelar'));
+    });
+    await act(async () => {
+      fireEvent.press(vista.getByText('Sí, cancelar'));
+    });
+    expect(router.replace).toHaveBeenCalledWith('/ventas');
   });
 });

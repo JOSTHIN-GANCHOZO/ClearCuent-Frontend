@@ -1,17 +1,19 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
-import { obtenerCliente, type ClienteLocal } from '@/db/clientes.repository';
+import { obtenerCliente, obtenerResumenCliente, type ClienteLocal, type ResumenCliente } from '@/db/clientes.repository';
 import {
   cambiarRecordatoriosClienteOnline,
   hayConexion,
 } from '@/services/clientes.service';
+import { observarConexion } from '@/services/conexion.service';
 
 type Estado =
   | { tipo: 'cargando' }
   | {
       tipo: 'listo';
       cliente: ClienteLocal;
+      resumen: ResumenCliente;
       online: boolean;
       guardandoRecordatorios: boolean;
       errorRecordatorios: string | null;
@@ -23,10 +25,15 @@ export function useClienteViewModel(id: string) {
   const guardandoRef = useRef(false);
   const cargar = useCallback(async () => {
     try {
-      const [cliente, online] = await Promise.all([obtenerCliente(id), hayConexion()]);
+      const [cliente, resumen, online] = await Promise.all([
+        obtenerCliente(id),
+        obtenerResumenCliente(id).catch(() => null),
+        hayConexion(),
+      ]);
       setEstado(cliente ? {
         tipo: 'listo',
         cliente,
+        resumen: resumen ?? { saldoPendiente: 0, ultimaActividad: null, creditos: 0 },
         online,
         guardandoRecordatorios: false,
         errorRecordatorios: null,
@@ -70,5 +77,6 @@ export function useClienteViewModel(id: string) {
     guardandoRef.current = false;
   }, [id]);
   useFocusEffect(useCallback(() => { void cargar(); }, [cargar]));
+  useEffect(() => observarConexion((conexion) => setEstado((actual) => actual.tipo === 'listo' ? { ...actual, online: conexion !== 'desconectado' } : actual)), []);
   return { estado, cargar, cambiarRecordatorios };
 }

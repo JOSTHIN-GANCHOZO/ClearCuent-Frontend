@@ -1,0 +1,82 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { listarCreditos, obtenerCredito, type CreditoDetalle } from '@/db/abonos.repository';
+import { consumirAbonoRegistrado } from '@/features/abonos/estadoAbono';
+import { esErrorSinConexion, observarConexion } from '@/services/conexion.service';
+import { sincronizarVentas } from '@/sync/ventasSync.service';
+
+export function useListaCreditosViewModel() {
+  const [creditos,setCreditos]=useState<CreditoDetalle[]>([]); const [cargando,setCargando]=useState(true); const [error,setError]=useState(false);
+  const cargar=useCallback(async()=>{setCargando(true);setError(false);try{setCreditos(await listarCreditos());}catch{setError(true);}finally{setCargando(false);}},[]);
+  useEffect(()=>{void Promise.resolve().then(cargar);},[cargar]); return {creditos,cargando,error,cargar};
+}
+
+// RF-24/RF-49: el detalle se limita a consultar; el registro vive en su propia pantalla.
+export function useAbonoViewModel(ventaId: string) {
+  const [credito,setCredito]=useState<CreditoDetalle|null>(null);
+  const [online,setOnline]=useState(true);
+  const [cargando,setCargando]=useState(true);
+  const [errorCarga,setErrorCarga]=useState(false);
+  const [sincronizando,setSincronizando]=useState(false);
+  const [errorSync,setErrorSync]=useState(false);
+  const [sincronizado,setSincronizado]=useState(false);
+  const [avisoAbono,setAvisoAbono]=useState(false);
+  const enCurso=useRef(false);
+  const montado=useRef(true);
+
+  useEffect(()=>()=>{montado.current=false;},[]);
+
+  const cargar=useCallback(async()=>{
+    try{
+      const detalle=await obtenerCredito(ventaId);
+      if(!montado.current) return;
+      setCredito(detalle); setErrorCarga(detalle===null);
+    }catch{
+      // Una lectura local fallida no significa que la sincronización haya fallado.
+      if(montado.current) setErrorCarga(true);
+    }finally{
+      if(montado.current) setCargando(false);
+    }
+  },[ventaId]);
+
+  const sincronizar=useCallback(async()=>{
+    if(enCurso.current) return;
+    enCurso.current=true;
+    if(montado.current){setSincronizando(true);setErrorSync(false);}
+    try{
+      await sincronizarVentas();
+      await cargar();
+      if(montado.current){setSincronizado(true);setOnline(true);}
+    }catch(error){
+      if(!montado.current) return;
+      // RF-49: sin respuesta del servidor es falta de red, no un fallo de sincronización.
+      if(esErrorSinConexion(error)) setOnline(false); else setErrorSync(true);
+    }finally{
+      enCurso.current=false;
+      if(montado.current) setSincronizando(false);
+    }
+  },[cargar]);
+
+  useEffect(()=>observarConexion((estado)=>setOnline(estado!=='desconectado')),[]);
+
+  useEffect(()=>{
+    if(!sincronizado) return;
+    const t=setTimeout(()=>setSincronizado(false),3000);
+    return ()=>clearTimeout(t);
+  },[sincronizado]);
+
+  useEffect(()=>{
+    if(!avisoAbono) return;
+    const t=setTimeout(()=>setAvisoAbono(false),5000);
+    return ()=>clearTimeout(t);
+  },[avisoAbono]);
+
+  useFocusEffect(useCallback(()=>{
+    if(consumirAbonoRegistrado()) setAvisoAbono(true);
+    void cargar();
+    if(online) void sincronizar();
+  },[cargar,online,sincronizar]));
+
+  return {credito,cargando,errorCarga,online,sincronizando,errorSync,sincronizado,avisoAbono,cargar,sincronizar};
+}

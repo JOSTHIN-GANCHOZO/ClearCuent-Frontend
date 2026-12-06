@@ -21,6 +21,18 @@ export type ClienteLocal = {
   estadoSync: EstadoSyncCliente;
 };
 
+// RF-09/RF-24: resumen calculado para la lista; el saldo usa las ventas a crédito
+// no anuladas y los abonos vigentes, igual que la lista de ventas.
+export type ClienteResumen = ClienteLocal & {
+  saldoPendiente: number;
+  ultimaActividad: string | null;
+};
+
+type ClienteFilaResumen = ClienteFila & {
+  saldo_pendiente: number | null;
+  ultima_actividad: string | null;
+};
+
 type ClienteFila = {
   id: string; usuario_id: string; nombre: string; telefono: string; direccion: string | null;
   notas: string | null; recordatorios_activos: number; creado_en: string; actualizado_en: string;
@@ -35,14 +47,63 @@ const convertir = (fila: ClienteFila): ClienteLocal => ({
   creadoEn: fila.creado_en, actualizadoEn: fila.actualizado_en, estadoSync: fila.estado_sync,
 });
 
-export async function listarClientes(busqueda = ''): Promise<ClienteLocal[]> {
+export async function listarClientes(busqueda = ''): Promise<ClienteResumen[]> {
   const db = await obtenerBaseDatosLocal();
   const usuarioId = await obtenerUsuarioIdActivo();
-  const filas = await db.getAllAsync<ClienteFila>(
-    `SELECT * FROM clientes WHERE usuario_id = ? AND instr(lower(nombre), lower(?)) > 0
-     ORDER BY nombre COLLATE NOCASE ASC, id ASC`, usuarioId, busqueda.trim(),
+  const texto = busqueda.trim();
+  const filas = await db.getAllAsync<ClienteFilaResumen>(
+    `SELECT clientes.*,
+       COALESCE((
+         SELECT SUM(MAX(0, v.total - COALESCE((
+           SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id AND a.estado = 'vigente'
+         ), 0)))
+         FROM ventas v
+         WHERE v.cliente_id = clientes.id AND v.modalidad = 'credito' AND v.estado <> 'anulada'
+       ), 0) AS saldo_pendiente,
+       (SELECT MAX(v.fecha) FROM ventas v WHERE v.cliente_id = clientes.id AND v.estado <> 'anulada') AS ultima_actividad
+     FROM clientes
+     WHERE usuario_id = ? AND (instr(lower(nombre), lower(?)) > 0 OR instr(telefono, ?) > 0)
+     ORDER BY nombre COLLATE NOCASE ASC, id ASC`,
+    usuarioId, texto, texto,
   );
-  return filas.map(convertir);
+  return filas.map((fila) => ({
+    ...convertir(fila),
+    saldoPendiente: Math.max(0, Number(fila.saldo_pendiente) || 0),
+    ultimaActividad: fila.ultima_actividad ?? null,
+  }));
+}
+
+export type ResumenCliente = {
+  saldoPendiente: number;
+  ultimaActividad: string | null;
+  creditos: number;
+};
+
+// RF-09/RF-24: saldo y actividad del cliente para su detalle, con la misma
+// regla de ventas a crédito no anuladas y abonos vigentes que la lista.
+export async function obtenerResumenCliente(id: string): Promise<ResumenCliente> {
+  const db = await obtenerBaseDatosLocal();
+  const fila = await db.getFirstAsync<{
+    saldo_pendiente: number | null;
+    ultima_actividad: string | null;
+    creditos: number | null;
+  }>(
+    `SELECT COALESCE((
+       SELECT SUM(MAX(0, v.total - COALESCE((
+         SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id AND a.estado = 'vigente'
+       ), 0)))
+       FROM ventas v
+       WHERE v.cliente_id = ? AND v.modalidad = 'credito' AND v.estado <> 'anulada'
+     ), 0) AS saldo_pendiente,
+     (SELECT MAX(v.fecha) FROM ventas v WHERE v.cliente_id = ? AND v.estado <> 'anulada') AS ultima_actividad,
+     (SELECT COUNT(*) FROM ventas v WHERE v.cliente_id = ? AND v.modalidad = 'credito' AND v.estado <> 'anulada') AS creditos`,
+    id, id, id,
+  );
+  return {
+    saldoPendiente: Math.max(0, Number(fila?.saldo_pendiente) || 0),
+    ultimaActividad: fila?.ultima_actividad ?? null,
+    creditos: Math.max(0, Number(fila?.creditos) || 0),
+  };
 }
 
 export async function obtenerCliente(id: string): Promise<ClienteLocal | null> {

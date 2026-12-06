@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { calcularCronograma } from '@/features/ventas/utils/cronogramaCuotas';
+import { calcularCronograma, siguienteFechaPago } from '@/features/ventas/utils/cronogramaCuotas';
 
 describe('RF-18 — cronograma móvil', () => {
   test('RF-18 CA1: 100,00 en 3 cuotas redondea 3333/3333/3334', () => {
@@ -37,5 +37,16 @@ describe('RF-18 — cronograma móvil', () => {
 
   test('RF-18 CA2: rechaza una fecha calendario inválida', () => {
     expect(() => calcularCronograma(10000, 0, 2, 'mensual', '2026-02-30')).toThrow();
+  });
+
+  test('RF-17 CA3: sugiere la primera cuota contando desde la fecha indicada', () => {
+    const desde = new Date(2026, 11, 6);
+    expect(siguienteFechaPago('semanal', desde)).toBe('2026-12-13');
+    expect(siguienteFechaPago('quincenal', desde)).toBe('2026-12-21');
+    expect(siguienteFechaPago('mensual', desde)).toBe('2027-01-06');
+  });
+
+  test('RF-18 CA3: mensual desde fin de mes usa el último día', () => {
+    expect(siguienteFechaPago('mensual', new Date(2027, 0, 31))).toBe('2027-02-28');
   });
 });

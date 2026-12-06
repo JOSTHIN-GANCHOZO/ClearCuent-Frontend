@@ -6,8 +6,13 @@
     "orientation": "portrait",
     "scheme": "clearcuent",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "android": {
-      "package": "com.clearcuent.mobile"
+      "package": "com.clearcuent.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "backgroundColor": "#12302A"
+      }
     },
     "plugins": [
       "expo-router",

@@ -32,12 +32,41 @@ const CLIENTE = {
   creadoEn: '2026-12-04T10:00:00.000Z',
   actualizadoEn: '2026-12-04T10:00:00.000Z',
   estadoSync: 'sincronizado' as 'sincronizado' | 'pendiente' | 'error',
+  saldoPendiente: 0,
+  ultimaActividad: null as string | null,
+};
+
+const CON_DEUDA = {
+  ...CLIENTE,
+  id: '22222222-2222-4222-8222-222222222222',
+  nombre: 'Carlos Mendoza',
+  telefono: '+593992345678',
+  saldoPendiente: 12000,
+  ultimaActividad: new Date().toISOString().slice(0, 10),
 };
 
 type Estado = ReturnType<typeof useClientesViewModel>['estado'];
 
+const setFiltro = jest.fn();
+
 async function montar(estado: Estado) {
-  usarClientes.mockReturnValue({ busqueda: '', buscar, cargar, sincronizar, estado });
+  const clientes = estado.tipo === 'listo' ? estado.clientes : [];
+  const resumen = {
+    total: clientes.length,
+    conDeuda: clientes.filter((cliente) => cliente.saldoPendiente > 0).length,
+    porCobrar: clientes.reduce((suma, cliente) => suma + cliente.saldoPendiente, 0),
+  };
+  usarClientes.mockReturnValue({
+    busqueda: '',
+    buscar,
+    cargar,
+    sincronizar,
+    estado,
+    filtro: 'todos',
+    setFiltro,
+    visibles: clientes,
+    resumen,
+  });
   return render(<ClientesScreen />);
 }
 
@@ -65,7 +94,35 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
 
     expect(vista.getByText('Ana Pérez')).toBeOnTheScreen();
     expect(vista.getByText('+593991234567')).toBeOnTheScreen();
-    expect(vista.getByText('Sincronizado')).toBeOnTheScreen();
+    expect(vista.getAllByText('Al día').length).toBeGreaterThan(0);
+  });
+
+  test('RF-09 CA3: muestra el resumen de clientes, deuda y filtros', async () => {
+    const vista = await montar({
+      tipo: 'listo',
+      clientes: [CLIENTE, CON_DEUDA],
+      online: true,
+      sincronizando: false,
+      errorSync: false,
+    });
+
+    expect(vista.getByText('Total clientes')).toBeOnTheScreen();
+    expect(vista.getByText('Por cobrar')).toBeOnTheScreen();
+    expect(vista.getAllByText('$120,00').length).toBeGreaterThan(0);
+    expect(vista.getAllByText('Con deuda').length).toBeGreaterThan(1);
+  });
+
+  test('RF-09: los filtros de la lista delegan en el ViewModel', async () => {
+    const vista = await montar({
+      tipo: 'listo',
+      clientes: [CLIENTE, CON_DEUDA],
+      online: true,
+      sincronizando: false,
+      errorSync: false,
+    });
+
+    await pulsar(vista, 'Con deuda');
+    expect(setFiltro).toHaveBeenCalledWith('con_deuda');
   });
 
   test('RF-49: un fallo de sincronización se muestra y se puede reintentar', async () => {

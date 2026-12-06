@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
-import { obtenerCliente } from '@/db/clientes.repository';
+import { obtenerCliente, obtenerResumenCliente } from '@/db/clientes.repository';
 import { useClienteViewModel } from '@/features/clientes/hooks/useClienteViewModel';
 import {
   cambiarRecordatoriosClienteOnline,
@@ -14,13 +14,14 @@ const mockUsarEfectoFoco = jest.fn<(efecto: EfectoFoco) => void>();
 jest.mock('expo-router', () => ({
   useFocusEffect: (efecto: EfectoFoco) => mockUsarEfectoFoco(efecto),
 }));
-jest.mock('@/db/clientes.repository', () => ({ obtenerCliente: jest.fn() }));
+jest.mock('@/db/clientes.repository', () => ({ obtenerCliente: jest.fn(), obtenerResumenCliente: jest.fn() }));
 jest.mock('@/services/clientes.service', () => ({
   cambiarRecordatoriosClienteOnline: jest.fn(),
   hayConexion: jest.fn(),
 }));
 
 const obtener = obtenerCliente as jest.MockedFunction<typeof obtenerCliente>;
+const obtenerResumen = obtenerResumenCliente as jest.MockedFunction<typeof obtenerResumenCliente>;
 const cambiar = cambiarRecordatoriosClienteOnline as jest.MockedFunction<
   typeof cambiarRecordatoriosClienteOnline
 >;
@@ -43,6 +44,7 @@ describe('RF-14 — valor canónico de recordatorios', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     obtener.mockResolvedValue(CLIENTE);
+    obtenerResumen.mockResolvedValue({ saldoPendiente: 0, ultimaActividad: null, creditos: 0 });
     consultarConexion.mockResolvedValue(true);
     cambiar.mockResolvedValue('exito');
   });

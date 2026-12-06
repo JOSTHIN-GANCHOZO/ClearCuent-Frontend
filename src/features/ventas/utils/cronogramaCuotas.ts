@@ -3,6 +3,18 @@ import { addDays, addMonths, format, getDaysInMonth, parseISO, setDate } from 'd
 export type Frecuencia = 'semanal' | 'quincenal' | 'mensual';
 export type CuotaCalculada = { numero: number; fechaVencimiento: string; monto: number };
 
+// RF-17 CA3: sugiere la primera cuota contando desde hoy según la frecuencia.
+// semanal +7, quincenal +15, mensual mismo día del mes siguiente (o último).
+export function siguienteFechaPago(frecuencia: Frecuencia, desde: Date = new Date()): string {
+  const fecha =
+    frecuencia === 'semanal'
+      ? addDays(desde, 7)
+      : frecuencia === 'quincenal'
+        ? addDays(desde, 15)
+        : addMonths(desde, 1);
+  return format(fecha, 'yyyy-MM-dd');
+}
+
 export function calcularCronograma(total: number, pagoInicial: number, numeroCuotas: number, frecuencia: Frecuencia, primeraFecha: string): CuotaCalculada[] {
   const financiado = total - pagoInicial;
   if (!Number.isSafeInteger(financiado) || financiado <= 0 || numeroCuotas < 1 || numeroCuotas > 12) throw new Error('condiciones_invalidas');
