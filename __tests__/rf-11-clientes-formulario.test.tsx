@@ -32,6 +32,7 @@ const sincronizar = sincronizarClientes as jest.MockedFunction<typeof sincroniza
 const buscar = buscarClientePorTelefono as jest.MockedFunction<typeof buscarClientePorTelefono>;
 const crear = crearClienteLocal as jest.MockedFunction<typeof crearClienteLocal>;
 const dismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
+const replace = router.replace as jest.MockedFunction<typeof router.replace>;
 
 const CLIENTE = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -166,5 +167,26 @@ describe('RF-11 — formulario de edición', () => {
       fireEvent.press(vista.getByText('Ir al panel de clientes'));
     });
     expect(dismissTo).toHaveBeenCalledWith('/clientes');
+  });
+
+  test('H-1: al crear un cliente desde contado vuelve a nueva-contado con el clienteId', async () => {
+    const vista = await render(
+      <ClienteFormularioScreen modo="crear" volverAVenta ventaModalidad="contado" />,
+    );
+    fireEvent.changeText(vista.getByLabelText('Nombre'), 'Ana');
+    fireEvent.changeText(vista.getByLabelText('Número nacional'), '0991234567');
+
+    const boton = await vista.findByRole('button', { name: 'Guardar cliente' });
+    await act(async () => {
+      fireEvent.press(boton);
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(`/ventas/nueva-contado?clienteId=${CLIENTE.id}`),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
   });
 });

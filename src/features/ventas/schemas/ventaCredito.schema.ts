@@ -7,6 +7,13 @@ const enteroSeguroPositivo = z
 const enteroSeguroNoNegativo = z
   .number()
   .refine((valor) => Number.isSafeInteger(valor) && valor >= 0, 'Debe ser un entero válido.');
+// H-1/VTA-04: la cantidad no puede superar el máximo de INTEGER de PostgreSQL.
+// El precio unitario y el total siguen acotados por el rango seguro de JavaScript.
+const MAXIMO_CANTIDAD = 2147483647;
+const cantidadVenta = enteroSeguroPositivo.refine(
+  (valor) => valor <= MAXIMO_CANTIDAD,
+  'La cantidad excede el máximo permitido.',
+);
 
 function esFechaCalendario(fecha: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
@@ -37,7 +44,7 @@ export function calcularTotalSeguro(
 
 export const itemVentaSchema = z.object({
   concepto: z.string().trim().min(1).max(160),
-  cantidad: enteroSeguroPositivo,
+  cantidad: cantidadVenta,
   precioUnitario: enteroSeguroPositivo,
 });
 export const ventaCreditoSchema = z.object({

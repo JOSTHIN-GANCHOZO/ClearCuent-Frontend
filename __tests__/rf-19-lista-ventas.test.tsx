@@ -28,6 +28,7 @@ const push = router.push as jest.MockedFunction<typeof router.push>;
 // Fixtures sintéticos: montos en centavos, fechas sin hora en la zona de la cuenta (RES-08).
 const venta = (cambios: Partial<VentaLista>): VentaLista => ({
   id: '11111111-1111-4111-8111-111111111111',
+  clienteId: '99999999-9999-4999-8999-999999999999',
   clienteNombre: 'Cliente sintético',
   modalidad: 'credito',
   fecha: '2026-12-05',
@@ -215,42 +216,97 @@ describe('RF-19 CA1/CA2/CA3 — lista de ventas, etiquetas y detalle', () => {
     expect(vista.getByText('Todavía no hay ventas.')).toBeOnTheScreen();
   });
 
-  test('RF-19 CA3: abrir una venta a crédito navega a su detalle de abonos', async () => {
+  test('RF-19 CA3/VTA-09: abrir una venta a crédito navega al detalle común', async () => {
     const { vista } = await montar({ ventas: [CREDITO_ABONADA], visibles: [CREDITO_ABONADA] });
 
     await act(async () => {
       fireEvent.press(vista.getByRole('button', { name: /Ana Abonada/ }));
     });
 
-    expect(push).toHaveBeenCalledWith(`/abonos/${CREDITO_ABONADA.id}`);
+    expect(push).toHaveBeenCalledWith(`/ventas/${CREDITO_ABONADA.id}` as never);
   });
 
-  test('RF-19 CA3: una venta al contado no abre detalle', async () => {
+  test('RF-19 CA3/VTA-09: abrir una venta al contado también navega al detalle común', async () => {
     const { vista } = await montar({ ventas: [CONTADO_PAGADA], visibles: [CONTADO_PAGADA] });
 
     await act(async () => {
       fireEvent.press(vista.getByRole('button', { name: /Beto Contado/ }));
     });
 
-    expect(push).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith(`/ventas/${CONTADO_PAGADA.id}` as never);
   });
 
-  test('Nueva venta despliega solo la opción A crédito y navega al formulario', async () => {
+  test('O-3/RF-19 CA3: el chevron aparece tanto en crédito como en contado', async () => {
+    const { vista } = await montar({
+      ventas: [CREDITO_ABONADA, CONTADO_PAGADA],
+      visibles: [CREDITO_ABONADA, CONTADO_PAGADA],
+    });
+
+    const tarjetaCredito = within(vista.getByRole('button', { name: /Ana Abonada/ }));
+    const tarjetaContado = within(vista.getByRole('button', { name: /Beto Contado/ }));
+    expect(tarjetaCredito.getByText('›')).toBeOnTheScreen();
+    expect(tarjetaContado.getByText('›')).toBeOnTheScreen();
+  });
+
+  test('VTA-05: «Nueva venta» ofrece A crédito y Al contado, y navega a cada formulario', async () => {
     const { vista } = await montar();
 
     expect(vista.queryByLabelText('Registrar venta a crédito')).not.toBeOnTheScreen();
+    expect(vista.queryByLabelText('Registrar venta al contado')).not.toBeOnTheScreen();
 
     await act(async () => {
       fireEvent.press(vista.getByRole('button', { name: 'Nueva venta' }));
     });
 
-    expect(vista.queryByLabelText('Registrar venta al contado')).not.toBeOnTheScreen();
-    const opcion = vista.getByRole('button', { name: 'Registrar venta a crédito' });
+    // Ambas opciones se ofrecen a la vez.
+    expect(vista.getByRole('button', { name: 'Registrar venta a crédito' })).toBeOnTheScreen();
+    expect(vista.getByRole('button', { name: 'Registrar venta al contado' })).toBeOnTheScreen();
 
     await act(async () => {
-      fireEvent.press(opcion);
+      fireEvent.press(vista.getByRole('button', { name: 'Registrar venta al contado' }));
+    });
+    expect(push).toHaveBeenCalledWith('/ventas/nueva-contado');
+
+    // Al elegir una opción el menú se cierra; se reabre para verificar la otra ruta.
+    await act(async () => {
+      fireEvent.press(vista.getByRole('button', { name: 'Nueva venta' }));
+    });
+    await act(async () => {
+      fireEvent.press(vista.getByRole('button', { name: 'Registrar venta a crédito' }));
+    });
+    expect(push).toHaveBeenCalledWith('/ventas/nueva');
+  });
+
+  test('RF-19 CA2/VTA-08: el resumen de filtros activos se muestra y se puede quitar', async () => {
+    const { vista, vm } = await montar({
+      ventas: [CONTADO_PAGADA],
+      visibles: [CONTADO_PAGADA],
+      filtrosActivos: true,
+      resumenFiltros: 'Al contado · Pagada',
+      limpiarFiltrosDetallados: jest.fn(),
     });
 
-    expect(push).toHaveBeenCalledWith('/ventas/nueva');
+    expect(vista.getByText('Al contado · Pagada')).toBeOnTheScreen();
+    fireEvent.press(vista.getByRole('button', { name: 'Quitar filtros' }));
+    expect(vm.limpiarFiltrosDetallados).toHaveBeenCalledTimes(1);
+  });
+
+  test('RF-19 CA2/VTA-08: sin resultados con filtros detallados muestra el vacío filtrado', async () => {
+    const { vista } = await montar({
+      ventas: [CONTADO_PAGADA],
+      visibles: [],
+      filtro: 'todas',
+      busqueda: '',
+      filtrosActivos: true,
+      resumenFiltros: 'A crédito · Vencida',
+    });
+
+    expect(vista.getByText('No hay ventas con este filtro.')).toBeOnTheScreen();
+  });
+
+  test('RF-19 CA2/VTA-08: sin filtros activos no se muestra el resumen', async () => {
+    const { vista } = await montar({ ventas: [CREDITO_ABONADA], visibles: [CREDITO_ABONADA] });
+
+    expect(vista.queryByRole('button', { name: 'Quitar filtros' })).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import * as ClienteApi from '@/services/api/clienteApi';
 import * as EventosSesion from '@/services/api/eventosSesion';
 import * as SesionService from '@/services/sesion.service';
 import * as ClientesSync from '@/sync/clientesSync.service';
+import * as VentasSync from '@/sync/ventasSync.service';
 import * as PrecondicionesLogout from '@/sync/precondicionesLogout.service';
 
 jest.mock('@/services/api/clienteApi');
@@ -31,6 +32,7 @@ jest.mock('@/services/sesion.service', () => ({
   obtenerSesionSegura: jest.fn(),
 }));
 jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
+jest.mock('@/sync/ventasSync.service', () => ({ sincronizarVentas: jest.fn() }));
 jest.mock('@/sync/precondicionesLogout.service', () => ({ comprobarPendientesLogout: jest.fn() }));
 
 const post = jest.fn<
@@ -66,6 +68,9 @@ const comprobarPendientes =
   >;
 const sincronizarClientes = ClientesSync.sincronizarClientes as jest.MockedFunction<
   typeof ClientesSync.sincronizarClientes
+>;
+const sincronizarVentas = VentasSync.sincronizarVentas as jest.MockedFunction<
+  typeof VentasSync.sincronizarVentas
 >;
 const emitirLogin = EventosSesion.emitirRequiereLogin as jest.MockedFunction<
   typeof EventosSesion.emitirRequiereLogin
@@ -114,6 +119,7 @@ describe('RF-04 parcial — cliente logout', () => {
     crearCliente.mockReturnValue({ post } as never);
     comprobarPendientes.mockResolvedValue({ tipo: 'sinPendientes', motivo: 'colaVacia' });
     sincronizarClientes.mockResolvedValue();
+    sincronizarVentas.mockResolvedValue();
     obtenerRed.mockResolvedValue({
       isConnected: true,
       isInternetReachable: true,

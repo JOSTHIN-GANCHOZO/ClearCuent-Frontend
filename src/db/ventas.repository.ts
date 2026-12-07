@@ -1,14 +1,45 @@
 import { randomUUID } from 'expo-crypto';
-import { format } from 'date-fns';
+import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { calcularTotalSeguro, ventaCreditoSchema, type VentaCreditoFormulario } from '@/features/ventas/schemas/ventaCredito.schema';
+import { ventaContadoSchema, type VentaContadoFormulario } from '@/features/ventas/schemas/ventaContado.schema';
 import { calcularCronograma } from '@/features/ventas/utils/cronogramaCuotas';
+import { obtenerPerfilSeguro } from '@/services/sesion.service';
+import { fechaNegocioEnZona } from '@/shared/fechas';
 
 export type VentaCreadaLocal = { id: string; idOperacion: string; estadoSync: 'pendiente' };
 
+// RES-08/RN 5.2.7: fecha de negocio en la zona horaria de la cuenta, no la del dispositivo.
+// Se obtiene offline del perfil persistido en SecureStore; sin perfil no se escribe nada (R-1).
+async function obtenerFechaNegocio(): Promise<string> {
+  const perfil = await obtenerPerfilSeguro();
+  if (perfil.tipo !== 'perfil') throw new Error('perfil_no_disponible');
+  return fechaNegocioEnZona(new Date(), perfil.perfil.zonaHoraria);
+}
+
+const MAXIMO_CODIGO_PROVISIONAL = 999999;
+
+// VTA-12/RF-53: siguiente código provisional local único con formato P-000001.
+// El máximo se calcula dentro de la transacción serializada sobre ventas y abonos,
+// de modo que varias ventas offline consecutivas no repiten código.
+async function generarCodigoProvisionalLocal(db: SQLiteDatabase): Promise<string> {
+  const fila = await db.getFirstAsync<{ maximo: number | null }>(
+    `SELECT max(
+       coalesce((SELECT max(CAST(substr(codigo_provisional, 3) AS INTEGER)) FROM ventas WHERE codigo_provisional LIKE 'P-%'), 0),
+       coalesce((SELECT max(CAST(substr(codigo_provisional, 3) AS INTEGER)) FROM abonos WHERE codigo_provisional LIKE 'P-%'), 0)
+     ) AS maximo`,
+  );
+  const maximo = Number(fila?.maximo ?? 0);
+  if (!Number.isSafeInteger(maximo) || maximo < 0) throw new Error('codigo_provisional_invalido');
+  const siguiente = maximo + 1;
+  if (siguiente > MAXIMO_CODIGO_PROVISIONAL) throw new Error('codigo_provisional_agotado');
+  return `P-${String(siguiente).padStart(6, '0')}`;
+}
+
 export type VentaLista = {
   id: string;
+  clienteId?: string | null;
   clienteNombre: string;
   modalidad: 'credito' | 'contado';
   fecha: string;
@@ -19,11 +50,14 @@ export type VentaLista = {
   estadoSync: 'pendiente' | 'sincronizado' | 'error';
 };
 
-// RF-19 CA1/CA4: lista cronológica con estado y saldo calculados desde los pagos vigentes.
+// RF-19 CA1/CA4: lista cronológica con estado y saldo calculados desde pagos y cuotas.
 export async function listarVentas(): Promise<VentaLista[]> {
   const db = await obtenerBaseDatosLocal();
+  // H-2/B-1: "hoy" en la zona de la cuenta para decidir cuotas vencidas.
+  const hoy = await obtenerFechaNegocio();
   const filas = await db.getAllAsync<{
     id: string;
+    cliente_id: string | null;
     cliente_nombre: string | null;
     modalidad: 'credito' | 'contado';
     fecha: string;
@@ -32,7 +66,7 @@ export async function listarVentas(): Promise<VentaLista[]> {
     estado_sync: VentaLista['estadoSync'];
     pagado: number;
   }>(
-    `SELECT v.id, c.nombre AS cliente_nombre, v.modalidad, v.fecha, v.total, v.estado, v.estado_sync,
+    `SELECT v.id, v.cliente_id, c.nombre AS cliente_nombre, v.modalidad, v.fecha, v.total, v.estado, v.estado_sync,
        COALESCE((
          SELECT SUM(a.monto) FROM abonos a
          WHERE a.venta_id = v.id AND a.estado = 'vigente'
@@ -41,19 +75,48 @@ export async function listarVentas(): Promise<VentaLista[]> {
      LEFT JOIN clientes c ON c.id = v.cliente_id
      ORDER BY v.fecha DESC, v.creado_en DESC`,
   );
+  // B-4: el pagado de cada cuota se deriva de aplicaciones de abonos vigentes.
+  const vencidas = await db.getAllAsync<{ venta_id: string }>(
+    `SELECT q.venta_id AS venta_id
+     FROM cuotas q
+     LEFT JOIN abonos_cuotas ac ON ac.cuota_id = q.id
+     LEFT JOIN abonos a ON a.id = ac.abono_id AND a.estado = 'vigente'
+     WHERE q.fecha_vencimiento < ?
+     GROUP BY q.id
+     HAVING q.monto > (
+       CASE WHEN COUNT(a.id) = 0 THEN q.monto_pagado
+            ELSE MIN(q.monto, SUM(CASE WHEN a.estado = 'vigente' THEN ac.monto_aplicado ELSE 0 END)) END
+     )`,
+    hoy,
+  );
+  const ventasVencidas = new Set(vencidas.map((fila) => fila.venta_id));
   return filas.map((fila) => {
     // RN 5.1.5: una venta anulada no se borra; su saldo deja de ser exigible.
     const pagado = Math.max(0, fila.pagado);
     const saldo = fila.estado === 'anulada' ? 0 : Math.max(0, fila.total - pagado);
+    // H-2: el estado local se deriva de pagos y cuotas, no del valor almacenado.
+    const estado: VentaLista['estado'] =
+      fila.estado === 'anulada'
+        ? 'anulada'
+        : fila.modalidad === 'contado'
+          ? 'pagada'
+          : saldo === 0
+            ? 'pagada'
+            : ventasVencidas.has(fila.id)
+              ? 'vencida'
+              : pagado > 0 && saldo > 0
+                ? 'abonada'
+                : 'pendiente';
     return {
       id: fila.id,
+      clienteId: fila.cliente_id,
       clienteNombre: fila.cliente_nombre ?? 'Sin cliente',
       modalidad: fila.modalidad,
       fecha: fila.fecha,
       total: fila.total,
       saldo,
       pagado,
-      estado: fila.estado,
+      estado,
       estadoSync: fila.estado_sync,
     };
   });
@@ -71,19 +134,278 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
   const ventaId = randomUUID();
   const idOperacion = randomUUID();
   const ahora = new Date().toISOString();
-  // RN 5.2.7: fecha de negocio sin hora en la zona del dispositivo/cuenta.
-  const fecha = format(new Date(), 'yyyy-MM-dd');
+  // RES-08/RN 5.2.7: fecha de negocio en la zona horaria de la cuenta.
+  const fecha = await obtenerFechaNegocio();
   const items = datosValidos.items.map((item) => ({ ...item, id: randomUUID() }));
   const cuotas = calcularCronograma(total, datosValidos.pagoInicial, datosValidos.numeroCuotas, datosValidos.frecuencia, datosValidos.fechaPrimeraCuota)
     .map((cuota) => ({ ...cuota, id: randomUUID() }));
   const pagoInicial = datosValidos.pagoInicial > 0 ? { id: randomUUID(), monto: datosValidos.pagoInicial, metodo_pago: datosValidos.metodoPago!, ...(datosValidos.metodoPago === 'transferencia' && datosValidos.referencia ? { referencia: datosValidos.referencia } : {}) } : undefined;
+  // H-2/RF-19 CA4: estado inicial coherente con el servidor (pago inicial = abonada).
+  const estadoInicial = datosValidos.pagoInicial > 0 ? 'abonada' : 'pendiente';
   await conTransaccionLocal(async (db) => {
-    await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,'credito',?,?,?,?, 'pendiente',?,?,'pendiente')`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, datosValidos.numeroCuotas, datosValidos.frecuencia, ahora, ahora);
+    // VTA-12/RF-53: código provisional único consecutivo calculado en la misma transacción.
+    const codigoProvisional = await generarCodigoProvisionalLocal(db);
+    await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'credito',?,?,?,?,?,?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, datosValidos.numeroCuotas, datosValidos.frecuencia, estadoInicial, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,NULL,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
     for (const cuota of cuotas) await db.runAsync(`INSERT INTO cuotas(id,usuario_id,venta_id,numero,fecha_vencimiento,monto,monto_pagado,estado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,0,'pendiente',?,?,'pendiente')`, cuota.id, usuarioId, ventaId, cuota.numero, cuota.fechaVencimiento, cuota.monto, ahora, ahora);
     if (pagoInicial) await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,'pago_inicial',?,?,'pendiente')`, pagoInicial.id, usuarioId, ventaId, pagoInicial.monto, fecha, pagoInicial.metodo_pago, pagoInicial.referencia ?? null, ahora, ahora);
-    const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}) };
+    const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
+}
+
+// RF-16 CA4/RF-48: venta al contado, ítems, pago tipo «contado» y cola son una unidad atómica.
+export async function crearVentaContadoLocal(
+  datos: VentaContadoFormulario,
+): Promise<VentaCreadaLocal> {
+  // RF-16 CA1-CA5/RF-15 CA1-CA3: defensa final antes de cualquier escritura local.
+  const validacion = ventaContadoSchema.safeParse(datos);
+  if (!validacion.success) throw new Error('venta_contado_invalida');
+  const datosValidos = validacion.data;
+  const total = calcularTotalSeguro(datosValidos.items);
+  if (total === null) throw new Error('total_venta_fuera_de_rango');
+  const usuarioId = await obtenerUsuarioIdActivo();
+  const ventaId = randomUUID();
+  const pagoId = randomUUID();
+  const idOperacion = randomUUID();
+  const ahora = new Date().toISOString();
+  // RES-08/RN 5.2.7: fecha de negocio en la zona horaria de la cuenta.
+  const fecha = await obtenerFechaNegocio();
+  const items = datosValidos.items.map((item) => ({ ...item, id: randomUUID() }));
+  await conTransaccionLocal(async (db) => {
+    // H-3/VTA-04: un cliente referenciado debe existir para el usuario activo; se evita
+    // un error crudo de clave foránea y la transacción revierte completa.
+    if (datosValidos.clienteId) {
+      const cliente = await db.getFirstAsync<{ id: string }>(
+        'SELECT id FROM clientes WHERE id = ? AND usuario_id = ?',
+        datosValidos.clienteId,
+        usuarioId,
+      );
+      if (!cliente) throw new Error('cliente_no_disponible');
+    }
+    // VTA-12/RF-53: código provisional único consecutivo calculado en la misma transacción.
+    const codigoProvisional = await generarCodigoProvisionalLocal(db);
+    // RF-16 CA4: venta pagada sin cuotas ni frecuencia; el pago se guarda como abono «contado».
+    await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId ?? null, total, fecha, ahora, ahora, codigoProvisional);
+    for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,NULL,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
+    await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente')`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora);
+    // Contrato /sync v1: contado envía el pago (sin campos de crédito ni cuotas).
+    const operacion = {
+      modalidad: 'contado',
+      fecha,
+      ...(datosValidos.clienteId ? { cliente_id: datosValidos.clienteId } : {}),
+      items: items.map((item) => ({ id: item.id, concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })),
+      total,
+      pago: { id: pagoId, metodo_pago: datosValidos.metodoPago, ...(datosValidos.referencia ? { referencia: datosValidos.referencia } : {}) },
+      codigo_provisional: codigoProvisional,
+    };
+    await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
+  });
+  return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
+}
+
+export type VentaItemDetalle = {
+  id: string;
+  concepto: string;
+  cantidad: number;
+  precioUnitario: number;
+};
+
+export type CuotaVentaDetalle = {
+  id: string;
+  numero: number;
+  fechaVencimiento: string;
+  monto: number;
+  montoPagado: number;
+  estado: 'pendiente' | 'parcial' | 'pagada' | 'vencida';
+};
+
+export type PagoVentaDetalle = {
+  id: string;
+  monto: number;
+  fecha: string;
+  metodoPago: string;
+  referencia: string | null;
+  tipo: 'contado' | 'pago_inicial' | 'abono';
+  estadoSync: VentaLista['estadoSync'];
+};
+
+export type VentaDetalle = {
+  id: string;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  modalidad: VentaLista['modalidad'];
+  fecha: string;
+  total: number;
+  estado: VentaLista['estado'];
+  motivoAnulacion: string | null;
+  revisar: boolean;
+  codigoComprobante: string | null;
+  codigoProvisional: string | null;
+  estadoSync: VentaLista['estadoSync'];
+  numeroCuotas: number | null;
+  frecuencia: 'semanal' | 'quincenal' | 'mensual' | null;
+  items: VentaItemDetalle[];
+  cuotas: CuotaVentaDetalle[];
+  pagos: PagoVentaDetalle[];
+  pagado: number;
+  saldo: number;
+  motivoSync: string | null;
+};
+
+// RF-19 CA3/RF-24: detalle común de contado y crédito desde la fuente local.
+export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
+  const db = await obtenerBaseDatosLocal();
+  const venta = await db.getFirstAsync<{
+    id: string;
+    cliente_id: string | null;
+    cliente_nombre: string | null;
+    modalidad: VentaLista['modalidad'];
+    fecha: string;
+    total: number;
+    estado: VentaLista['estado'];
+    motivo_anulacion: string | null;
+    revisar: number;
+    codigo_comprobante: string | null;
+    codigo_provisional: string | null;
+    estado_sync: VentaLista['estadoSync'];
+    numero_cuotas: number | null;
+    frecuencia: VentaDetalle['frecuencia'];
+  }>(
+    `SELECT v.id, v.cliente_id, c.nombre AS cliente_nombre, v.modalidad, v.fecha, v.total, v.estado,
+       v.motivo_anulacion, v.revisar, v.codigo_comprobante, v.codigo_provisional, v.estado_sync,
+       v.numero_cuotas, v.frecuencia
+     FROM ventas v LEFT JOIN clientes c ON c.id = v.cliente_id
+     WHERE v.id = ?`,
+    id,
+  );
+  if (!venta) return null;
+
+  const items = await db.getAllAsync<{
+    id: string;
+    concepto: string;
+    cantidad: number;
+    precio_unitario: number;
+  }>(
+    `SELECT id, concepto, cantidad, precio_unitario FROM venta_items WHERE venta_id = ? ORDER BY rowid`,
+    id,
+  );
+
+  // RF-23/RF-24 CA1: el pagado de cada cuota se deriva de aplicaciones de abonos vigentes.
+  const filasCuotas = await db.getAllAsync<{
+    id: string;
+    numero: number;
+    fecha_vencimiento: string;
+    monto: number;
+    monto_pagado: number;
+    monto_pagado_efectivo?: number;
+  }>(
+    `SELECT q.id, q.numero, q.fecha_vencimiento, q.monto, q.monto_pagado,
+       CASE WHEN COUNT(a.id) = 0 THEN q.monto_pagado
+            ELSE MIN(q.monto, SUM(CASE WHEN a.estado = 'vigente' THEN ac.monto_aplicado ELSE 0 END)) END AS monto_pagado_efectivo
+     FROM cuotas q
+     LEFT JOIN abonos_cuotas ac ON ac.cuota_id = q.id
+     LEFT JOIN abonos a ON a.id = ac.abono_id AND a.estado = 'vigente'
+     WHERE q.venta_id = ?
+     GROUP BY q.id
+     ORDER BY q.numero`,
+    id,
+  );
+
+  const filasPagos = await db.getAllAsync<{
+    id: string;
+    monto: number;
+    fecha: string;
+    metodo_pago: string;
+    referencia: string | null;
+    tipo: PagoVentaDetalle['tipo'];
+    estado_sync: PagoVentaDetalle['estadoSync'];
+  }>(
+    `SELECT id, monto, fecha, metodo_pago, referencia, tipo, estado_sync
+     FROM abonos WHERE venta_id = ? AND estado = 'vigente'
+     ORDER BY fecha ASC, creado_en ASC`,
+    id,
+  );
+
+  const motivoSync = await db.getFirstAsync<{ motivo_error: string | null }>(
+    `SELECT motivo_error FROM cola_operaciones WHERE entidad_id = ? ORDER BY orden_local DESC LIMIT 1`,
+    id,
+  );
+
+  // B-1: "hoy" en la zona de la cuenta solo para decidir cuotas vencidas en crédito.
+  const hoy = venta.modalidad === 'credito' ? await obtenerFechaNegocio() : '';
+  const cuotas: CuotaVentaDetalle[] = filasCuotas.map((cuota) => {
+    const efectivo = Number(cuota.monto_pagado_efectivo ?? cuota.monto_pagado);
+    const montoPagado = Math.max(0, Math.min(cuota.monto, Number.isFinite(efectivo) ? efectivo : 0));
+    const estado: CuotaVentaDetalle['estado'] =
+      montoPagado >= cuota.monto
+        ? 'pagada'
+        : cuota.fecha_vencimiento < hoy
+          ? 'vencida'
+          : montoPagado > 0
+            ? 'parcial'
+            : 'pendiente';
+    return {
+      id: cuota.id,
+      numero: cuota.numero,
+      fechaVencimiento: cuota.fecha_vencimiento,
+      monto: cuota.monto,
+      montoPagado,
+      estado,
+    };
+  });
+
+  const pagos: PagoVentaDetalle[] = filasPagos.map((pago) => ({
+    id: pago.id,
+    monto: pago.monto,
+    fecha: pago.fecha,
+    metodoPago: pago.metodo_pago,
+    referencia: pago.referencia,
+    tipo: pago.tipo,
+    estadoSync: pago.estado_sync,
+  }));
+
+  const pagado = Math.max(0, pagos.reduce((suma, pago) => suma + pago.monto, 0));
+  const saldo = venta.estado === 'anulada' ? 0 : Math.max(0, venta.total - pagado);
+  // H-2/RF-19 CA4: el estado se deriva de pagos y cuotas; anulada se conserva.
+  const estado: VentaLista['estado'] =
+    venta.estado === 'anulada'
+      ? 'anulada'
+      : venta.modalidad === 'contado'
+        ? 'pagada'
+        : saldo === 0
+          ? 'pagada'
+          : cuotas.some((cuota) => cuota.estado === 'vencida')
+            ? 'vencida'
+            : pagado > 0 && saldo > 0
+              ? 'abonada'
+              : 'pendiente';
+  return {
+    id: venta.id,
+    clienteId: venta.cliente_id,
+    clienteNombre: venta.cliente_nombre,
+    modalidad: venta.modalidad,
+    fecha: venta.fecha,
+    total: venta.total,
+    estado,
+    motivoAnulacion: venta.motivo_anulacion,
+    revisar: venta.revisar === 1,
+    codigoComprobante: venta.codigo_comprobante,
+    codigoProvisional: venta.codigo_provisional,
+    estadoSync: venta.estado_sync,
+    numeroCuotas: venta.numero_cuotas,
+    frecuencia: venta.frecuencia,
+    items: items.map((item) => ({
+      id: item.id,
+      concepto: item.concepto,
+      cantidad: item.cantidad,
+      precioUnitario: item.precio_unitario,
+    })),
+    cuotas,
+    pagos,
+    pagado,
+    saldo,
+    motivoSync: motivoSync?.motivo_error ?? null,
+  };
 }

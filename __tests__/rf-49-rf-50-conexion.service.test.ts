@@ -20,13 +20,13 @@ describe('RF-49/RF-50 — servicio único de conectividad', () => {
     expect(b).toHaveBeenCalledWith('conectado'); expect(b).toHaveBeenCalledWith('desconectado');
     quitarA(); expect(remove).not.toHaveBeenCalled(); quitarB(); expect(remove).toHaveBeenCalledTimes(1);
   });
-  test('RF-49: una red enlazada sin acceso a internet se publica como desconectada', async () => {
+  test('RF-49: isInternetReachable false no bloquea el intento; el transporte decide', async () => {
     mockGetNetworkStateAsync.mockResolvedValue({
       isConnected: true,
       isInternetReachable: false,
       type: 'WIFI',
     });
-    await expect(hayConexion()).resolves.toBe(false);
+    await expect(hayConexion()).resolves.toBe(true);
   });
   test('RF-49 CA1: UNKNOWN permite intento y el transporte conserva la decisión final', async () => {
     mockGetNetworkStateAsync.mockResolvedValue({ isConnected: undefined, type: 'WIFI' });

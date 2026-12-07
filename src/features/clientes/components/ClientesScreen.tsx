@@ -46,7 +46,7 @@ export function ClientesScreen() {
     <SafeAreaView style={styles.segura}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[styles.contenido, { paddingBottom: busquedaActiva ? 8 : altura + 8 }]}
+        style={[styles.contenido, { paddingBottom: busquedaActiva ? 8 : 0 }]}
       >
         <View style={styles.superior}>
           {!busquedaActiva ? (
@@ -178,7 +178,15 @@ export function ClientesScreen() {
         {estado.tipo === 'listo' ? (
           <FlatList
             ref={listaRef}
-            contentContainerStyle={estado.clientes.length === 0 ? styles.listaVacia : [styles.lista, busquedaActiva && styles.listaBusqueda]}
+            contentContainerStyle={
+              estado.clientes.length === 0
+                ? styles.listaVacia
+                : [
+                    styles.lista,
+                    { paddingBottom: busquedaActiva ? 16 : altura + 24 },
+                    busquedaActiva && styles.listaBusqueda,
+                  ]
+            }
             data={visibles}
             keyboardDismissMode="none"
             keyboardShouldPersistTaps="handled"
