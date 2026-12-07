@@ -4,22 +4,19 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { VentaLista } from '@/db/ventas.repository';
+import { ESTADOS_VENTA } from '@/features/ventas/estadoVenta';
+import { HojaFiltrosVenta } from '@/features/ventas/components/HojaFiltrosVenta';
 import {
+  FILTROS_DETALLADOS_INICIALES,
   FILTROS_VENTAS,
   useListaVentasViewModel,
 } from '@/features/ventas/hooks/useListaVentasViewModel';
 import { formatearDinero } from '@/shared/dinero';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
+import { IconoLinea } from '@/shared/components/IconoLinea';
 import { colores } from '@/shared/theme/colores';
 
-const ESTADOS: Record<VentaLista['estado'], { texto: string; textoColor: string; fondo: string }> = {
-  pagada: { texto: 'Pagada', textoColor: colores.exito, fondo: colores.exitoFondo },
-  abonada: { texto: 'Abonada', textoColor: colores.informacion, fondo: colores.informacionFondo },
-  pendiente: { texto: 'Pendiente', textoColor: colores.advertencia, fondo: colores.advertenciaFondo },
-  vencida: { texto: 'Vencida', textoColor: colores.error, fondo: colores.errorFondo },
-  anulada: { texto: 'Anulada', textoColor: colores.textoSecundario, fondo: colores.superficieSecundaria },
-};
+const ESTADOS = ESTADOS_VENTA;
 
 const fechaVisible = (fecha: string): string => {
   try {
@@ -33,6 +30,7 @@ export function ListaVentasScreen() {
   const vm = useListaVentasViewModel();
   const { altura } = useBarraInferior();
   const [mostrarOpciones, setMostrarOpciones] = useState(false);
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
   // La barra inferior es absoluta: el botón se ancla por encima de su altura real.
   const baseInferior = (altura || 92) + 16;
 
@@ -88,10 +86,49 @@ export function ListaVentasScreen() {
         </ScrollView>
       </View>
 
+      <View style={styles.filtrosDetalladosFila}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: mostrarFiltros }}
+          onPress={() => setMostrarFiltros(true)}
+          style={styles.filtrosBoton}
+        >
+          <IconoLinea color={colores.primario} nombre="buscar" size={16} />
+          <Text style={styles.filtrosBotonTexto}>Filtros</Text>
+        </Pressable>
+        {vm.filtrosActivos ? (
+          <View style={styles.resumenFila}>
+            <Text numberOfLines={2} style={styles.resumenTexto}>
+              {vm.resumenFiltros}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => vm.limpiarFiltrosDetallados?.()}>
+              <Text style={styles.quitarFiltros}>Quitar filtros</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+
+      {vm.sincronizando ? (
+        <Text accessibilityLiveRegion="polite" style={styles.syncFila}>
+          Sincronizando ventas…
+        </Text>
+      ) : vm.errorSync ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void vm.sincronizar?.()}
+          style={styles.syncErrorFila}
+        >
+          <Text style={styles.syncError}>No pudimos sincronizar · Reintentar</Text>
+        </Pressable>
+      ) : null}
+
       <ScrollView
         contentContainerStyle={[styles.contenido, { paddingBottom: altura + 110 }]}
         refreshControl={
-          <RefreshControl refreshing={vm.cargando} onRefresh={() => void vm.cargar()} />
+          <RefreshControl
+            refreshing={vm.cargando || !!vm.sincronizando}
+            onRefresh={() => void (vm.sincronizar ? vm.sincronizar() : vm.cargar())}
+          />
         }
       >
         {vm.error ? (
@@ -127,10 +164,7 @@ export function ListaVentasScreen() {
               accessibilityLabel={`${venta.clienteNombre}, ${esCredito ? 'a crédito' : 'al contado'}, ${estado.texto}, ${fechaVisible(venta.fecha)}, total ${formatearDinero(venta.total)}`}
               accessibilityRole="button"
               key={venta.id}
-              onPress={() => {
-                // RF-19 CA3/RF-22: el detalle disponible hoy es el de créditos y abonos.
-                if (esCredito) router.push(`/abonos/${venta.id}` as never);
-              }}
+              onPress={() => router.push(`/ventas/${venta.id}` as never)}
               style={({ pressed }) => [styles.tarjeta, pressed && styles.tarjetaPresionada]}
             >
               <View style={styles.tarjetaContenido}>
@@ -169,7 +203,7 @@ export function ListaVentasScreen() {
                 ) : null}
               </View>
 
-              {esCredito ? <Text style={styles.chevron}>›</Text> : null}
+              <Text style={styles.chevron}>›</Text>
             </Pressable>
           );
         })}
@@ -192,6 +226,25 @@ export function ListaVentasScreen() {
             </View>
             <Text style={styles.opcionChevron}>›</Text>
           </Pressable>
+          <Pressable
+            accessibilityLabel="Registrar venta al contado"
+            accessibilityRole="button"
+            onPress={() => {
+              setMostrarOpciones(false);
+              router.push('/ventas/nueva-contado' as never);
+            }}
+            style={({ pressed }) => [
+              styles.opcion,
+              styles.opcionDivisor,
+              pressed && styles.opcionPresionada,
+            ]}
+          >
+            <View style={styles.opcionTexto}>
+              <Text style={styles.opcionTitulo}>Al contado</Text>
+              <Text style={styles.opcionDetalle}>Pago completo en el momento</Text>
+            </View>
+            <Text style={styles.opcionChevron}>›</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -208,6 +261,17 @@ export function ListaVentasScreen() {
       >
         <Text style={styles.nuevoTexto}>Nueva venta</Text>
       </Pressable>
+
+      {mostrarFiltros ? (
+        <HojaFiltrosVenta
+          onAplicar={(filtros) => {
+            vm.aplicarFiltrosDetallados?.(filtros);
+            setMostrarFiltros(false);
+          }}
+          onCerrar={() => setMostrarFiltros(false)}
+          valorInicial={vm.filtrosDetallados ?? FILTROS_DETALLADOS_INICIALES}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -232,6 +296,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   filtros: { marginTop: 12 },
+  filtrosDetalladosFila: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 10,
+    paddingHorizontal: 22,
+  },
+  filtrosBoton: {
+    alignItems: 'center',
+    borderColor: colores.borde,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    minHeight: 40,
+    paddingHorizontal: 14,
+  },
+  filtrosBotonTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
+  resumenFila: { flex: 1 },
+  resumenTexto: { color: colores.textoSecundario, fontSize: 12, fontWeight: '600' },
+  quitarFiltros: { color: colores.error, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  syncFila: { color: colores.textoSecundario, fontSize: 12, marginHorizontal: 22, marginTop: 8 },
+  syncErrorFila: { marginHorizontal: 22, marginTop: 8, minHeight: 24, justifyContent: 'center' },
+  syncError: { color: colores.error, fontSize: 12, fontWeight: '700' },
   filtrosContenido: { gap: 8, paddingHorizontal: 22 },
   chip: {
     borderColor: colores.borde,
@@ -302,6 +391,7 @@ const styles = StyleSheet.create({
     zIndex: 3,
   },
   opcion: { alignItems: 'center', flexDirection: 'row', minHeight: 56, paddingHorizontal: 16, paddingVertical: 10 },
+  opcionDivisor: { borderTopColor: colores.borde, borderTopWidth: 1 },
   opcionPresionada: { backgroundColor: colores.superficieSecundaria },
   opcionTexto: { flex: 1 },
   opcionTitulo: { color: colores.verdeProfundo, fontSize: 16, fontWeight: '800' },

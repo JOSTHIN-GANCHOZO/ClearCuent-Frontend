@@ -23,6 +23,9 @@ export default function RootLayout() {
             <Stack.Screen name="clientes/[id]/index" />
             <Stack.Screen name="clientes/[id]/editar" />
             <Stack.Screen name="ventas/nueva" />
+            <Stack.Screen name="ventas/nueva-contado" />
+            <Stack.Screen name="ventas/[id]/index" />
+            <Stack.Screen name="ventas/[id]/comprobante" />
             <Stack.Screen name="abonos/index" />
             <Stack.Screen name="abonos/[ventaId]/index" />
             <Stack.Screen name="abonos/[ventaId]/registrar" />

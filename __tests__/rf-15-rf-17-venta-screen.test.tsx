@@ -52,6 +52,21 @@ describe('RF-15/RF-17 — asistente mínimo de cinco pasos', () => {
     expect(estado.confirmar).toHaveBeenCalledTimes(1);
   });
 
+  test('VTA-05: tras la extracción, el paso 1 usa el SelectorClienteVenta compartido', async () => {
+    usarVm.mockReturnValue(vm(1));
+    const vista = await render(<VentaCreditoScreen />);
+    expect(vista.getByLabelText('Buscar cliente')).toBeOnTheScreen();
+    expect(vista.getByRole('button', { name: 'Crear cliente' })).toBeOnTheScreen();
+  });
+
+  test('VTA-05: tras la extracción, el paso 2 usa el EditorItemsVenta compartido', async () => {
+    usarVm.mockReturnValue(vm(2));
+    const vista = await render(<VentaCreditoScreen />);
+    expect(vista.getByLabelText('Descripción del ítem 1')).toBeOnTheScreen();
+    expect(vista.getByRole('button', { name: 'Agregar ítem' })).toBeOnTheScreen();
+    expect(vista.getByText('Total de la venta')).toBeOnTheScreen();
+  });
+
   test('RF-17: cancelar pide confirmación antes de salir y permite seguir editando', async () => {
     usarVm.mockReturnValue(vm(2));
     const vista = await render(<VentaCreditoScreen />);

@@ -20,6 +20,7 @@ import {
   obtenerSesionSegura,
 } from '@/services/sesion.service';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
+import { sincronizarVentas } from '@/sync/ventasSync.service';
 import { comprobarPendientesLogout } from '@/sync/precondicionesLogout.service';
 
 // RF-04: una respuesta colgada no puede dejar la marca activa sin bloqueo global.
@@ -106,17 +107,16 @@ async function prepararColaLogout(): Promise<EstadoColaLogout> {
   }
   if (estado.tipo === 'sinPendientes') return { tipo: 'vacia' };
 
+  let falloSincronizacion = false;
   for (let lote = 0; lote < LOTES_MAXIMOS_COLA; lote += 1) {
-    try {
-      await sincronizarClientes();
-    } catch {
-      return {
-        tipo: 'bloqueada',
-        resultado: (await hayConexion())
-          ? { tipo: 'sincronizacionFallida' }
-          : { tipo: 'sinConexion' },
-      };
-    }
+    // Cada sincronización se intenta por separado: un fallo de clientes no debe
+    // impedir que las ventas pendientes se empujen, ni viceversa.
+    await sincronizarClientes().catch(() => {
+      falloSincronizacion = true;
+    });
+    await sincronizarVentas().catch(() => {
+      falloSincronizacion = true;
+    });
 
     estado = await comprobarPendientesLogout();
     if (estado.tipo === 'comprobacionNoDisponible') {
@@ -127,6 +127,14 @@ async function prepararColaLogout(): Promise<EstadoColaLogout> {
     if (estado.errores > 0) break;
   }
 
+  if (falloSincronizacion) {
+    return {
+      tipo: 'bloqueada',
+      resultado: (await hayConexion())
+        ? { tipo: 'sincronizacionFallida' }
+        : { tipo: 'sinConexion' },
+    };
+  }
   const pendientes = estado.tipo === 'pendientes' ? estado.pendientes + estado.errores : 0;
   return { tipo: 'bloqueada', resultado: { tipo: 'pendientes', pendientes } };
 }

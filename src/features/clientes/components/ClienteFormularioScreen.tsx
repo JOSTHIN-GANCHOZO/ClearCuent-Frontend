@@ -40,7 +40,9 @@ import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
 
-type Props = { modo: 'crear'; volverAVenta?: boolean } | { modo: 'editar'; clienteId: string };
+type Props =
+  | { modo: 'crear'; volverAVenta?: boolean; ventaModalidad?: 'contado' | 'credito' }
+  | { modo: 'editar'; clienteId: string };
 type Errores = Partial<Record<keyof ClienteFormulario, string>>;
 type Mensaje = { tono: 'error' | 'advertencia' | 'exito'; titulo: string; detalle?: string };
 type Exito = 'creado' | 'editado' | null;
@@ -169,7 +171,10 @@ export function ClienteFormularioScreen(props: Props) {
     try {
       const cliente = await crearClienteLocal(normalizados);
       if (props.modo === 'crear' && props.volverAVenta) {
-        router.replace(`/ventas/nueva?clienteId=${cliente.id}` as never);
+        // H-1: volver al formulario de la modalidad desde la que se creó el cliente.
+        const destino =
+          props.ventaModalidad === 'contado' ? '/ventas/nueva-contado' : '/ventas/nueva';
+        router.replace(`${destino}?clienteId=${cliente.id}` as never);
         return;
       }
       setExito('creado');

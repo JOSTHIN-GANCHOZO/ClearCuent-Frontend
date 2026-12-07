@@ -13,6 +13,7 @@ import {
   type Frecuencia,
 } from '@/features/ventas/utils/cronogramaCuotas';
 import { hayConexion, observarConexion } from '@/services/conexion.service';
+import { sincronizarVentas } from '@/sync/ventasSync.service';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
 
 export function useVentaCreditoViewModel(clienteInicial?: string) {
@@ -101,7 +102,11 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
     try {
       await crearVentaCreditoLocal(validacion.data);
       setResultado('exito');
-      if (online) void sincronizarClientes().catch(() => undefined);
+      if (online) {
+        void sincronizarClientes().catch(() => undefined);
+        // RF-48/RF-49: empuja la venta recién creada sin bloquear la confirmación.
+        void sincronizarVentas().catch(() => undefined);
+      }
     } catch {
       setResultado('error');
     } finally {

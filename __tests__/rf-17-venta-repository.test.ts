@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import { crearVentaCreditoLocal } from '@/db/ventas.repository';
 import { conTransaccionLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
+import { obtenerPerfilSeguro } from '@/services/sesion.service';
 
 jest.mock('@/db/baseDatos', () => ({ conTransaccionLocal: jest.fn(), obtenerUsuarioIdActivo: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
+jest.mock('@/services/sesion.service', () => ({ obtenerPerfilSeguro: jest.fn() }));
 
 const transaccion = conTransaccionLocal as jest.MockedFunction<typeof conTransaccionLocal>;
 const obtenerUsuario = obtenerUsuarioIdActivo as jest.MockedFunction<typeof obtenerUsuarioIdActivo>;
+const obtenerPerfil = obtenerPerfilSeguro as jest.MockedFunction<typeof obtenerPerfilSeguro>;
 const runAsync = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const getFirstAsync = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const datos = {
   clienteId: '11111111-1111-4111-8111-111111111111',
   items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
@@ -26,7 +30,21 @@ describe('RF-17 — persistencia local de venta a crédito', () => {
       () => `00000000-0000-4000-8000-${String(++secuencia).padStart(12, '0')}`,
     );
     obtenerUsuario.mockResolvedValue('70d81b48-f0dc-4fee-8a3b-700a6a32cb32');
-    transaccion.mockImplementation(async (tarea) => tarea({ runAsync } as never));
+    // R-1: sin perfil ya no hay fallback; la zona sale del perfil persistido.
+    obtenerPerfil.mockResolvedValue({
+      tipo: 'perfil',
+      perfil: {
+        id: '70d81b48-f0dc-4fee-8a3b-700a6a32cb32',
+        nombre: 'Comerciante',
+        negocio: 'Negocio sintético',
+        correo: 'comerciante@example.test',
+        rol: 'MERCHANT',
+        zonaHoraria: 'America/Guayaquil',
+      },
+    });
+    // VTA-12: el generador lee el máximo de códigos provisionales dentro de la transacción.
+    getFirstAsync.mockResolvedValue({ maximo: 0 });
+    transaccion.mockImplementation(async (tarea) => tarea({ runAsync, getFirstAsync } as never));
     runAsync.mockResolvedValue({});
   });
 
@@ -43,6 +61,9 @@ describe('RF-17 — persistencia local de venta a crédito', () => {
     const cola = runAsync.mock.calls.at(-1)!;
     expect(cola[0]).toEqual(expect.stringContaining("'venta.crear'"));
     expect(JSON.parse(String(cola[3]))).not.toHaveProperty('pago_inicial');
+    // H-2: sin pago inicial la venta nace pendiente.
+    const venta = runAsync.mock.calls.find((c) => String(c[0]).includes('INSERT INTO ventas'))!;
+    expect(venta[8]).toBe('pendiente');
   });
 
   test('RF-17 CA4: pago inicial positivo se persiste y viaja en la operación', async () => {
@@ -53,6 +74,28 @@ describe('RF-17 — persistencia local de venta a crédito', () => {
     expect(JSON.parse(String(runAsync.mock.calls.at(-1)![3]))).toEqual(expect.objectContaining({
       pago_inicial: expect.objectContaining({ monto: 100, metodo_pago: 'efectivo' }),
     }));
+    // H-2: con pago inicial la venta nace abonada.
+    const venta = runAsync.mock.calls.find((c) => String(c[0]).includes('INSERT INTO ventas'))!;
+    expect(venta[8]).toBe('abonada');
+  });
+
+  test('B-3: el pago inicial en efectivo no envía ni persiste la referencia', async () => {
+    await crearVentaCreditoLocal({
+      ...datos,
+      pagoInicial: 100,
+      metodoPago: 'efectivo',
+      referencia: 'REF-X',
+    });
+    const abono = runAsync.mock.calls.find((c) => String(c[0]).includes('INSERT INTO abonos'))!;
+    // [sql, id, usuarioId, ventaId, monto, fecha, metodo, referencia, ahora, ahora]
+    expect(abono[7]).toBeNull();
+    const payload = JSON.parse(String(runAsync.mock.calls.at(-1)![3])) as {
+      pago_inicial: Record<string, unknown>;
+    };
+    expect(payload.pago_inicial).toEqual(
+      expect.objectContaining({ monto: 100, metodo_pago: 'efectivo' }),
+    );
+    expect(payload.pago_inicial).not.toHaveProperty('referencia');
   });
 
   test('RF-17 CA7: un fallo aborta la unidad y no se intenta una cola fuera de la transacción', async () => {

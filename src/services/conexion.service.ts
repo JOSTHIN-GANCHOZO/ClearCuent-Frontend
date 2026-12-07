@@ -9,11 +9,12 @@ const escuchas = new Set<Escucha>();
 let suscripcionNativa: { remove(): void } | null = null;
 
 function interpretar(estado: Network.NetworkState): EstadoConexion {
-  if (
-    estado.isConnected === false ||
-    estado.isInternetReachable === false ||
-    estado.type === Network.NetworkStateType.NONE
-  ) return 'desconectado';
+  // RF-49: la red nativa es una pista. `isInternetReachable=false` puede ocurrir con
+  // VPN, DNS privado o validación de Android aunque el dispositivo tenga red; no se
+  // usa para bloquear el intento. El transporte confirma el resultado real.
+  if (estado.isConnected === false || estado.type === Network.NetworkStateType.NONE) {
+    return 'desconectado';
+  }
   if (estado.isConnected === true) return 'conectado';
   return 'desconocido';
 }

@@ -16,9 +16,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useVentaCreditoViewModel } from '@/features/ventas/hooks/useVentaCreditoViewModel';
+import { EditorItemsVenta } from '@/features/ventas/components/EditorItemsVenta';
+import { SelectorClienteVenta } from '@/features/ventas/components/SelectorClienteVenta';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
-import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
 
 const TITULOS = ['Cliente', 'Ítems', 'Condiciones', 'Vista previa', 'Confirmación'];
@@ -128,163 +129,29 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
           {vm.paso === 1 ? (
             <>
               <Text style={styles.ayuda}>Busca un cliente existente o crea uno nuevo.</Text>
-              <View style={styles.buscadorCaja}>
-                <IconoLinea color={colores.textoSecundario} nombre="buscar" size={18} />
-                <TextInput
-                  accessibilityLabel="Buscar cliente"
-                  onChangeText={vm.buscar}
-                  placeholder="Buscar por nombre"
-                  placeholderTextColor={colores.textoApagado}
-                  style={styles.buscador}
-                  value={vm.busqueda}
-                />
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push('/clientes/nuevo?volverAVenta=1')}
-                style={styles.secundario}
-              >
-                <IconoLinea color={colores.primario} nombre="mas" size={18} />
-                <Text style={styles.secundarioTexto}>Crear cliente</Text>
-              </Pressable>
-
-              {vm.clientes.length === 0 ? (
-                <View style={styles.vacio}>
-                  <Text style={styles.vacioTitulo}>No encontramos clientes</Text>
-                  <Text style={styles.vacioTexto}>Prueba con otro nombre o crea uno nuevo.</Text>
-                </View>
-              ) : null}
-
-              {vm.clientes.map((cliente) => {
-                const activo = vm.clienteId === cliente.id;
-                return (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: activo }}
-                    key={cliente.id}
-                    onPress={() => vm.setClienteId(cliente.id)}
-                    style={[styles.cliente, activo && styles.clienteActivo]}
-                  >
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarTexto}>{inicialesNombre(cliente.nombre)}</Text>
-                    </View>
-                    <View style={styles.clienteDatos}>
-                      <Text numberOfLines={1} style={styles.clienteNombre}>
-                        {cliente.nombre}
-                      </Text>
-                      <Text numberOfLines={1} style={styles.clienteMeta}>
-                        {cliente.telefono}
-                      </Text>
-                    </View>
-                    <View style={[styles.radio, activo && styles.radioActivo]}>
-                      {activo ? <View style={styles.radioPunto} /> : null}
-                    </View>
-                  </Pressable>
-                );
-              })}
+              <SelectorClienteVenta
+                busqueda={vm.busqueda}
+                clienteId={vm.clienteId}
+                clientes={vm.clientes}
+                onBuscar={vm.buscar}
+                onCrear={() => router.push('/clientes/nuevo?volverAVenta=1')}
+                onSeleccionar={vm.setClienteId}
+              />
             </>
           ) : null}
 
           {vm.paso === 2 ? (
             <>
               <Text style={styles.ayuda}>Agrega al menos un renglón manual.</Text>
-              {vm.items.map((item, indice) => (
-                <View key={indice} style={styles.tarjeta}>
-                  <View style={styles.tarjetaCabecera}>
-                    <View style={styles.indiceChip}>
-                      <Text style={styles.indiceTexto}>Ítem {indice + 1}</Text>
-                    </View>
-                    {vm.items.length > 1 ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => vm.setItems(vm.items.filter((_, i) => i !== indice))}
-                      >
-                        <Text style={styles.eliminar}>Quitar</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-
-                  <Text style={styles.etiqueta}>Descripción</Text>
-                  <TextInput
-                    accessibilityLabel={`Descripción del ítem ${indice + 1}`}
-                    maxLength={160}
-                    placeholder="Ej. Camiseta deportiva"
-                    placeholderTextColor={colores.textoApagado}
-                    onChangeText={(concepto) => vm.actualizarItem(indice, { concepto })}
-                    style={styles.input}
-                    value={item.concepto}
-                  />
-
-                  <View style={styles.fila}>
-                    <View style={styles.mitad}>
-                      <Text style={styles.etiqueta}>Cantidad</Text>
-                      <TextInput
-                        accessibilityLabel={`Cantidad del ítem ${indice + 1}`}
-                        keyboardType="number-pad"
-                        placeholder="1"
-                        placeholderTextColor={colores.textoApagado}
-                        onChangeText={(v) =>
-                          vm.actualizarItem(indice, { cantidad: Number(v) || 0 })
-                        }
-                        style={styles.input}
-                        value={item.cantidad ? String(item.cantidad) : ''}
-                      />
-                      {item.cantidad <= 0 ? (
-                        <Text style={styles.error}>Debe ser mayor que cero.</Text>
-                      ) : null}
-                    </View>
-                    <View style={styles.mitad}>
-                      <Text style={styles.etiqueta}>Precio unitario</Text>
-                      <View style={styles.inputDinero}>
-                        <Text
-                          accessibilityElementsHidden
-                          importantForAccessibility="no"
-                          style={styles.simboloDinero}
-                        >
-                          $
-                        </Text>
-                        <TextInput
-                          accessibilityLabel={`Precio del item ${indice + 1} en dolares`}
-                          keyboardType="decimal-pad"
-                          onChangeText={(v) =>
-                            vm.actualizarItem(indice, { precioUnitario: textoACentavos(v) ?? 0 })
-                          }
-                          placeholder="0,00"
-                          placeholderTextColor={colores.textoApagado}
-                          style={styles.inputDineroCampo}
-                        />
-                      </View>
-                      {item.precioUnitario <= 0 ? (
-                        <Text style={styles.error}>Ingresa un precio válido.</Text>
-                      ) : null}
-                    </View>
-                  </View>
-
-                  {item.cantidad > 0 && item.precioUnitario > 0 ? (
-                    <Text style={styles.subtotal}>
-                      Subtotal {formatearDinero(item.cantidad * item.precioUnitario)}
-                    </Text>
-                  ) : null}
-                </View>
-              ))}
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
+              <EditorItemsVenta
+                items={vm.items}
+                total={vm.total}
+                onActualizar={vm.actualizarItem}
+                onQuitar={(indice) => vm.setItems(vm.items.filter((_, i) => i !== indice))}
+                onAgregar={() =>
                   vm.setItems([...vm.items, { concepto: '', cantidad: 1, precioUnitario: 0 }])
                 }
-                style={styles.agregar}
-              >
-                <IconoLinea color={colores.primario} nombre="mas" size={18} />
-                <Text style={styles.secundarioTexto}>Agregar ítem</Text>
-              </Pressable>
-
-              <View style={styles.totalTarjeta}>
-                <Text style={styles.totalEtiqueta}>Total de la venta</Text>
-                <Text accessibilityLiveRegion="polite" style={styles.totalMonto}>
-                  {formatearDinero(vm.total)}
-                </Text>
-              </View>
+              />
             </>
           ) : null}
 
