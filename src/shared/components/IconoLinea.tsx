@@ -3,6 +3,7 @@ import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 type NombreIcono =
   | 'abono'
   | 'buscar'
+  | 'calendario'
   | 'campana'
   | 'check'
   | 'catalogo'
@@ -34,6 +35,7 @@ export function IconoLinea({ color, nombre, size = 20 }: IconoLineaProps) {
       {nombre === 'clientes' && <><Circle {...comunes} cx="9" cy="8" r="4" /><Path {...comunes} d="M3 21v-2a6 6 0 0 1 12 0v2M17 4a4 4 0 0 1 0 8M18 15a5 5 0 0 1 4 5" /></>}
       {nombre === 'egreso' && <Path {...comunes} d="M12 5v14m0 0-6-6m6 6 6-6" />}
       {nombre === 'catalogo' && <><Rect {...comunes} height="7" rx="1" width="7" x="3" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="3" y="14" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="14" /></>}
+      {nombre === 'calendario' && <><Rect {...comunes} height="16" rx="2" width="18" x="3" y="5" /><Line {...comunes} x1="3" x2="21" y1="9" y2="9" /><Line {...comunes} x1="8" x2="8" y1="3" y2="6" /><Line {...comunes} x1="16" x2="16" y1="3" y2="6" /><Circle cx="8" cy="13" fill={color} r="1" /><Circle cx="12" cy="13" fill={color} r="1" /><Circle cx="16" cy="13" fill={color} r="1" /></>}
       {nombre === 'campana' && <><Path {...comunes} d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6" /><Path {...comunes} d="M10 19a2 2 0 0 0 4 0" /></>}
       {nombre === 'panel' && <><Rect {...comunes} height="18" rx="2" width="18" x="3" y="3" /><Line {...comunes} x1="3" x2="21" y1="9" y2="9" /><Line {...comunes} x1="9" x2="9" y1="9" y2="21" /></>}
       {nombre === 'perfil' && <><Circle {...comunes} cx="12" cy="8" r="5" /><Path {...comunes} d="M4 21a8 8 0 0 1 16 0" /></>}
