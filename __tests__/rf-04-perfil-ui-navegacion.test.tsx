@@ -8,6 +8,7 @@ import RecuperarPerfilRoute from '../app/recuperar-perfil';
 import { PerfilScreen } from '@/features/cuenta/components/PerfilScreen';
 import { RecuperacionPerfilScreen } from '@/features/cuenta/components/RecuperacionPerfilScreen';
 import { usePerfilViewModel } from '@/features/cuenta/hooks/usePerfilViewModel';
+import { usePanelViewModel } from '@/features/panel/hooks/usePanelViewModel';
 import * as PerfilSesionService from '@/services/perfil-sesion.service';
 import { ProveedorBarraInferior, useBarraInferior } from '@/shared/components/BarraInferiorContext';
 
@@ -21,6 +22,7 @@ let mockSuscripcionBackHandler = { remove: jest.fn() };
 let mockBackHandlerPress: ((evento?: unknown) => boolean | null | undefined) | undefined;
 
 jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), back: jest.fn() },
   useFocusEffect: (callback: () => void | (() => void)) => {
     const React = jest.requireActual<typeof import('react')>('react');
     React.useEffect(() => callback(), [callback]);
@@ -31,6 +33,13 @@ jest.mock('expo-router', () => ({
     dismissTo: mockDismissTo,
     push: mockPush,
   }),
+}));
+jest.mock('@react-native-community/datetimepicker', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('@/features/panel/hooks/usePanelViewModel', () => ({
+  usePanelViewModel: jest.fn(),
 }));
 jest.mock('@/services/perfil-sesion.service', () => ({
   prepararRecuperacionPerfil: jest.fn(),
@@ -60,7 +69,32 @@ type RetornoPerfilPrueba = Pick<ReturnType<typeof usePerfilViewModel>, 'estado' 
 const mockUsePerfil = usePerfilViewModel as unknown as jest.MockedFunction<
   () => RetornoPerfilPrueba
 >;
+const mockUsePanel = usePanelViewModel as jest.MockedFunction<typeof usePanelViewModel>;
 const reintentarPerfil = jest.fn(async () => undefined);
+
+const PANEL_VM = {
+  periodo: 'hoy' as const,
+  cambiarPeriodo: jest.fn(),
+  personalizado: { desde: '2026-12-09', hasta: '2026-12-09' },
+  cambiarPersonalizado: jest.fn(),
+  rango: { desde: '2026-12-09', hasta: '2026-12-09' },
+  errorRango: false,
+  hoy: '2026-12-09',
+  indicadores: {
+    ventas: 10000,
+    cobrado: 3500,
+    deuda: 6500,
+    efectivo: 2000,
+    transferencia: 1500,
+  },
+  cuotas: { hoy: [], proximas: [], vencidas: [] },
+  cargando: false,
+  error: false,
+  sincronizando: false,
+  errorSync: false,
+  cargar: jest.fn(async () => undefined),
+  sincronizar: jest.fn(async () => undefined),
+};
 
 const PERFIL_SINTETICO = {
   id: '66666666-6666-4666-8666-666666666666',
@@ -88,6 +122,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     mockUsePreventRemove.mockReturnValue(mockDesactivarPrevencion);
     preparar.mockResolvedValue({ tipo: 'lista' });
     mockUsePerfil.mockReturnValue({ estado: { tipo: 'recuperable' }, reintentar: reintentarPerfil });
+    mockUsePanel.mockReturnValue(PANEL_VM);
   });
 
   afterEach(async () => {
@@ -96,7 +131,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     jest.restoreAllMocks();
   });
 
-  test('RF-04 CA1: Panel limitado no muestra Accesos rápidos y conserva contenido informativo', async () => {
+  test('RF-04 CA1: el Panel funcional muestra resumen e historial y no ofrece Accesos rápidos', async () => {
     const vista = await render(
       <ProveedorBarraInferior>
         <PanelRoute />
@@ -104,11 +139,13 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     );
 
     expect(vista.getByRole('header', { name: 'Panel' })).toBeOnTheScreen();
-    expect(vista.getByText('Información todavía no disponible')).toBeOnTheScreen();
+    expect(vista.getByText('Resumen de tu negocio')).toBeOnTheScreen();
+    expect(vista.getByText('Ventas')).toBeOnTheScreen();
+    expect(vista.getByText('Dinero cobrado')).toBeOnTheScreen();
     expect(
-      vista.getByText('Este panel todavía no muestra información de tu negocio.'),
+      vista.getByRole('button', { name: 'Ver historial de movimientos' }),
     ).toBeOnTheScreen();
-    expect(vista.getByText('ClearCuent Merchant')).toBeOnTheScreen();
+    expect(vista.queryByText('Información todavía no disponible')).toBeNull();
     expect(vista.queryByRole('button', { name: 'Accesos rápidos' })).toBeNull();
     expect(vista.queryByRole('button', { name: /Accesos rápidos/ })).toBeNull();
     expect(vista.queryByText(/Accesos rápidos/)).toBeNull();

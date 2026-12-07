@@ -1,5 +1,5 @@
-import { PanelLimitadoScreen } from '@/features/panel/components/PanelLimitadoScreen';
+import { PanelScreen } from '@/features/panel/components/PanelScreen';
 
 export default function PanelRoute() {
-  return <PanelLimitadoScreen />;
+  return <PanelScreen />;
 }
