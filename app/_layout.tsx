@@ -30,6 +30,7 @@ export default function RootLayout() {
             <Stack.Screen name="abonos/[ventaId]/index" />
             <Stack.Screen name="abonos/[ventaId]/registrar" />
             <Stack.Screen name="panel/historial" />
+            <Stack.Screen name="cuenta/datos-cobro" />
             <Stack.Screen name="recuperar-perfil" />
           </Stack>
         </ProveedorRecuperacionContrasena>

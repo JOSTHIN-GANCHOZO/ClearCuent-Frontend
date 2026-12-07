@@ -15,6 +15,7 @@ export function ComprobanteVentaScreen({ ventaId }: { ventaId: string }) {
   const vm = useComprobanteViewModel(ventaId);
   const vistaRef = useRef<ComponentRef<typeof View>>(null);
   const contenido = vm.contenido;
+  const cuentasComprobante = contenido?.cuentas ?? [];
 
   if (vm.cargando) {
     return (
@@ -182,6 +183,21 @@ export function ComprobanteVentaScreen({ ventaId }: { ventaId: string }) {
             </View>
           ) : null}
 
+          {cuentasComprobante.length > 0 ? (
+            <View style={styles.bloque}>
+              <Text style={styles.bloqueTitulo}>Datos para pagos</Text>
+              {cuentasComprobante.map((cuenta, indice) => (
+                <View key={indice} style={styles.cuentaPago}>
+                  <Text style={styles.cuentaPagoBanco}>
+                    {cuenta.banco} · {cuenta.tipoCuenta}
+                  </Text>
+                  <Text style={styles.bloqueTexto}>Número: {cuenta.numeroCuenta}</Text>
+                  <Text style={styles.bloqueTexto}>Titular: {cuenta.titular}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           <Text style={styles.leyenda}>{contenido.leyenda}</Text>
         </View>
 
@@ -296,6 +312,14 @@ const styles = StyleSheet.create({
   cuotaMetaFila: { flexDirection: 'row', gap: 4 },
   cuotaMontos: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   cuotaMonto: { color: colores.textoPrincipal, fontSize: 12, fontWeight: '600' },
+  cuentaPago: {
+    borderColor: colores.borde,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginTop: 8,
+    padding: 10,
+  },
+  cuentaPagoBanco: { color: colores.textoPrincipal, fontSize: 13, fontWeight: '700' },
   bloqueTexto: { color: colores.textoPrincipal, fontSize: 13, marginTop: 4 },
   saldoTexto: { color: colores.verdeProfundo, fontSize: 16, fontWeight: '800', marginTop: 4 },
   leyenda: {

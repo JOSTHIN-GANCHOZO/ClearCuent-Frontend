@@ -33,6 +33,7 @@ const CONTADO: ContenidoComprobante = {
   pago: { etiqueta: 'Pago al contado', monto: 1000, metodo: 'Transferencia', referencia: 'REF-1' },
   saldo: null,
   cuotas: [],
+  cuentas: [],
   leyenda: LEYENDA,
 };
 

@@ -33,6 +33,14 @@ export type CuotaComprobante = {
   estado: CuotaVentaDetalle['estado'];
 };
 
+// RF-06 CA2: cuentas de cobro del comerciante incluidas en el comprobante.
+export type CuentaComprobante = {
+  banco: string;
+  tipoCuenta: string;
+  numeroCuenta: string;
+  titular: string;
+};
+
 export type ContenidoComprobante = {
   negocio: string | null;
   comerciante: string | null;
@@ -48,6 +56,8 @@ export type ContenidoComprobante = {
   pago: PagoComprobante | null;
   saldo: number | null;
   cuotas: CuotaComprobante[];
+  // RF-06 CA2: todas las cuentas de cobro vigentes al generar el documento.
+  cuentas: CuentaComprobante[];
   leyenda: string;
 };
 
@@ -60,6 +70,7 @@ const METODOS: Record<string, string> = {
 export function construirContenidoComprobante(
   venta: VentaDetalle,
   perfil: DatosPerfilSeguro | null,
+  cuentas: readonly CuentaComprobante[] = [],
 ): ContenidoComprobante {
   const esCredito = venta.modalidad === 'credito';
   const codigo = venta.codigoComprobante ?? venta.codigoProvisional ?? 'Sin código';
@@ -105,6 +116,15 @@ export function construirContenidoComprobante(
           estado: cuota.estado,
         }))
       : [],
+    // RF-06 CA2/CA3: se listan todas las cuentas actuales en orden. El comprobante
+    // se regenera con las cuentas vigentes al generar; conservar el documento ya
+    // emitido queda pendiente de decisión/esquema (DERCAS CA3) y no se resuelve aquí.
+    cuentas: cuentas.map((cuenta) => ({
+      banco: cuenta.banco,
+      tipoCuenta: cuenta.tipoCuenta,
+      numeroCuenta: cuenta.numeroCuenta,
+      titular: cuenta.titular,
+    })),
     leyenda: LEYENDA_COMPROBANTE,
   };
 }
@@ -173,6 +193,23 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
       </section>`
     : '';
 
+  // RF-06 CA2: todas las cuentas de cobro, en orden, con escape de HTML.
+  const cuentas = contenido.cuentas ?? [];
+  const bloqueCuentas = cuentas.length
+    ? `<section class="bloque">
+        <h2>Datos para pagos</h2>
+        ${cuentas
+          .map(
+            (cuenta) => `<div class="cuentaPago">
+          <p><strong>${escaparHtml(cuenta.banco)}</strong> · ${escaparHtml(cuenta.tipoCuenta)}</p>
+          <p>Número: ${escaparHtml(cuenta.numeroCuenta)}</p>
+          <p>Titular: ${escaparHtml(cuenta.titular)}</p>
+        </div>`,
+          )
+          .join('')}
+      </section>`
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -201,6 +238,8 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
   .cuotaMeta { color: ${colores.textoSecundario}; font-size: 11px; margin: 2px 0 4px; }
   .cuotaMontos { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: ${colores.textoPrincipal}; }
   .estadoCuota { color: ${colores.textoSecundario}; font-weight: 700; }
+  .cuentaPago { border: 1px solid ${colores.borde}; border-radius: 8px; padding: 8px 10px; margin-top: 8px; page-break-inside: avoid; }
+  .cuentaPago p { margin: 2px 0; font-size: 12px; }
   .provisional { color: ${colores.advertencia}; font-size: 11px; font-weight: 700; }
   .leyenda { margin-top: 28px; border-top: 1px solid ${colores.borde}; padding-top: 10px; color: ${colores.textoSecundario}; font-size: 11px; }
 </style>
@@ -228,6 +267,7 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
     ${bloquePago}
     ${bloqueSaldo}
     ${bloqueCuotas}
+    ${bloqueCuentas}
     <p class="leyenda">${escaparHtml(contenido.leyenda)}</p>
   </div>
 </body>
