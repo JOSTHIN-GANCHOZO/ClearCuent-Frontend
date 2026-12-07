@@ -104,6 +104,19 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       siguiente_cursor TEXT NULL,
       ultima_sincronizacion TEXT NULL
     );
+    CREATE TABLE IF NOT EXISTS cuentas_cobro (
+      id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL,
+      posicion INTEGER NOT NULL CHECK(posicion BETWEEN 1 AND 5),
+      banco TEXT NOT NULL CHECK(length(trim(banco)) BETWEEN 1 AND 120),
+      tipo_cuenta TEXT NOT NULL CHECK(length(trim(tipo_cuenta)) BETWEEN 1 AND 50),
+      numero_cuenta TEXT NOT NULL CHECK(length(trim(numero_cuenta)) BETWEEN 1 AND 80),
+      titular TEXT NOT NULL CHECK(length(trim(titular)) BETWEEN 1 AND 160),
+      actualizado_en TEXT NOT NULL,
+      UNIQUE(usuario_id, posicion)
+    );
+    CREATE TABLE IF NOT EXISTS cuentas_cobro_estado (
+      usuario_id TEXT PRIMARY KEY, actualizado_en TEXT NOT NULL
+    );
   `);
   } catch (error) {
     await db.closeAsync();

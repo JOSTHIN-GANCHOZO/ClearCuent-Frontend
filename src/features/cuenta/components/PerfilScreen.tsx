@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { usePerfilViewModel } from '@/features/cuenta/hooks/usePerfilViewModel';
@@ -69,7 +69,7 @@ function FilaAjuste({
   procesando = false,
   tituloError = false,
 }: {
-  icono: 'privacidad' | 'logout';
+  icono: 'privacidad' | 'logout' | 'wallet';
   titulo: string;
   detalle: string;
   deshabilitada?: boolean;
@@ -104,6 +104,7 @@ function FilaAjuste({
 
 export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const perfilViewModel = usePerfilViewModel();
+  const router = useRouter();
   const { estado, reintentar } = perfilViewModel;
   // Compatibilidad defensiva para restauraciones/tests de una versión anterior del ViewModel.
   const cerrarSesion = perfilViewModel.cerrarSesion ?? (async () => undefined);
@@ -330,6 +331,14 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
 
         <EncabezadoSeccion titulo="Ajustes" />
         <View style={styles.superficie}>
+          <FilaAjuste
+            deshabilitada={false}
+            icono="wallet"
+            titulo="Datos de cobro"
+            detalle="Cuentas para tus comprobantes y recordatorios"
+            onPress={() => router.push('/cuenta/datos-cobro')}
+          />
+          <View style={styles.divisor} />
           <FilaAjuste icono="privacidad" titulo="Privacidad y términos" detalle="Próximamente" />
           <View style={styles.divisor} />
           <FilaAjuste

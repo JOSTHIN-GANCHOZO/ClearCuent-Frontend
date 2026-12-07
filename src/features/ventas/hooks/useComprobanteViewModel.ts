@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { listarCuentasCobroLocal } from '@/db/cuentasCobro.repository';
 import { obtenerVenta } from '@/db/ventas.repository';
 import { observarConexion } from '@/services/conexion.service';
 import {
@@ -28,14 +29,24 @@ export function useComprobanteViewModel(ventaId: string) {
     setErrorCarga(false);
     setNoEncontrado(false);
     try {
-      const [venta, perfil] = await Promise.all([obtenerVenta(ventaId), obtenerPerfilSeguro()]);
+      const [venta, perfil, cuentas] = await Promise.all([
+        obtenerVenta(ventaId),
+        obtenerPerfilSeguro(),
+        // RF-06 CA2: lectura local de cuentas de cobro, sin HTTP; si no hay copia o
+        // falla, el comprobante se genera sin ese bloque sin romper la generación.
+        listarCuentasCobroLocal().catch(() => []),
+      ]);
       if (!venta) {
         setContenido(null);
         setNoEncontrado(true);
         return;
       }
       setContenido(
-        construirContenidoComprobante(venta, perfil.tipo === 'perfil' ? perfil.perfil : null),
+        construirContenidoComprobante(
+          venta,
+          perfil.tipo === 'perfil' ? perfil.perfil : null,
+          cuentas,
+        ),
       );
     } catch {
       setErrorCarga(true);
