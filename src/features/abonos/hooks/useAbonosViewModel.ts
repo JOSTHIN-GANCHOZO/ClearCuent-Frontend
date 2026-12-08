@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { listarCreditos, obtenerCredito, type CreditoDetalle } from '@/db/abonos.repository';
 import { consumirAbonoRegistrado } from '@/features/abonos/estadoAbono';
 import { esErrorSinConexion, observarConexion } from '@/services/conexion.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 export function useListaCreditosViewModel() {
   const [creditos,setCreditos]=useState<CreditoDetalle[]>([]); const [cargando,setCargando]=useState(true); const [error,setError]=useState(false);
@@ -45,9 +45,15 @@ export function useAbonoViewModel(ventaId: string) {
     enCurso.current=true;
     if(montado.current){setSincronizando(true);setErrorSync(false);}
     try{
-      await sincronizarVentas();
-      await cargar();
-      if(montado.current){setSincronizado(true);setOnline(true);}
+      // RF-49: única entrada de sincronización; el coordinador encadena clientes y ventas.
+      const resultado=await sincronizarCuenta();
+      if(!montado.current) return;
+      if(resultado.estado==='sinConexion') setOnline(false);
+      else if(resultado.estado!=='ok' && resultado.estado!=='parcial') setErrorSync(true);
+      if(resultado.estado==='ok' || resultado.estado==='parcial'){
+        await cargar();
+        if(montado.current){setSincronizado(true);setOnline(true);}
+      }
     }catch(error){
       if(!montado.current) return;
       // RF-49: sin respuesta del servidor es falta de red, no un fallo de sincronización.

@@ -10,8 +10,7 @@ import { usePanelViewModel } from '@/features/panel/hooks/usePanelViewModel';
 import { hayConexion, observarConexion } from '@/services/conexion.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
-import { sincronizarClientes } from '@/sync/clientesSync.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 import { useFocusEffect } from 'expo-router';
 
 jest.mock('expo-router', () => ({ useFocusEffect: jest.fn() }));
@@ -24,8 +23,7 @@ jest.mock('@/services/conexion.service', () => ({
   observarConexion: jest.fn(),
 }));
 jest.mock('@/services/sesion.service', () => ({ obtenerPerfilSeguro: jest.fn() }));
-jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
-jest.mock('@/sync/ventasSync.service', () => ({ sincronizarVentas: jest.fn() }));
+jest.mock('@/sync/coordinadorSync.service', () => ({ sincronizarCuenta: jest.fn() }));
 jest.mock('@/shared/fechas', () => ({
   ...jest.requireActual<typeof import('@/shared/fechas')>('@/shared/fechas'),
   fechaNegocioEnZona: jest.fn(),
@@ -39,12 +37,7 @@ const perfil = obtenerPerfilSeguro as jest.MockedFunction<typeof obtenerPerfilSe
 const fechaNegocio = fechaNegocioEnZona as jest.MockedFunction<typeof fechaNegocioEnZona>;
 const conexion = hayConexion as jest.MockedFunction<typeof hayConexion>;
 const observar = observarConexion as jest.MockedFunction<typeof observarConexion>;
-const sincronizarClientesMock = sincronizarClientes as jest.MockedFunction<
-  typeof sincronizarClientes
->;
-const sincronizarVentasMock = sincronizarVentas as jest.MockedFunction<
-  typeof sincronizarVentas
->;
+const sincronizarMock = sincronizarCuenta as jest.MockedFunction<typeof sincronizarCuenta>;
 const focus = useFocusEffect as jest.MockedFunction<typeof useFocusEffect>;
 
 const INDICADORES = {
@@ -86,8 +79,11 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
     cuotas.mockResolvedValue(CUOTAS);
     conexion.mockResolvedValue(true);
     observar.mockReturnValue(() => undefined);
-    sincronizarClientesMock.mockResolvedValue(undefined);
-    sincronizarVentasMock.mockResolvedValue(undefined);
+    sincronizarMock.mockResolvedValue({
+      estado: 'ok',
+      envio: 'sinPendientes',
+      descarga: 'completa',
+    });
     focus.mockImplementation(() => undefined);
   });
 
@@ -192,8 +188,7 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
       await flush();
     });
 
-    expect(sincronizarClientesMock).toHaveBeenCalledTimes(1);
-    expect(sincronizarVentasMock).toHaveBeenCalledTimes(1);
+    expect(sincronizarMock).toHaveBeenCalledTimes(1);
     expect(vista.result.current.sincronizando).toBe(false);
     expect(vista.result.current.errorSync).toBe(false);
   });
@@ -208,13 +203,17 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
       await flush();
     });
 
-    expect(sincronizarVentasMock).toHaveBeenCalled();
+    expect(sincronizarMock).toHaveBeenCalled();
     expect(indicadores).toHaveBeenCalled();
   });
 
   test('RF-32 CA5/RF-49: un fallo de sincronización no rompe los datos locales', async () => {
     const vista = await montar();
-    sincronizarVentasMock.mockRejectedValueOnce(new Error('sin red'));
+    sincronizarMock.mockResolvedValueOnce({
+      estado: 'error',
+      envio: 'sinPendientes',
+      descarga: 'fallida',
+    });
     const callback = (focus.mock.calls.at(-1) as unknown[])[0] as () => void;
 
     await act(async () => {

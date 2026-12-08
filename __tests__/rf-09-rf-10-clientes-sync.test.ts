@@ -111,6 +111,14 @@ describe('RF-09/RF-10 — sincronización de clientes', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  test('RF-05/RF-49: un error «ajeno» de la descarga se re-lanza, no se silencia como parcial', async () => {
+    post.mockResolvedValue({ data: respuestaPush('aceptada') });
+    // RF-05: una fila de otro usuario es una violación de aislamiento, no una descarga incompleta.
+    sincronizarComercial.mockRejectedValueOnce(new Error('registro_ajeno'));
+
+    await expect(sincronizarClientes()).rejects.toThrow('registro_ajeno');
+  });
+
   test('RF-49 CA3: confirma el push aunque después falle la descarga y reporta descarga fallida', async () => {
     post.mockResolvedValue({ data: respuestaPush('aceptada') });
     sincronizarComercial.mockRejectedValueOnce(new Error('red durante descarga'));

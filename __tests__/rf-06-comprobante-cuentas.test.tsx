@@ -149,6 +149,16 @@ describe('RF-06 CA2 — cuentas de cobro en el comprobante', () => {
     expect(html.indexOf('Banco Uno') < html.indexOf('Banco Dos')).toBe(true);
   });
 
+  test('RF-06 CA2/CA3: el HTML numera las cuentas y explica su propósito', () => {
+    const html = generarHtmlComprobante(construirContenidoComprobante(VENTA, PERFIL, CUENTAS));
+
+    expect(html).toContain('Cuentas del comerciante para realizar el pago');
+    expect(html).toContain('Cuenta 1 de 2');
+    expect(html).toContain('Cuenta 2 de 2');
+    // La numeración respeta el orden de las cuentas registradas.
+    expect(html.indexOf('Cuenta 1 de 2') < html.indexOf('Cuenta 2 de 2')).toBe(true);
+  });
+
   test('RF-06 CA2: sin cuentas no genera la sección «Datos para pagos»', () => {
     const html = generarHtmlComprobante(construirContenidoComprobante(VENTA, PERFIL, []));
     expect(html).not.toContain('Datos para pagos');
@@ -191,5 +201,7 @@ describe('RF-06 CA2 — cuentas de cobro en el comprobante', () => {
     expect(vista.getByText('Número: 000123')).toBeOnTheScreen();
     expect(vista.getByText('Titular: Titular "Uno"')).toBeOnTheScreen();
     expect(vista.getByText('Banco Dos · Corriente')).toBeOnTheScreen();
+    expect(vista.getByText('Cuenta 1 de 2')).toBeOnTheScreen();
+    expect(vista.getByText('Cuenta 2 de 2')).toBeOnTheScreen();
   });
 });

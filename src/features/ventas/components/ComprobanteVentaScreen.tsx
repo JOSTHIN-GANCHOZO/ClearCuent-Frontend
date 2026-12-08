@@ -186,8 +186,17 @@ export function ComprobanteVentaScreen({ ventaId }: { ventaId: string }) {
           {cuentasComprobante.length > 0 ? (
             <View style={styles.bloque}>
               <Text style={styles.bloqueTitulo}>Datos para pagos</Text>
+              {/* RF-06 CA2/CA3: se explica el propósito y se numeran las cuentas para
+                  evitar que se confundan con datos de terceros o con una sola cuenta. */}
+              <Text style={styles.notaBloque}>
+                Cuentas del comerciante para realizar el pago. Puedes transferir a cualquiera
+                de ellas.
+              </Text>
               {cuentasComprobante.map((cuenta, indice) => (
                 <View key={indice} style={styles.cuentaPago}>
+                  <Text style={styles.cuentaPagoTitulo}>
+                    Cuenta {indice + 1} de {cuentasComprobante.length}
+                  </Text>
                   <Text style={styles.cuentaPagoBanco}>
                     {cuenta.banco} · {cuenta.tipoCuenta}
                   </Text>
@@ -320,6 +329,14 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   cuentaPagoBanco: { color: colores.textoPrincipal, fontSize: 13, fontWeight: '700' },
+  cuentaPagoTitulo: {
+    color: colores.textoSecundario,
+    fontSize: 11,
+    fontWeight: '700',
+    marginBottom: 2,
+    textTransform: 'uppercase',
+  },
+  notaBloque: { color: colores.textoSecundario, fontSize: 12, marginTop: 4 },
   bloqueTexto: { color: colores.textoPrincipal, fontSize: 13, marginTop: 4 },
   saldoTexto: { color: colores.verdeProfundo, fontSize: 16, fontWeight: '800', marginTop: 4 },
   leyenda: {

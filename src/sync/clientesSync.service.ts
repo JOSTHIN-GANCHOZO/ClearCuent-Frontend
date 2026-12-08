@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
+import { clasificarErrorSync } from '@/sync/erroresSync';
+import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
 import { sincronizarVentas } from '@/sync/ventasSync.service';
 
 const clienteServidorSchema = z.object({
@@ -17,7 +19,7 @@ const resultadoSchema = z.object({
 }).passthrough();
 
 const pushSchema = z.object({ resultados: z.array(resultadoSchema) }).strict();
-type ColaFila = { orden_local: number; id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string };
+type ColaFila = { orden_local: number; id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string; intentos: number };
 
 export type ResultadoSincronizacionClientes = {
   envio: 'sinPendientes' | 'procesado';
@@ -30,15 +32,49 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
   if (!estado) throw new Error('estado_sync_no_disponible');
   const clienteApi = crearClienteAutenticado();
   const cola = await db.getAllAsync<ColaFila>(
-    `SELECT orden_local,id_operacion,tipo,entidad_id,datos,creado_en FROM cola_operaciones
+    `SELECT orden_local,id_operacion,tipo,entidad_id,datos,creado_en,intentos FROM cola_operaciones
      WHERE estado='pendiente' AND tipo='cliente.crear' ORDER BY orden_local ASC LIMIT 100`,
   );
-  if (cola.length > 0) {
+
+  // RF-48: validación local del alta de cliente. Una operación inválida no entra en el
+  // lote: se marca en error y se continúa con las demás sin reescribir sus datos.
+  const validas: { operacion: ColaFila; datosParseados: unknown }[] = [];
+  const invalidas: { operacion: ColaFila; motivo: string }[] = [];
+  for (const operacion of cola) {
+    const sobre = validarSobreOperacion(operacion);
+    if (!sobre.valida) {
+      invalidas.push({ operacion, motivo: sobre.motivo });
+      continue;
+    }
+    let datosParseados: unknown;
+    try {
+      datosParseados = JSON.parse(operacion.datos) as unknown;
+    } catch {
+      invalidas.push({ operacion, motivo: 'json_invalido' });
+      continue;
+    }
+    const validacion = validarOperacionLocal(operacion.tipo, datosParseados);
+    if (validacion.valida) validas.push({ operacion, datosParseados });
+    else invalidas.push({ operacion, motivo: validacion.motivo });
+  }
+  if (invalidas.length > 0) {
+    await conTransaccionLocal(async (tx) => {
+      for (const { operacion, motivo } of invalidas) {
+        await tx.runAsync(
+          `UPDATE cola_operaciones SET estado='error',codigo_error='operacion_invalida',motivo_error=? WHERE id_operacion=?`,
+          motivo, operacion.id_operacion,
+        );
+        await tx.runAsync(`UPDATE clientes SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
+      }
+    });
+  }
+
+  if (validas.length > 0) {
     const respuesta = await clienteApi.post('/api/v1/sync/push', {
       version_contrato: 1, dispositivo_id: estado.dispositivo_id,
-      operaciones: cola.map((operacion) => ({
+      operaciones: validas.map(({ operacion, datosParseados }) => ({
         id_operacion: operacion.id_operacion, tipo: operacion.tipo, entidad_id: operacion.entidad_id,
-        creado_en: operacion.creado_en, datos: JSON.parse(operacion.datos) as unknown,
+        creado_en: operacion.creado_en, datos: datosParseados,
       })),
     }, { reintentoSesionAutorizado: true });
     const datos = pushSchema.parse(respuesta.data);
@@ -57,7 +93,7 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
         });
       } else if (resultado.resultado === 'rechazada' || resultado.resultado_original === 'rechazada') {
         await db.runAsync(
-          `UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=? WHERE id_operacion=?`,
+          `UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`,
           resultado.codigo, resultado.motivo, resultado.id_operacion,
         );
         await db.runAsync(`UPDATE clientes SET estado_sync='error' WHERE id=(SELECT entidad_id FROM cola_operaciones WHERE id_operacion=?)`, resultado.id_operacion);
@@ -69,9 +105,18 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
     // RF-49: clientes y ventas comparten un solo cursor. La descarga comercial
     // aplica todas las colecciones antes de confirmar ese cursor.
     await sincronizarVentas();
-    return { envio: cola.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'completa' };
-  } catch {
+    return { envio: validas.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'completa' };
+  } catch (error) {
     // RF-49: un push ya confirmado no vuelve a pendiente porque falle el pull posterior.
-    return { envio: cola.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'fallida' };
+    // Los fallos de transporte, límite o sesión se propagan para que el coordinador los
+    // clasifique y no se confundan con una descarga incompleta cualquiera.
+    const clase = clasificarErrorSync(error).clase;
+    // RF-05/RF-49: una fila de otro usuario es una violación de aislamiento, no una
+    // descarga incompleta; no se debe silenciar como «parcial».
+    if (error instanceof Error && /ajeno/.test(error.message)) throw error;
+    if (clase === 'red' || clase === 'timeout' || clase === 'limite' || clase === 'autenticacion') {
+      throw error;
+    }
+    return { envio: validas.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'fallida' };
   }
 }

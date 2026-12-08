@@ -77,8 +77,12 @@ confirmada».
 
 `construirContenidoComprobante` recibe las cuentas y las incluye en `ContenidoComprobante`; el HTML
 del PDF y la vista previa muestran todas en orden (bloque «Datos para pagos»), con escape de HTML.
-`useComprobanteViewModel` lee `listarCuentasCobroLocal()` sin HTTP; si no hay copia o falla, genera
-el comprobante sin ese bloque. Esto cubre la parte de CA2 aplicable a comprobantes, también offline.
+Cada cuenta se rotula «Cuenta N de M» y la sección indica que son cuentas del comerciante para
+realizar el pago, para que no se confundan con datos de terceros ni con una sola cuenta repetida.
+En el PDF la sección no se parte entre páginas, el título no queda huérfano y la leyenda cierra el
+documento. `useComprobanteViewModel` lee `listarCuentasCobroLocal()` sin HTTP; si no hay copia o falla,
+genera el comprobante sin ese bloque. Esto cubre la parte de CA2 aplicable a comprobantes, también
+offline.
 
 No existen plantillas de recordatorio en la app; CA2 para plantillas sigue pendiente de RF-42.
 

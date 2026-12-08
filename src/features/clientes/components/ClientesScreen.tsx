@@ -13,8 +13,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { ClienteResumen } from '@/db/clientes.repository';
-import { useClientesViewModel, type FiltroClientes } from '@/features/clientes/hooks/useClientesViewModel';
+import {
+  useClientesViewModel,
+  type ClienteListado,
+  type FiltroClientes,
+} from '@/features/clientes/hooks/useClientesViewModel';
+import {
+  ETIQUETA_ESTADO_CLIENTE,
+  type EstadoCliente,
+} from '@/features/clientes/estadoCliente';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { etiquetaActividad } from '@/shared/actividad';
@@ -26,6 +33,7 @@ const FILTROS: { clave: FiltroClientes; etiqueta: string }[] = [
   { clave: 'todos', etiqueta: 'Todos' },
   { clave: 'con_deuda', etiqueta: 'Con deuda' },
   { clave: 'al_dia', etiqueta: 'Al día' },
+  { clave: 'en_mora', etiqueta: 'En mora' },
 ];
 
 export function ClientesScreen() {
@@ -33,7 +41,7 @@ export function ClientesScreen() {
   const { busqueda, buscar, cargar, sincronizar, estado, filtro, setFiltro, visibles, resumen } =
     useClientesViewModel();
   const [busquedaActiva, setBusquedaActiva] = useState(false);
-  const listaRef = useRef<FlatList<ClienteResumen>>(null);
+  const listaRef = useRef<FlatList<ClienteListado>>(null);
 
   const cambiarBusqueda = (texto: string) => {
     void buscar(texto);
@@ -208,9 +216,15 @@ export function ClientesScreen() {
             }
             renderItem={({ item }) => {
               const conDeuda = item.saldoPendiente > 0;
+              // RF-13: el ViewModel entrega la clasificación; el respaldo mantiene
+              // la fila usable si un consumidor antiguo no la proporciona.
+              const estadoCliente: EstadoCliente =
+                item.clasificacion?.estado ?? (conDeuda ? 'pendiente_configuracion' : 'al_dia');
+              const etiquetaEstado = ETIQUETA_ESTADO_CLIENTE[estadoCliente];
+              const estiloEstado = estilosEstado(estadoCliente);
               return (
                 <Pressable
-                  accessibilityLabel={`Cliente, ${item.nombre}, teléfono ${item.telefono}, ${conDeuda ? `debe ${formatearDinero(item.saldoPendiente)}` : 'al día'}`}
+                  accessibilityLabel={`Cliente, ${item.nombre}, teléfono ${item.telefono}, ${etiquetaEstado.toLowerCase()}${conDeuda ? `, debe ${formatearDinero(item.saldoPendiente)}` : ', sin deuda'}`}
                   accessibilityRole="button"
                   onPress={() => router.push(`/clientes/${item.id}`)}
                   style={({ pressed }) => [styles.tarjeta, pressed && styles.tarjetaPresionada]}
@@ -225,10 +239,8 @@ export function ClientesScreen() {
                       <Text numberOfLines={1} style={styles.telefono}>{item.telefono}</Text>
                     </View>
                     <View style={styles.etiquetasFila}>
-                      <View style={[styles.badge, conDeuda ? styles.badgeDeuda : styles.badgeAlDia]}>
-                        <Text style={[styles.badgeTexto, conDeuda ? styles.badgeTextoDeuda : styles.badgeTextoAlDia]}>
-                          {conDeuda ? 'Con deuda' : 'Al día'}
-                        </Text>
+                      <View style={[styles.badge, estiloEstado.caja]}>
+                        <Text style={[styles.badgeTexto, estiloEstado.texto]}>{etiquetaEstado}</Text>
                       </View>
                       {item.estadoSync !== 'sincronizado' ? (
                         <Text style={[styles.sync, item.estadoSync === 'error' ? styles.syncError : styles.syncPendiente]}>
@@ -255,10 +267,25 @@ export function ClientesScreen() {
   );
 }
 
+// RF-13 CA1: colores semánticos por estado; «Por confirmar» usa el informativo,
+// distinto de éxito/advertencia/error.
+function estilosEstado(estado: EstadoCliente): { caja: object; texto: object } {
+  switch (estado) {
+    case 'en_mora':
+      return { caja: styles.badgeMora, texto: styles.badgeTextoMora };
+    case 'por_vencer':
+      return { caja: styles.badgePorVencer, texto: styles.badgeTextoPorVencer };
+    case 'pendiente_configuracion':
+      return { caja: styles.badgeInformativo, texto: styles.badgeTextoInformativo };
+    default:
+      return { caja: styles.badgeAlDia, texto: styles.badgeTextoAlDia };
+  }
+}
+
 const styles = StyleSheet.create({
   segura: { backgroundColor: colores.fondo, flex: 1 },
   contenido: { flex: 1 },
-  superior: { paddingHorizontal: 16, paddingTop: 12 },
+  superior: { paddingHorizontal: 22, paddingTop: 12 },
   encabezado: { alignItems: 'center', flexDirection: 'row', marginBottom: 12 },
   riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, marginRight: 10, width: 5 },
   tituloTexto: { flex: 1 },
@@ -331,7 +358,7 @@ const styles = StyleSheet.create({
   estadoTexto: { color: colores.textoSecundario, fontSize: 15, marginTop: 8, textAlign: 'center' },
   boton: { backgroundColor: colores.primario, borderRadius: 14, justifyContent: 'center', marginTop: 18, minHeight: 52, paddingHorizontal: 24 },
   botonTexto: { color: colores.superficie, fontWeight: '700' },
-  lista: { gap: 8, paddingBottom: 8, paddingHorizontal: 6, paddingTop: 14 },
+  lista: { gap: 8, paddingBottom: 8, paddingHorizontal: 22, paddingTop: 14 },
   listaVacia: { flexGrow: 1 },
   listaBusqueda: { paddingBottom: 16, paddingTop: 10 },
   listaContenedor: { flex: 1 },
@@ -363,11 +390,15 @@ const styles = StyleSheet.create({
   telefono: { color: colores.textoSecundario, flex: 1, fontSize: 13 },
   etiquetasFila: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   badge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  badgeDeuda: { backgroundColor: colores.errorFondo },
   badgeAlDia: { backgroundColor: colores.exitoFondo },
+  badgeMora: { backgroundColor: colores.errorFondo },
+  badgePorVencer: { backgroundColor: colores.advertenciaFondo },
+  badgeInformativo: { backgroundColor: colores.informacionFondo },
   badgeTexto: { fontSize: 11, fontWeight: '700' },
-  badgeTextoDeuda: { color: colores.error },
   badgeTextoAlDia: { color: colores.exito },
+  badgeTextoMora: { color: colores.error },
+  badgeTextoPorVencer: { color: colores.advertencia },
+  badgeTextoInformativo: { color: colores.informacion },
   sync: { fontSize: 11, fontWeight: '600' },
   syncPendiente: { color: colores.advertencia },
   syncExito: { color: colores.exito },

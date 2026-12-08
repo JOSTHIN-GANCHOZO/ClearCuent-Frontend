@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { aplicarClienteServidor } from '@/db/clientes.repository';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
+import { clasificarErrorSync } from '@/sync/erroresSync';
+import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
 
 const fila = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), creado_en: z.string(), actualizado_en: z.string() }).passthrough();
 const registros = z.object({ venta: fila, items: z.array(fila).default([]), cuotas: z.array(fila), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila) });
@@ -11,10 +13,21 @@ const resultado = z.object({ id_operacion: z.string().uuid(), resultado: z.enum(
 const clienteCambio = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(), direccion: z.string().nullable(), notas: z.string().nullable(), recordatorios_activos: z.boolean(), creado_en: z.string(), actualizado_en: z.string() }).strict();
 const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
 type Objeto = Record<string, unknown>;
-type Cola = { id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string };
+type Cola = { id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string; intentos: number };
+type DB = Awaited<ReturnType<typeof obtenerBaseDatosLocal>>;
+type Api = ReturnType<typeof crearClienteAutenticado>;
 
 const mapaTabla: Record<string, string> = { ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas' };
-async function aplicarFila(db: Awaited<ReturnType<typeof obtenerBaseDatosLocal>>, tabla: string, dato: Objeto, usuarioId: string) {
+// RF-48: la entidad local asociada a una operación de negocio de este servicio.
+const tablaEntidad = (tipo: string): string => (tipo === 'abono.crear' ? 'abonos' : 'ventas');
+
+async function aplicarFila(
+  db: DB,
+  tabla: string,
+  dato: Objeto,
+  usuarioId: string,
+  opciones: { protegerPendientes?: boolean } = {},
+) {
   if (dato.usuario_id !== usuarioId) throw new Error('registro_ajeno');
   const columnas = Object.keys(dato).filter((columna) => columna !== 'estado_sync');
   const valores = columnas.map((columna) => typeof dato[columna] === 'boolean' ? (dato[columna] ? 1 : 0) : dato[columna] as string | number | null);
@@ -24,7 +37,97 @@ async function aplicarFila(db: Awaited<ReturnType<typeof obtenerBaseDatosLocal>>
   // esa clave natural para no romper la sincronización con un choque de unicidad.
   const conflicto = tabla === 'abonos_cuotas' ? '(abono_id,cuota_id)' : '(id)';
   const actualizar = actualizaciones ? `${actualizaciones},estado_sync='sincronizado'` : "estado_sync='sincronizado'";
-  await db.runAsync(`INSERT INTO ${tabla}(${columnas.join(',')},estado_sync) VALUES(${columnas.map(() => '?').join(',')},'sincronizado') ON CONFLICT${conflicto} DO UPDATE SET ${actualizar}`, ...valores);
+  // RF-49: en la recolocación tras recuperar el cursor no se pisan registros locales
+  // cuyo estado_sync sigue 'pendiente' (aún no confirmados por el servidor).
+  const guardaPendientes = opciones.protegerPendientes ? ` WHERE ${tabla}.estado_sync <> 'pendiente'` : '';
+  await db.runAsync(`INSERT INTO ${tabla}(${columnas.join(',')},estado_sync) VALUES(${columnas.map(() => '?').join(',')},'sincronizado') ON CONFLICT${conflicto} DO UPDATE SET ${actualizar}${guardaPendientes}`, ...valores);
+}
+
+// RF-49 (handoff backend 07/12/2026): un rechazo persistido NO se reactiva reenviando el
+// mismo `id_operacion`: el servidor devolvería `duplicada` con el rechazo histórico. La
+// corrección exige conciliación (titular, padre sincronizado, movimiento ausente) y un
+// `id_operacion` nuevo, procedimiento manual aún no implementado. Aquí solo se conserva
+// el error y su diagnóstico.
+
+// RF-49: una dependencia definitivamente rechazada (cliente/venta en `error`) no puede
+// resolverse sola. Se marca la operación dependiente para no dejarla pendiente en silencio
+// y conservar el diagnóstico; no se reintenta de forma infinita.
+async function marcarDependenciasRechazadas(db: DB, usuarioId: string): Promise<void> {
+  const filas = await db.getAllAsync<{ id_operacion: string; tipo: string; entidad_id: string }>(
+    `SELECT c.id_operacion,c.tipo,c.entidad_id FROM cola_operaciones c
+     WHERE c.estado='pendiente' AND json_valid(c.datos)=1 AND (
+       (c.tipo='venta.crear' AND json_extract(c.datos,'$.cliente_id') IS NOT NULL
+         AND EXISTS (SELECT 1 FROM clientes cl
+                     WHERE cl.id=json_extract(c.datos,'$.cliente_id')
+                       AND cl.usuario_id=? AND cl.estado_sync='error'))
+       OR
+       (c.tipo='abono.crear'
+         AND EXISTS (SELECT 1 FROM ventas v
+                     WHERE v.id=json_extract(c.datos,'$.venta_id')
+                       AND v.usuario_id=? AND v.estado_sync='error'))
+     )`,
+    usuarioId,
+    usuarioId,
+  );
+  if (filas.length === 0) return;
+  await conTransaccionLocal(async (tx) => {
+    for (const operacion of filas) {
+      await tx.runAsync(
+        `UPDATE cola_operaciones SET estado='error',codigo_error='dependencia_rechazada',motivo_error=? WHERE id_operacion=?`,
+        'La operación de la que depende fue rechazada',
+        operacion.id_operacion,
+      );
+      await tx.runAsync(
+        `UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`,
+        operacion.entidad_id,
+      );
+    }
+  });
+}
+
+// RF-49: lee la cola comercial respetando el orden y las dependencias ya confirmadas.
+async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
+  return db.getAllAsync<Cola>(
+    `SELECT c.id_operacion,c.tipo,c.entidad_id,c.datos,c.creado_en,c.intentos
+     FROM cola_operaciones c
+     WHERE c.estado='pendiente' AND c.tipo IN ('venta.crear','abono.crear')
+       AND (json_valid(c.datos)=0 OR (
+         (c.tipo='venta.crear' AND (
+            json_extract(c.datos,'$.cliente_id') IS NULL
+            OR NOT EXISTS (SELECT 1 FROM clientes cl WHERE cl.id=json_extract(c.datos,'$.cliente_id')
+                           AND cl.usuario_id=? AND cl.estado_sync <> 'sincronizado')
+         ))
+         OR
+         (c.tipo='abono.crear' AND EXISTS (
+            SELECT 1 FROM ventas v WHERE v.id=json_extract(c.datos,'$.venta_id')
+            AND v.usuario_id=? AND v.estado_sync='sincronizado'
+         ))
+       )
+       )
+     ORDER BY c.orden_local ASC LIMIT 100`,
+    usuarioId,
+    usuarioId,
+  );
+}
+
+// RF-49 (handoff backend): con el contrato corregido, `registro_inexistente` para una
+// venta/abono solo aparece por colisión de `id_operacion` con otra cuenta y es definitivo.
+// El reintento por dependencia ausente llega como `reintentar`, no como rechazo.
+
+// RF-49: descarga una página a la vez y aplica todos los registros antes de confirmar
+// el cursor. `protegerPendientes` evita pisar cambios locales no sincronizados durante
+// la recolocación tras recuperar un cursor inválido.
+async function descargarCambios(api: Api, db: DB, usuarioId: string, cursorInicial: string | null, protegerPendientes: boolean): Promise<string | null> {
+  let cursor = cursorInicial;
+  let hayMas = true;
+  while (hayMas) {
+    const respuesta = await api.get('/api/v1/sync/cambios', { params: { version_contrato: 1, limite: 500, ...(cursor ? { desde: cursor } : {}) } });
+    const pagina = cambios.parse(respuesta.data);
+    for (const cliente of pagina.cambios.clientes) await aplicarClienteServidor(cliente, { protegerPendientes });
+    await conTransaccionLocal(async (tx) => { for (const [clave, tabla] of Object.entries(mapaTabla)) for (const registro of pagina.cambios[clave as keyof typeof pagina.cambios] as Objeto[]) await aplicarFila(tx, tabla, registro, usuarioId, { protegerPendientes }); });
+    cursor = pagina.siguiente_cursor; hayMas = pagina.hay_mas;
+  }
+  return cursor;
 }
 
 export async function sincronizarVentas(): Promise<void> {
@@ -32,12 +135,58 @@ export async function sincronizarVentas(): Promise<void> {
   const estado = await db.getFirstAsync<{ dispositivo_id: string; siguiente_cursor: string | null }>('SELECT dispositivo_id,siguiente_cursor FROM estado_sync WHERE id=1');
   if (!estado) throw new Error('estado_sync_no_disponible');
   const api = crearClienteAutenticado();
-  const cola = await db.getAllAsync<Cola>(`SELECT id_operacion,tipo,entidad_id,datos,creado_en FROM cola_operaciones WHERE estado='pendiente' AND tipo IN ('venta.crear','abono.crear') ORDER BY orden_local LIMIT 100`);
-  if (cola.length) {
-    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, operaciones: cola.map((o) => ({ ...o, datos: JSON.parse(o.datos) as unknown })) }, { reintentoSesionAutorizado: true });
+
+  // RF-48/RF-49: reactivar dependencias ya sincronizadas antes de leer la cola.
+  // RF-49: una dependencia rechazada definitivamente se propaga como error visible.
+  await marcarDependenciasRechazadas(db, usuarioId);
+
+  // RF-49: hasta dos pasadas. La segunda envía los abonos desbloqueados por una venta
+  // aceptada y repite una vez los `reintentar` del backend (mismos UUID y contenido).
+  // El cierre por `reintentos_agotados` se cuenta POR OPERACIÓN, no por pasada: una
+  // operación que aparece por primera vez en la segunda pasada conserva su oportunidad.
+  const reintentadasEnCiclo = new Set<string>();
+  for (let pasada = 0; pasada < 2; pasada += 1) {
+    const cola = await leerColaPendiente(db, usuarioId);
+
+    // RF-48: validación local antes de enviar. Una operación con forma inválida no entra
+    // en el lote: se marca en error y se continúa con las demás. No se reescriben los datos.
+    const validas: Cola[] = [];
+    const invalidas: { operacion: Cola; motivo: string }[] = [];
+    for (const operacion of cola) {
+      const sobre = validarSobreOperacion(operacion);
+      if (!sobre.valida) {
+        invalidas.push({ operacion, motivo: sobre.motivo });
+        continue;
+      }
+      let datos: unknown;
+      try {
+        datos = JSON.parse(operacion.datos) as unknown;
+      } catch {
+        invalidas.push({ operacion, motivo: 'json_invalido' });
+        continue;
+      }
+      const validacion = validarOperacionLocal(operacion.tipo, datos);
+      if (validacion.valida) validas.push(operacion);
+      else invalidas.push({ operacion, motivo: validacion.motivo });
+    }
+    if (invalidas.length > 0) {
+      await conTransaccionLocal(async (tx) => {
+        for (const { operacion, motivo } of invalidas) {
+          await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error='operacion_invalida',motivo_error=? WHERE id_operacion=?`, motivo, operacion.id_operacion);
+          await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
+        }
+      });
+    }
+    if (validas.length === 0) break;
+
+    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, operaciones: validas.map(({ id_operacion, tipo, entidad_id, creado_en, datos }) => ({ id_operacion, tipo, entidad_id, creado_en, datos: JSON.parse(datos) as unknown })) }, { reintentoSesionAutorizado: true });
     const resultados = z.object({ resultados: z.array(resultado) }).parse(respuesta.data).resultados;
+    let ventaAceptada = false;
+    let huboReintentar = false;
     for (const item of resultados) {
+      const operacion = validas.find(({ id_operacion }) => id_operacion === item.id_operacion);
       const aceptada = item.resultado === 'aceptada' || (item.resultado === 'duplicada' && item.resultado_original === 'aceptada');
+      if (aceptada && operacion?.tipo === 'venta.crear') ventaAceptada = true;
       if (aceptada && item.registros) await conTransaccionLocal(async (tx) => {
         await aplicarFila(tx, 'ventas', item.registros!.venta, usuarioId);
         for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
@@ -45,16 +194,55 @@ export async function sincronizarVentas(): Promise<void> {
         for (const diferencia of item.diferencias) await tx.runAsync(`INSERT INTO diferencias_sync(id,id_operacion,entidad,entidad_id,campos,creado_en,estado) VALUES(?,?,?,?,?,?,'pendiente_revision')`, randomUUID(), item.id_operacion, diferencia.entidad, diferencia.entidad_id, JSON.stringify(diferencia.campos), new Date().toISOString());
         await tx.runAsync('DELETE FROM cola_operaciones WHERE id_operacion=?', item.id_operacion);
       });
-      else if (item.resultado === 'rechazada' || item.resultado_original === 'rechazada') await conTransaccionLocal(async (tx) => { const operacion=cola.find(({id_operacion})=>id_operacion===item.id_operacion); await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=? WHERE id_operacion=?`, item.codigo, item.motivo, item.id_operacion); if(operacion) await tx.runAsync(`UPDATE ${operacion.tipo==='abono.crear'?'abonos':'ventas'} SET estado_sync='error' WHERE id=?`,operacion.entidad_id); });
+      else if (item.resultado === 'reintentar') await conTransaccionLocal(async (tx) => {
+        // RF-49 (contrato corregido): `reintentar` no se memoriza; se conserva el mismo
+        // id_operacion. Se repite una vez al final del ciclo y, si persiste en una
+        // operación que ya se reintentó, se marca un error LOCAL distinto del rechazo
+        // definitivo del servidor.
+        const yaReintentada = reintentadasEnCiclo.has(item.id_operacion);
+        reintentadasEnCiclo.add(item.id_operacion);
+        const intentos = Number(operacion?.intentos ?? 0) + 1;
+        if (yaReintentada) {
+          await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error='reintentos_agotados',motivo_error=?,intentos=? WHERE id_operacion=?`, item.motivo, intentos, item.id_operacion);
+          if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
+          return;
+        }
+        huboReintentar = true;
+        await tx.runAsync(`UPDATE cola_operaciones SET estado='pendiente',codigo_error=?,motivo_error=?,intentos=? WHERE id_operacion=?`, item.codigo, item.motivo, intentos, item.id_operacion);
+        if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`, operacion.entidad_id);
+      });
+      else if (item.resultado === 'rechazada' || item.resultado_original === 'rechazada') await conTransaccionLocal(async (tx) => {
+        // RF-49: rechazo definitivo del servidor (incluye histórico y colisión de
+        // id_operacion). Se conserva con su código y motivo; no se reenvía el mismo UUID.
+        await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`, item.codigo, item.motivo, item.id_operacion);
+        if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
+      });
+    }
+    // La segunda pasada solo tiene sentido si se desbloqueó un dependiente o hay que
+    // repetir los `reintentar` una vez.
+    if (!ventaAceptada && !huboReintentar) break;
+  }
+
+  // RF-49: descarga con recuperación de cursor. Si el cursor guardado es inválido se
+  // reinicia una única vez y se repite con protección de registros pendientes.
+  let cursor = estado.siguiente_cursor;
+  let recuperado = false;
+  let cursorFinal: string | null = cursor;
+  for (;;) {
+    try {
+      cursorFinal = await descargarCambios(api, db, usuarioId, cursor, recuperado);
+      break;
+    } catch (error) {
+      if (!recuperado && clasificarErrorSync(error).clase === 'cursor') {
+        // RF-49 (handoff backend): no se borra el cursor confirmado antes del éxito. Se
+        // reintenta una vez sin `desde` y solo se confirma el nuevo al completar todas
+        // las páginas. Si la recuperación falla, el estado confirmado se conserva.
+        cursor = null;
+        recuperado = true;
+        continue;
+      }
+      throw error;
     }
   }
-  let cursor = estado.siguiente_cursor; let hayMas = true;
-  while (hayMas) {
-    const respuesta = await api.get('/api/v1/sync/cambios', { params: { version_contrato: 1, limite: 500, ...(cursor ? { desde: cursor } : {}) } });
-    const pagina = cambios.parse(respuesta.data);
-    for (const cliente of pagina.cambios.clientes) await aplicarClienteServidor(cliente);
-    await conTransaccionLocal(async (tx) => { for (const [clave, tabla] of Object.entries(mapaTabla)) for (const registro of pagina.cambios[clave as keyof typeof pagina.cambios] as Objeto[]) await aplicarFila(tx, tabla, registro, usuarioId); });
-    cursor = pagina.siguiente_cursor; hayMas = pagina.hay_mas;
-  }
-  await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursor, new Date().toISOString());
+  await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursorFinal, new Date().toISOString());
 }
