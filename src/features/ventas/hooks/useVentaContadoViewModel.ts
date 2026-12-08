@@ -8,7 +8,7 @@ import {
   type VentaContadoFormulario,
 } from '@/features/ventas/schemas/ventaContado.schema';
 import { hayConexion, observarConexion } from '@/services/conexion.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
+import { sincronizarCuentaEnSegundoPlano } from '@/sync/coordinadorSync.service';
 
 export type MetodoPago = 'efectivo' | 'transferencia';
 
@@ -134,8 +134,9 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
       // H-3/M-1: se expone el id creado para ofrecer detalle y comprobante.
       setVentaId(creada.id);
       setResultado('exito');
-      // RF-48/RF-49: la venta queda local; si hay red se intenta empujar la cola.
-      if (online) void sincronizarVentas().catch(() => undefined);
+      // RF-48/RF-49: la venta queda local; si hay red se delega al coordinador en
+      // segundo plano (una sola llamada que encadena clientes y ventas).
+      if (online) void sincronizarCuentaEnSegundoPlano();
     } catch {
       setResultado('error');
     } finally {

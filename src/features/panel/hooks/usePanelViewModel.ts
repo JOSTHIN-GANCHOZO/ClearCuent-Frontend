@@ -18,8 +18,7 @@ import {
 import { hayConexion, observarConexion } from '@/services/conexion.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
-import { sincronizarClientes } from '@/sync/clientesSync.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 const INDICADORES_VACIOS: IndicadoresPanel = {
   ventas: 0,
@@ -122,10 +121,9 @@ export function usePanelViewModel(): PanelViewModel {
     setErrorSync(false);
     try {
       if (!(await hayConexion())) return;
-      // Clientes primero para empujar altas pendientes; ventas descarga el resto
-      // (mismo orden que PanelLimitado usaba para precargar).
-      await sincronizarClientes().catch(() => undefined);
-      await sincronizarVentas();
+      // RF-32/RF-49: una sola llamada al coordinador (encadena clientes y ventas).
+      const resultado = await sincronizarCuenta();
+      if (resultado.estado !== 'ok' && resultado.estado !== 'parcial') setErrorSync(true);
       await cargar();
     } catch {
       setErrorSync(true);

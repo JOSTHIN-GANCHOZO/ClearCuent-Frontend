@@ -2,8 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { listarVentas, type VentaLista } from '@/db/ventas.repository';
-import { hayConexion } from '@/services/conexion.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 export type FiltroVentas = 'todas' | 'credito' | 'abonadas' | 'sin_abono' | 'contado';
 export type ModalidadFiltro = 'todas' | 'contado' | 'credito';
@@ -152,7 +151,9 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
     setSincronizando(true);
     setErrorSync(false);
     try {
-      await sincronizarVentas();
+      // RF-19/RF-49: el coordinador encadena clientes y ventas con un único ciclo.
+      const resultado = await sincronizarCuenta();
+      if (resultado.estado !== 'ok' && resultado.estado !== 'parcial') setErrorSync(true);
       await cargar();
     } catch {
       setErrorSync(true);
@@ -167,11 +168,7 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
     useCallback(() => {
       void (async () => {
         await cargar();
-        try {
-          if (await hayConexion()) await sincronizar();
-        } catch {
-          // La lista local sigue visible; el error se muestra en errorSync.
-        }
+        await sincronizar();
       })();
     }, [cargar, sincronizar]),
   );

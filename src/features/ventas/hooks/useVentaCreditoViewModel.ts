@@ -13,8 +13,7 @@ import {
   type Frecuencia,
 } from '@/features/ventas/utils/cronogramaCuotas';
 import { hayConexion, observarConexion } from '@/services/conexion.service';
-import { sincronizarVentas } from '@/sync/ventasSync.service';
-import { sincronizarClientes } from '@/sync/clientesSync.service';
+import { sincronizarCuentaEnSegundoPlano } from '@/sync/coordinadorSync.service';
 
 export function useVentaCreditoViewModel(clienteInicial?: string) {
   const [paso, setPaso] = useState(1);
@@ -103,9 +102,9 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
       await crearVentaCreditoLocal(validacion.data);
       setResultado('exito');
       if (online) {
-        void sincronizarClientes().catch(() => undefined);
-        // RF-48/RF-49: empuja la venta recién creada sin bloquear la confirmación.
-        void sincronizarVentas().catch(() => undefined);
+        // RF-48/RF-49: una sola sincronización en segundo plano; el coordinador
+        // encadena clientes y ventas y nunca bloquea la confirmación.
+        void sincronizarCuentaEnSegundoPlano();
       }
     } catch {
       setResultado('error');
