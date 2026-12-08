@@ -193,14 +193,18 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
       </section>`
     : '';
 
-  // RF-06 CA2: todas las cuentas de cobro, en orden, con escape de HTML.
+  // RF-06 CA2/CA3: todas las cuentas de cobro, en orden, con escape de HTML. Cada una se
+  // numera («Cuenta N de M») y la sección explica su propósito para que no se confundan
+  // con datos de terceros ni se lea como una sola cuenta repetida.
   const cuentas = contenido.cuentas ?? [];
   const bloqueCuentas = cuentas.length
-    ? `<section class="bloque">
+    ? `<section class="bloque bloqueCuentas">
         <h2>Datos para pagos</h2>
+        <p class="notaBloque">Cuentas del comerciante para realizar el pago. Puedes transferir a cualquiera de ellas.</p>
         ${cuentas
           .map(
-            (cuenta) => `<div class="cuentaPago">
+            (cuenta, indice) => `<div class="cuentaPago">
+          <p class="cuentaTitulo">Cuenta ${indice + 1} de ${cuentas.length}</p>
           <p><strong>${escaparHtml(cuenta.banco)}</strong> · ${escaparHtml(cuenta.tipoCuenta)}</p>
           <p>Número: ${escaparHtml(cuenta.numeroCuenta)}</p>
           <p>Titular: ${escaparHtml(cuenta.titular)}</p>
@@ -220,7 +224,7 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
   body { margin: 0; padding: 24px; font-family: -apple-system, Roboto, Arial, sans-serif; color: ${colores.textoPrincipal}; background: ${colores.superficie}; }
   .doc { max-width: 640px; margin: 0 auto; }
   h1 { color: ${colores.verdeProfundo}; font-size: 24px; margin: 4px 0 2px; }
-  h2 { color: ${colores.verdeProfundo}; font-size: 15px; margin: 0 0 6px; }
+  h2 { color: ${colores.verdeProfundo}; font-size: 15px; margin: 0 0 6px; page-break-after: avoid; }
   .negocio { color: ${colores.verdeProfundo}; font-size: 18px; font-weight: 700; margin: 0; }
   .modalidad { color: ${colores.primario}; font-weight: 700; margin: 0; }
   .meta { margin: 16px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -233,6 +237,9 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
   .num { text-align: right; }
   .total { margin-top: 12px; text-align: right; font-size: 18px; font-weight: 800; color: ${colores.verdeProfundo}; }
   .bloque { margin-top: 18px; }
+  .notaBloque { color: ${colores.textoSecundario}; font-size: 11px; margin: 0 0 6px; }
+  .bloqueCuentas { page-break-inside: avoid; }
+  .cuentaTitulo { color: ${colores.textoSecundario}; font-size: 11px; font-weight: 700; margin: 0 0 2px; text-transform: uppercase; }
   .cuota { border: 1px solid ${colores.borde}; border-radius: 8px; padding: 8px 10px; margin-top: 8px; page-break-inside: avoid; }
   .cuotaCab { display: flex; justify-content: space-between; font-size: 13px; }
   .cuotaMeta { color: ${colores.textoSecundario}; font-size: 11px; margin: 2px 0 4px; }
@@ -241,7 +248,7 @@ export function generarHtmlComprobante(contenido: ContenidoComprobante): string 
   .cuentaPago { border: 1px solid ${colores.borde}; border-radius: 8px; padding: 8px 10px; margin-top: 8px; page-break-inside: avoid; }
   .cuentaPago p { margin: 2px 0; font-size: 12px; }
   .provisional { color: ${colores.advertencia}; font-size: 11px; font-weight: 700; }
-  .leyenda { margin-top: 28px; border-top: 1px solid ${colores.borde}; padding-top: 10px; color: ${colores.textoSecundario}; font-size: 11px; }
+  .leyenda { margin-top: 28px; border-top: 1px solid ${colores.borde}; padding-top: 10px; color: ${colores.textoSecundario}; font-size: 11px; page-break-before: avoid; }
 </style>
 </head>
 <body>
