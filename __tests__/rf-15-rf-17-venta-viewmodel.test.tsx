@@ -12,7 +12,9 @@ jest.mock('@/services/conexion.service', () => ({
   hayConexion: jest.fn<() => Promise<boolean>>().mockResolvedValue(false),
   observarConexion: jest.fn(() => () => undefined),
 }));
-jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
+jest.mock('@/sync/coordinadorSync.service', () => ({
+  sincronizarCuentaEnSegundoPlano: jest.fn(() => Promise.resolve()),
+}));
 
 describe('RF-15/RF-17 — entradas adversas en el ViewModel de venta', () => {
   afterEach(async () => cleanup());

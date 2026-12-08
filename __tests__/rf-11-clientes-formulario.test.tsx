@@ -8,7 +8,7 @@ import {
   obtenerCliente,
 } from '@/db/clientes.repository';
 import { editarClienteOnline } from '@/services/clientes.service';
-import { sincronizarClientes } from '@/sync/clientesSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({
@@ -24,11 +24,12 @@ jest.mock('@/db/clientes.repository', () => ({
   obtenerCliente: jest.fn(),
 }));
 jest.mock('@/services/clientes.service', () => ({ editarClienteOnline: jest.fn() }));
-jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
+// RF-49: el formulario reconcilia con el coordinador único, no con el sync aislado.
+jest.mock('@/sync/coordinadorSync.service', () => ({ sincronizarCuenta: jest.fn() }));
 
 const obtener = obtenerCliente as jest.MockedFunction<typeof obtenerCliente>;
 const editar = editarClienteOnline as jest.MockedFunction<typeof editarClienteOnline>;
-const sincronizar = sincronizarClientes as jest.MockedFunction<typeof sincronizarClientes>;
+const sincronizar = sincronizarCuenta as jest.MockedFunction<typeof sincronizarCuenta>;
 const buscar = buscarClientePorTelefono as jest.MockedFunction<typeof buscarClientePorTelefono>;
 const crear = crearClienteLocal as jest.MockedFunction<typeof crearClienteLocal>;
 const dismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
@@ -52,7 +53,7 @@ describe('RF-11 — formulario de edición', () => {
     jest.clearAllMocks();
     obtener.mockResolvedValue(CLIENTE);
     editar.mockResolvedValue('exito');
-    sincronizar.mockResolvedValue();
+    sincronizar.mockResolvedValue({ estado: 'ok', envio: 'sinPendientes', descarga: 'completa' });
     buscar.mockResolvedValue(null);
     crear.mockResolvedValue(CLIENTE);
   });

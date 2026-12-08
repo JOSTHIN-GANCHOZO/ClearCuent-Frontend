@@ -39,12 +39,26 @@ const ABONO = {
   creado_en: '2026-12-04T21:00:00.000Z',
   actualizado_en: '2026-12-04T21:00:00.000Z',
 };
+// RF-48: venta al contado con la forma exigida por el contrato v1 (incluye `pago`,
+// sin cuotas ni cliente). Payload sintético.
+const DATOS_CONTADO = JSON.stringify({
+  modalidad: 'contado',
+  fecha: '2026-12-04',
+  items: [
+    { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', concepto: 'Producto', cantidad: 1, precio_unitario: 1000 },
+  ],
+  total: 1000,
+  pago: { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', metodo_pago: 'transferencia' },
+});
 
 const getFirstAsync = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const getAllAsync = jest.fn<(...a: unknown[]) => Promise<unknown[]>>();
 const runAsync = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const post = jest.fn<(...a: unknown[]) => Promise<{ data: unknown }>>();
 const get = jest.fn<(...a: unknown[]) => Promise<{ data: unknown }>>();
+// RF-49: estado simulado de SQLite: la fila sale de la cola al confirmarse.
+const eliminadas = new Set<string>();
+const COLA = [{ id_operacion: OPERACION, tipo: 'venta.crear', entidad_id: VENTA.id, datos: DATOS_CONTADO, creado_en: VENTA.creado_en, intentos: 0 }];
 
 // Respuesta del servidor para una operación de contado: sin cuotas, con un abono «contado».
 const respuestaContado = {
@@ -89,15 +103,16 @@ describe('RF-16/RF-17 CA7 — sincronización de venta al contado', () => {
       dispositivo_id: '44444444-4444-4444-8444-444444444444',
       siguiente_cursor: null,
     });
-    getAllAsync.mockResolvedValue([
-      {
-        id_operacion: OPERACION,
-        tipo: 'venta.crear',
-        entidad_id: VENTA.id,
-        datos: JSON.stringify({ modalidad: 'contado' }),
-        creado_en: VENTA.creado_en,
-      },
-    ]);
+    eliminadas.clear();
+    getAllAsync.mockImplementation(async (sql: unknown) =>
+      String(sql).includes('ORDER BY c.orden_local')
+        ? COLA.filter((op) => !eliminadas.has(op.id_operacion))
+        : [],
+    );
+    runAsync.mockImplementation(async (sql: unknown, ...args: unknown[]) => {
+      if (String(sql).startsWith('DELETE FROM cola_operaciones')) eliminadas.add(String(args[0]));
+      return {};
+    });
     get.mockResolvedValue({
       data: {
         version_contrato: 1,
