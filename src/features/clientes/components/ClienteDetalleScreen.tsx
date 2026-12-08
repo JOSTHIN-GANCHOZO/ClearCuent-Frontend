@@ -11,16 +11,55 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useClienteViewModel } from '@/features/clientes/hooks/useClienteViewModel';
+import {
+  ETIQUETA_ESTADO_CLIENTE,
+  type ClasificacionCliente,
+  type EstadoCliente,
+} from '@/features/clientes/estadoCliente';
 import { etiquetaActividad } from '@/shared/actividad';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { formatearDinero } from '@/shared/dinero';
+import { formatearFechaVisible } from '@/shared/fechas';
 import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
 
 type IconoDato = 'telefono' | 'ubicacion' | 'nota';
 
+// RF-13 CA1: colores semánticos por estado del cliente.
+function estilosEstado(estado: EstadoCliente): { caja: object; texto: object } {
+  switch (estado) {
+    case 'en_mora':
+      return { caja: styles.badgeMora, texto: styles.badgeTextoMora };
+    case 'por_vencer':
+      return { caja: styles.badgePorVencer, texto: styles.badgeTextoPorVencer };
+    case 'pendiente_configuracion':
+      return { caja: styles.badgeInformativo, texto: styles.badgeTextoInformativo };
+    default:
+      return { caja: styles.badgeAlDia, texto: styles.badgeTextoAlDia };
+  }
+}
+
+// RF-12 CA2: etiqueta legible del movimiento del historial consolidado.
+function tituloMovimiento(tipo: 'venta' | 'pago', tipoPago: string | null): string {
+  if (tipo === 'venta') return 'Venta';
+  if (tipoPago === 'contado') return 'Pago de contado';
+  if (tipoPago === 'pago_inicial') return 'Pago inicial';
+  return 'Abono';
+}
+
 export function ClienteDetalleScreen({ id }: { id: string }) {
   const { estado, cargar, cambiarRecordatorios } = useClienteViewModel(id);
+  // RF-12/RF-13: valores por defecto defensivos para consumidores previos que no
+  // aportan clasificación, créditos o historial (solo afectan a pruebas heredadas).
+  const clasificacionCliente: ClasificacionCliente =
+    estado.tipo === 'listo'
+      ? estado.clasificacion ?? {
+          estado: estado.resumen.saldoPendiente > 0 ? 'pendiente_configuracion' : 'al_dia',
+          detalle: '',
+        }
+      : { estado: 'al_dia', detalle: '' };
+  const creditos = estado.tipo === 'listo' ? estado.creditos ?? [] : [];
+  const historial = estado.tipo === 'listo' ? estado.historial ?? [] : [];
 
   return (
     <SafeAreaView style={styles.segura}>
@@ -78,6 +117,12 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                     ]}
                   >
                     {estado.resumen.saldoPendiente > 0 ? 'Con deuda' : 'Al día'}
+                  </Text>
+                </View>
+                {/* RF-13 CA1: indicador de estado en el perfil, junto a los actuales. */}
+                <View style={[styles.badge, estilosEstado(clasificacionCliente.estado).caja]}>
+                  <Text style={[styles.badgeTexto, estilosEstado(clasificacionCliente.estado).texto]}>
+                    {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
                   </Text>
                 </View>
                 <View
@@ -212,6 +257,106 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                 ) : null}
               </View>
             ) : null}
+
+            {/* RF-12 CA3: créditos activos con saldo y próxima cuota. */}
+            <Text style={styles.seccion}>Créditos activos</Text>
+            {creditos.length === 0 ? (
+              <View style={styles.vacio}>
+                <Text style={styles.vacioTexto}>Sin créditos activos</Text>
+              </View>
+            ) : (
+              creditos.map((credito) => (
+                <Pressable
+                  accessibilityLabel={`Crédito del ${formatearFechaVisible(credito.fecha)}, saldo ${formatearDinero(credito.saldo)}, ${
+                    credito.datosIncompletos || !credito.proximaCuota
+                      ? 'datos incompletos'
+                      : `próxima cuota ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} por ${formatearDinero(credito.proximaCuota.pendiente)}`
+                  }`}
+                  accessibilityRole="button"
+                  key={credito.ventaId}
+                  onPress={() => router.push(`/ventas/${credito.ventaId}`)}
+                  style={({ pressed }) => [styles.credito, pressed && styles.tarjetaPresionada]}
+                >
+                  <View style={styles.creditoCabecera}>
+                    <Text style={styles.creditoTitulo}>
+                      Crédito del {formatearFechaVisible(credito.fecha)}
+                    </Text>
+                    <IconoLinea color={colores.textoApagado} nombre="chevron" size={16} />
+                  </View>
+                  <Text style={styles.creditoSaldo}>{formatearDinero(credito.saldo)}</Text>
+                  <Text style={styles.creditoDetalle}>
+                    {credito.datosIncompletos || !credito.proximaCuota
+                      ? 'Datos incompletos'
+                      : `Próxima cuota #${credito.proximaCuota.numero} · ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} · ${formatearDinero(credito.proximaCuota.pendiente)}`}
+                  </Text>
+                </Pressable>
+              ))
+            )}
+
+            {/* RF-12 CA2: historial consolidado de ventas y pagos, anulados incluidos. */}
+            <Text style={styles.seccion}>Historial</Text>
+            {historial.length === 0 ? (
+              <View style={styles.vacio}>
+                <Text style={styles.vacioTexto}>Sin movimientos</Text>
+              </View>
+            ) : (
+              <View style={styles.listaTarjeta}>
+                {historial.map((evento, indice) => {
+                  const titulo = tituloMovimiento(evento.tipo, evento.tipoPago);
+                  const metodo =
+                    evento.tipo === 'pago' && evento.metodoPago
+                      ? evento.metodoPago === 'efectivo'
+                        ? 'Efectivo'
+                        : 'Transferencia'
+                      : null;
+                  const detalle = evento.esAnulado
+                    ? `Anulado${evento.motivoAnulacion ? ` · ${evento.motivoAnulacion}` : ''}`
+                    : metodo;
+                  // RF-12 CA2: venta → detalle de venta; abono → su registro;
+                  // contado e inicial forman parte de la venta.
+                  const esAbono = evento.tipo === 'pago' && evento.tipoPago === 'abono';
+                  return (
+                    <Pressable
+                      accessibilityLabel={`${titulo}, ${formatearFechaVisible(evento.fecha)}, ${formatearDinero(evento.importe)}${detalle ? `, ${detalle}` : ''}`}
+                      accessibilityRole="button"
+                      key={`${evento.tipo}-${evento.id}`}
+                      onPress={() => {
+                        if (esAbono) {
+                          router.push(`/abonos/${evento.ventaId}`);
+                        } else {
+                          router.push(`/ventas/${evento.ventaId}`);
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.movimiento,
+                        indice < historial.length - 1 && styles.movimientoBorde,
+                        pressed && styles.tarjetaPresionada,
+                      ]}
+                    >
+                      <View style={styles.movimientoIcono}>
+                        <IconoLinea
+                          color={colores.primario}
+                          nombre={evento.tipo === 'venta' ? 'venta' : 'abono'}
+                          size={18}
+                        />
+                      </View>
+                      <View style={styles.movimientoTexto}>
+                        <Text style={styles.movimientoTitulo}>{titulo}</Text>
+                        <Text style={styles.movimientoFecha}>
+                          {formatearFechaVisible(evento.fecha)}
+                          {detalle ? ` · ${detalle}` : ''}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.movimientoImporte, evento.esAnulado && styles.movimientoAnulado]}
+                      >
+                        {formatearDinero(evento.importe)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </>
         ) : null}
       </ScrollView>
@@ -287,10 +432,16 @@ const styles = StyleSheet.create({
   badgeDeuda: { backgroundColor: colores.errorFondo },
   badgePendiente: { backgroundColor: colores.advertenciaFondo },
   badgeError: { backgroundColor: colores.errorFondo },
+  badgeMora: { backgroundColor: colores.errorFondo },
+  badgePorVencer: { backgroundColor: colores.advertenciaFondo },
+  badgeInformativo: { backgroundColor: colores.informacionFondo },
   badgeTexto: { fontSize: 12, fontWeight: '700' },
   badgeTextoAlDia: { color: colores.exito },
   badgeTextoDeuda: { color: colores.error },
   badgeTextoPendiente: { color: colores.advertencia },
+  badgeTextoMora: { color: colores.error },
+  badgeTextoPorVencer: { color: colores.advertencia },
+  badgeTextoInformativo: { color: colores.informacion },
   editar: {
     alignItems: 'center',
     backgroundColor: colores.fondoSuave,
@@ -371,4 +522,50 @@ const styles = StyleSheet.create({
   errorRecordatoriosTexto: { color: colores.textoPrincipal },
   reintentarRecordatorios: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
   reintentarRecordatoriosTexto: { color: colores.error, fontWeight: '700' },
+  credito: {
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderLeftColor: colores.esmeralda,
+    borderLeftWidth: 4,
+    borderRadius: 18,
+    borderWidth: 1,
+    marginBottom: 8,
+    padding: 16,
+  },
+  tarjetaPresionada: { backgroundColor: colores.superficieSecundaria },
+  creditoCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  creditoTitulo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
+  creditoSaldo: { color: colores.verdeProfundo, fontSize: 22, fontWeight: '800', marginTop: 6 },
+  creditoDetalle: { color: colores.textoSecundario, fontSize: 13, marginTop: 4 },
+  listaTarjeta: {
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+  },
+  movimiento: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingVertical: 13 },
+  movimientoBorde: { borderBottomColor: colores.borde, borderBottomWidth: 1 },
+  movimientoIcono: {
+    alignItems: 'center',
+    backgroundColor: colores.fondoSuave,
+    borderRadius: 12,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  movimientoTexto: { flex: 1 },
+  movimientoTitulo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
+  movimientoFecha: { color: colores.textoSecundario, fontSize: 12, marginTop: 2 },
+  movimientoImporte: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '800' },
+  movimientoAnulado: { color: colores.error, textDecorationLine: 'line-through' },
+  vacio: {
+    alignItems: 'center',
+    backgroundColor: colores.superficie,
+    borderColor: colores.borde,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 18,
+  },
+  vacioTexto: { color: colores.textoSecundario, fontSize: 14 },
 });

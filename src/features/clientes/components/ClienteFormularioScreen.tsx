@@ -38,7 +38,7 @@ import { ConfirmacionCliente } from '@/features/clientes/components/Confirmacion
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { inicialesNombre } from '@/shared/iniciales';
 import { colores } from '@/shared/theme/colores';
-import { sincronizarClientes } from '@/sync/clientesSync.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 type Props =
   | { modo: 'crear'; volverAVenta?: boolean; ventaModalidad?: 'contado' | 'credito' }
@@ -258,7 +258,7 @@ export function ClienteFormularioScreen(props: Props) {
     if (!borrador) return;
     setGuardando(true);
     try {
-      await sincronizarClientes();
+      await sincronizarCuenta();
       const reconciliado = await obtenerCliente(clienteOriginal.id);
       const yaAplicado =
         reconciliado?.nombre === borrador.nombre &&
