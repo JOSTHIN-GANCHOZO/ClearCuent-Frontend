@@ -1,19 +1,26 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
-import { colores } from '@/shared/theme/colores';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type SesionRevocadaScreenProps = {
   onIniciarSesion: () => void;
 };
 
 export function SesionRevocadaScreen({ onIniciarSesion }: SesionRevocadaScreenProps) {
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
+      <Halos />
       <View style={styles.contenido}>
         <LogoClearCuent compacto />
-        <View style={styles.tarjeta}>
+        <View style={[styles.tarjeta, sombras(tema).alta]}>
           <View style={styles.insignia}>
             <Text accessibilityElementsHidden style={styles.insigniaTexto}>
               !
@@ -39,54 +46,56 @@ export function SesionRevocadaScreen({ onIniciarSesion }: SesionRevocadaScreenPr
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { flex: 1, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 28 },
-  tarjeta: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 26,
-    borderWidth: 1,
-    marginTop: 30,
-    padding: 24,
-  },
-  insignia: {
-    alignItems: 'center',
-    backgroundColor: colores.informacionFondo,
-    borderRadius: 22,
-    height: 68,
-    justifyContent: 'center',
-    width: 68,
-  },
-  insigniaTexto: { color: colores.informacion, fontSize: 36, fontWeight: '800' },
-  titulo: {
-    color: colores.verdeProfundo,
-    fontSize: 25,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    lineHeight: 31,
-    marginTop: 22,
-    textAlign: 'center',
-  },
-  descripcion: {
-    color: colores.textoSecundario,
-    fontSize: 15,
-    lineHeight: 23,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  boton: {
-    alignItems: 'center',
-    alignSelf: 'stretch',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    minHeight: 54,
-    marginTop: 24,
-    paddingHorizontal: 16,
-  },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonTexto: { color: colores.superficie, fontSize: 15, fontWeight: '800' },
-  pie: { color: colores.textoSecundario, fontSize: 12, marginTop: 18, textAlign: 'center' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { flex: 1, justifyContent: 'center', paddingHorizontal: espaciado.xl, paddingVertical: espaciado.xxl },
+    tarjeta: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.xxl,
+      borderWidth: 1,
+      marginTop: espaciado.xxl,
+      padding: espaciado.xxl,
+    },
+    insignia: {
+      alignItems: 'center',
+      backgroundColor: tema.informacionFondo,
+      borderRadius: 22,
+      height: 68,
+      justifyContent: 'center',
+      width: 68,
+    },
+    insigniaTexto: { color: tema.informacion, fontSize: 36, fontWeight: '800' },
+    titulo: {
+      color: tema.textoPrincipal,
+      fontSize: 25,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      lineHeight: 31,
+      marginTop: 22,
+      textAlign: 'center',
+    },
+    descripcion: {
+      color: tema.textoSecundario,
+      ...tipografia.cuerpoGrande,
+      lineHeight: 23,
+      marginTop: 10,
+      textAlign: 'center',
+    },
+    boton: {
+      alignItems: 'center',
+      alignSelf: 'stretch',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      marginTop: espaciado.xxl,
+      minHeight: 54,
+      paddingHorizontal: espaciado.lg,
+    },
+    botonPresionado: { backgroundColor: tema.primarioFuerte },
+    botonTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+    pie: { color: tema.textoSecundario, fontSize: 12, marginTop: 18, textAlign: 'center' },
+  });
+}

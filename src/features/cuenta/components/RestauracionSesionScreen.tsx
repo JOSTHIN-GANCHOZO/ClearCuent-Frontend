@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   findNodeHandle,
   Pressable,
   ScrollView,
@@ -13,7 +12,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { EstadoRestauracionSesion } from '@/features/cuenta/hooks/useRestauracionSesionViewModel';
 import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
-import { colores } from '@/shared/theme/colores';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { CargadorPuntos } from '@/shared/components/ui/CargadorPuntos';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { OndasFondo } from '@/shared/components/ui/Ondas';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type RestauracionSesionScreenProps = {
   estado: Exclude<EstadoRestauracionSesion, 'inicio' | 'autorizada'>;
@@ -98,22 +102,14 @@ export function RestauracionSesionScreen({
   procesando = false,
   segundosRestantes,
 }: RestauracionSesionScreenProps) {
-  const [movimientoReducido, setMovimientoReducido] = useState(false);
+  const { tema, modoResuelto } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const tituloNodoRef = useRef<number | null | undefined>(null);
   const contenido = obtenerContenido(estado, segundosRestantes);
   const esActividad = contenido.semantica === 'actividad';
   const reintentoBloqueado =
     procesando || (estado === 'limiteSolicitudes' && (segundosRestantes ?? 0) > 0);
   const muestraAccion = !esActividad;
-
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setMovimientoReducido);
-    const suscripcion = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setMovimientoReducido,
-    );
-    return () => suscripcion.remove();
-  }, []);
 
   useEffect(() => {
     if (esActividad) return;
@@ -126,45 +122,36 @@ export function RestauracionSesionScreen({
     }
   }, [estado, segundosRestantes]);
 
-  const estiloInsignia =
+  if (esActividad) {
+    return <CargaPantalla detalle={contenido.detalle} titulo={contenido.titulo} />;
+  }
+
+  const tonoInsignia =
     contenido.semantica === 'advertencia'
-      ? styles.insigniaAdvertencia
+      ? { fondo: tema.advertenciaFondo, texto: tema.advertencia }
       : contenido.semantica === 'informacion'
-        ? styles.insigniaInformacion
-        : styles.insigniaError;
-  const estiloSimbolo =
-    contenido.semantica === 'advertencia'
-      ? styles.simboloAdvertencia
-      : contenido.semantica === 'informacion'
-        ? styles.simboloInformacion
-        : styles.simboloError;
+        ? { fondo: tema.informacionFondo, texto: tema.informacion }
+        : { fondo: tema.errorFondo, texto: tema.error };
 
   return (
     <SafeAreaView style={styles.seguro}>
+      <Halos />
+      <OndasFondo animada />
       <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={styles.logo}
         >
-          <LogoClearCuent />
+          <LogoClearCuent variante={modoResuelto === 'oscuro' ? 'oscuro' : 'claro'} />
         </View>
 
         <View accessibilityState={{ busy: esActividad || procesando }} style={styles.centro}>
           {esActividad ? (
-            movimientoReducido ? (
-              <View accessibilityElementsHidden style={styles.marcaEstatica} />
-            ) : (
-              <ActivityIndicator
-                accessibilityElementsHidden
-                color={colores.primario}
-                importantForAccessibility="no-hide-descendants"
-                size="large"
-              />
-            )
+            <CargadorPuntos />
           ) : (
-            <View accessibilityElementsHidden style={[styles.insignia, estiloInsignia]}>
-              <Text style={[styles.simbolo, estiloSimbolo]}>
+            <View accessibilityElementsHidden style={[styles.insignia, { backgroundColor: tonoInsignia.fondo }]}>
+              <Text style={[styles.simbolo, { color: tonoInsignia.texto }]}>
                 {contenido.semantica === 'informacion' ? 'i' : '!'}
               </Text>
             </View>
@@ -229,83 +216,75 @@ export function RestauracionSesionScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: {
-    alignItems: 'center',
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 32,
-  },
-  logo: { alignItems: 'center', marginTop: 72 },
-  centro: { alignItems: 'center', flex: 1, justifyContent: 'center', width: '100%' },
-  marcaEstatica: {
-    backgroundColor: colores.primario,
-    borderRadius: 6,
-    height: 12,
-    width: 12,
-  },
-  insignia: {
-    alignItems: 'center',
-    borderRadius: 24,
-    height: 48,
-    justifyContent: 'center',
-    width: 48,
-  },
-  insigniaInformacion: { backgroundColor: colores.informacionFondo },
-  insigniaAdvertencia: { backgroundColor: colores.advertenciaFondo },
-  insigniaError: { backgroundColor: colores.errorFondo },
-  simbolo: { fontSize: 24, fontWeight: '800' },
-  simboloInformacion: { color: colores.informacion },
-  simboloAdvertencia: { color: colores.advertencia },
-  simboloError: { color: colores.error },
-  titulo: {
-    color: colores.verdeProfundo,
-    fontSize: 23,
-    fontWeight: '800',
-    lineHeight: 30,
-    marginTop: 24,
-    textAlign: 'center',
-  },
-  detalle: {
-    color: colores.textoSecundario,
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 12,
-    maxWidth: 330,
-    textAlign: 'center',
-  },
-  acciones: { alignSelf: 'stretch', gap: 12, marginTop: 28 },
-  boton: {
-    alignItems: 'center',
-    alignSelf: 'stretch',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    minHeight: 48,
-    paddingHorizontal: 18,
-  },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonDeshabilitado: { backgroundColor: colores.superficieSecundaria },
-  botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '700' },
-  botonTextoDeshabilitado: { color: colores.textoApagado },
-  botonSecundario: {
-    alignItems: 'center',
-    borderColor: colores.primario,
-    borderRadius: 14,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 48,
-    paddingHorizontal: 18,
-  },
-  botonSecundarioDeshabilitado: { opacity: 0.45 },
-  botonSecundarioPresionado: { backgroundColor: colores.fondoSuave },
-  botonSecundarioTexto: { color: colores.primario, fontSize: 16, fontWeight: '700' },
-  pie: {
-    color: colores.textoSecundario,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 24,
-    textAlign: 'center',
-  },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: {
+      alignItems: 'center',
+      flexGrow: 1,
+      // Reserva la franja inferior para las ondas decorativas.
+      paddingBottom: 120,
+      paddingHorizontal: espaciado.xxl,
+      paddingTop: espaciado.xxhuge,
+    },
+    logo: { alignItems: 'center', marginTop: 72 },
+    centro: { alignItems: 'center', flex: 1, justifyContent: 'center', width: '100%' },
+    insignia: {
+      alignItems: 'center',
+      borderRadius: 24,
+      height: 48,
+      justifyContent: 'center',
+      width: 48,
+    },
+    simbolo: { fontSize: 24, fontWeight: '800' },
+    titulo: {
+      color: tema.textoPrincipal,
+      fontSize: 23,
+      fontWeight: '800',
+      lineHeight: 30,
+      marginTop: espaciado.xxl,
+      textAlign: 'center',
+    },
+    detalle: {
+      color: tema.textoSecundario,
+      fontSize: 16,
+      lineHeight: 24,
+      marginTop: espaciado.md,
+      maxWidth: 330,
+      textAlign: 'center',
+    },
+    acciones: { alignSelf: 'stretch', gap: espaciado.md, marginTop: espaciado.xxxl },
+    boton: {
+      alignItems: 'center',
+      alignSelf: 'stretch',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      minHeight: 48,
+      paddingHorizontal: 18,
+    },
+    botonPresionado: { backgroundColor: tema.primarioFuerte },
+    botonDeshabilitado: { backgroundColor: tema.superficieSecundaria },
+    botonTexto: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+    botonTextoDeshabilitado: { color: tema.textoApagado },
+    botonSecundario: {
+      alignItems: 'center',
+      borderColor: tema.primario,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 48,
+      paddingHorizontal: 18,
+    },
+    botonSecundarioDeshabilitado: { opacity: 0.45 },
+    botonSecundarioPresionado: { backgroundColor: tema.exitoFondo },
+    botonSecundarioTexto: { color: tema.primario, fontSize: 16, fontWeight: '700' },
+    pie: {
+      color: tema.textoSecundario,
+      ...tipografia.micro,
+      lineHeight: 18,
+      marginTop: espaciado.xxl,
+      textAlign: 'center',
+    },
+  });
+}

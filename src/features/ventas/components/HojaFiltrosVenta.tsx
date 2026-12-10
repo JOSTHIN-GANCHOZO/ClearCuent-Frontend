@@ -1,6 +1,6 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { format, parseISO } from 'date-fns';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, Modal } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { listarClientes, type ClienteLocal } from '@/db/clientes.repository';
@@ -12,7 +12,8 @@ import {
   type ModalidadFiltro,
 } from '@/features/ventas/hooks/useListaVentasViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type Props = {
   valorInicial: FiltrosDetallados;
@@ -47,6 +48,8 @@ const fechaCorta = (fecha: string): string => {
 // RF-19 CA2: hoja de filtros detallados combinables con modalidad, estado, cliente y fechas.
 export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
   const insets = useContext(SafeAreaInsetsContext);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [borrador, setBorrador] = useState<FiltrosDetallados>(valorInicial);
   const [clientes, setClientes] = useState<ClienteLocal[]>([]);
   const [busqueda, setBusqueda] = useState('');
@@ -106,7 +109,7 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <Text style={styles.seccion}>Modalidad</Text>
           <View style={styles.opciones}>
             {MODALIDADES.map(({ clave, etiqueta }) => {
@@ -172,7 +175,7 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
               onPress={() => setMostrarDesde(true)}
               style={styles.fechaBoton}
             >
-              <IconoLinea color={colores.primario} nombre="reloj" size={18} />
+              <IconoLinea color={tema.primario} nombre="reloj" size={18} />
               <View style={styles.fechaTextoGrupo}>
                 <Text style={styles.fechaEtiqueta}>Desde</Text>
                 <Text style={styles.fechaValor}>{fechaCorta(borrador.desde)}</Text>
@@ -184,7 +187,7 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
               onPress={() => setMostrarHasta(true)}
               style={styles.fechaBoton}
             >
-              <IconoLinea color={colores.primario} nombre="reloj" size={18} />
+              <IconoLinea color={tema.primario} nombre="reloj" size={18} />
               <View style={styles.fechaTextoGrupo}>
                 <Text style={styles.fechaEtiqueta}>Hasta</Text>
                 <Text style={styles.fechaValor}>{fechaCorta(borrador.hasta)}</Text>
@@ -237,122 +240,126 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  fondo: {
-    backgroundColor: 'rgba(18, 53, 43, 0.45)',
-    bottom: 0,
-    justifyContent: 'flex-end',
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    zIndex: 10,
-  },
-  hoja: {
-    backgroundColor: colores.superficie,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    maxHeight: '88%',
-    paddingBottom: 8,
-  },
-  cabecera: {
-    alignItems: 'center',
-    borderBottomColor: colores.borde,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-  },
-  titulo: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '800' },
-  cerrar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 6 },
-  cerrarTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  contenido: { padding: 20, paddingBottom: 8 },
-  seccion: {
-    color: colores.verdeProfundo,
-    fontSize: 15,
-    fontWeight: '800',
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  opciones: { flexDirection: 'row', gap: 8 },
-  opcionesEnvolventes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  opcion: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 46,
-    paddingHorizontal: 8,
-  },
-  chip: {
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 999,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 42,
-    paddingHorizontal: 14,
-  },
-  opcionActiva: { backgroundColor: colores.fondoSuave, borderColor: colores.primario, borderWidth: 2 },
-  opcionTexto: { color: colores.textoPrincipal, fontSize: 13, fontWeight: '700' },
-  clienteFila: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-    minHeight: 48,
-    paddingHorizontal: 12,
-  },
-  clienteTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 15, fontWeight: '600' },
-  quitar: { color: colores.error, fontSize: 13, fontWeight: '700' },
-  fechas: { flexDirection: 'row', gap: 10 },
-  fechaBoton: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flex: 1,
-    flexDirection: 'row',
-    gap: 8,
-    minHeight: 54,
-    paddingHorizontal: 10,
-  },
-  fechaTextoGrupo: { flex: 1 },
-  fechaEtiqueta: { color: colores.textoSecundario, fontSize: 11, fontWeight: '700' },
-  fechaValor: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '700', marginTop: 2 },
-  pie: {
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    flexDirection: 'row',
-    gap: 10,
-    padding: 14,
-  },
-  limpiar: {
-    alignItems: 'center',
-    borderColor: colores.primario,
-    borderRadius: 16,
-    borderWidth: 1,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 52,
-  },
-  limpiarTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  aplicar: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 16,
-    flex: 1.4,
-    justifyContent: 'center',
-    minHeight: 52,
-  },
-  aplicarTexto: { color: colores.superficie, fontSize: 15, fontWeight: '800' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    fondo: {
+      backgroundColor: tema.overlay,
+      bottom: 0,
+      justifyContent: 'flex-end',
+      left: 0,
+      position: 'absolute',
+      right: 0,
+      top: 0,
+      zIndex: 10,
+    },
+    hoja: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.bordeSuave,
+      borderTopLeftRadius: radios.xxl,
+      borderTopRightRadius: radios.xxl,
+      borderTopWidth: 1,
+      maxHeight: '88%',
+      paddingBottom: 8,
+    },
+    cabecera: {
+      alignItems: 'center',
+      borderBottomColor: tema.borde,
+      borderBottomWidth: 1,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: espaciado.xl,
+      paddingVertical: 14,
+    },
+    titulo: { color: tema.textoPrincipal, fontSize: 20, fontWeight: '800' },
+    cerrar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 6 },
+    cerrarTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    contenido: { padding: espaciado.xl, paddingBottom: 8 },
+    seccion: {
+      color: tema.textoPrincipal,
+      fontSize: 15,
+      fontWeight: '800',
+      marginBottom: 8,
+      marginTop: espaciado.lg,
+    },
+    opciones: { flexDirection: 'row', gap: espaciado.sm },
+    opcionesEnvolventes: { flexDirection: 'row', flexWrap: 'wrap', gap: espaciado.sm },
+    opcion: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 46,
+      paddingHorizontal: espaciado.sm,
+    },
+    chip: {
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: 14,
+    },
+    opcionActiva: { backgroundColor: tema.exitoFondo, borderColor: tema.primario, borderWidth: 2 },
+    opcionTexto: { color: tema.textoPrincipal, ...tipografia.cuerpo, fontWeight: '700' },
+    clienteFila: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+      minHeight: 48,
+      paddingHorizontal: espaciado.md,
+    },
+    clienteTexto: { color: tema.textoPrincipal, flex: 1, fontSize: 15, fontWeight: '600' },
+    quitar: { color: tema.error, fontSize: 13, fontWeight: '700' },
+    fechas: { flexDirection: 'row', gap: 10 },
+    fechaBoton: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flex: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      minHeight: 54,
+      paddingHorizontal: espaciado.sm,
+    },
+    fechaTextoGrupo: { flex: 1 },
+    fechaEtiqueta: { color: tema.textoSecundario, fontSize: 11, fontWeight: '700' },
+    fechaValor: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '700', marginTop: 2 },
+    pie: {
+      borderTopColor: tema.borde,
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: 10,
+      padding: 14,
+    },
+    limpiar: {
+      alignItems: 'center',
+      borderColor: tema.primario,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 52,
+    },
+    limpiarTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    aplicar: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      flex: 1.4,
+      justifyContent: 'center',
+      minHeight: 52,
+    },
+    aplicarTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  });
+}

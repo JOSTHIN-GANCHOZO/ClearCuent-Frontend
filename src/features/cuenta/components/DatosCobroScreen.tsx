@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { router } from 'expo-router';
@@ -31,9 +31,13 @@ import {
   useCuentasCobroViewModel,
 } from '@/features/cuenta/hooks/useCuentasCobroViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { colores } from '@/shared/theme/colores';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type Errores = Partial<Record<CampoCuentaCobro, string>>;
+type EstilosDatosCobro = ReturnType<typeof crearEstilos>;
 
 const VACIO: DatosCuentaCobro = {
   banco: '',
@@ -49,6 +53,8 @@ const MAXIMOS = { banco: 120, tipoCuenta: 50, numeroCuenta: 80, titular: 160 } a
 // Solo online; la lista se lee de la copia local para los comprobantes.
 export function DatosCobroScreen() {
   const vm = useCuentasCobroViewModel();
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [modal, setModal] = useState<
     { modo: 'crear' } | { modo: 'editar'; cuenta: CuentaCobroLocal } | null
   >(null);
@@ -102,8 +108,13 @@ export function DatosCobroScreen() {
     [vm],
   );
 
+  if (vm.cargando && vm.cuentas.length === 0) {
+    return <CargaPantalla titulo="Cargando cuentas de cobro" />;
+  }
+
   return (
     <SafeAreaView edges={['top']} style={styles.seguro}>
+      <Halos />
       <View style={styles.encabezado}>
         <Pressable
           accessibilityLabel="Volver al perfil"
@@ -121,10 +132,10 @@ export function DatosCobroScreen() {
         </Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         {vm.sinConexion ? (
           <View style={styles.avisoSinConexion}>
-            <IconoLinea color={colores.advertencia} nombre="info" size={18} />
+            <IconoLinea color={tema.advertencia} nombre="info" size={18} />
             <Text style={styles.avisoSinConexionTexto}>
               Necesitas conexión para gestionar tus cuentas de cobro
             </Text>
@@ -160,7 +171,7 @@ export function DatosCobroScreen() {
 
         {vm.cargando ? (
           <View style={styles.estadoCentro}>
-            <ActivityIndicator color={colores.primario} />
+            <ActivityIndicator color={tema.primario} />
             <Text style={styles.estadoTexto}>Cargando cuentas…</Text>
           </View>
         ) : vm.sinCopia && vm.cuentas.length === 0 ? (
@@ -188,6 +199,7 @@ export function DatosCobroScreen() {
               <TarjetaCuenta
                 cuenta={cuenta}
                 deshabilitado={deshabilitadoGestion}
+                estilos={styles}
                 key={cuenta.id}
                 onEditar={() => setModal({ modo: 'editar', cuenta })}
                 onEliminar={() => confirmarEliminar(cuenta)}
@@ -203,7 +215,7 @@ export function DatosCobroScreen() {
           onPress={() => setModal({ modo: 'crear' })}
           style={[styles.botonAgregar, deshabilitadoAgregar && styles.deshabilitado]}
         >
-          <IconoLinea color={colores.superficie} nombre="mas" size={18} />
+          <IconoLinea color="#FFFFFF" nombre="mas" size={18} />
           <Text style={styles.botonAgregarTexto}>Agregar cuenta</Text>
         </Pressable>
         {alcanceMaximo ? (
@@ -220,6 +232,7 @@ export function DatosCobroScreen() {
       >
         {modal ? (
           <FormularioCuentaModal
+            estilos={styles}
             guardando={vm.guardando}
             inicial={inicial}
             key={modal.modo === 'editar' ? `editar-${modal.cuenta.id}` : 'crear'}
@@ -239,41 +252,44 @@ function TarjetaCuenta({
   deshabilitado,
   onEditar,
   onEliminar,
+  estilos,
 }: {
   cuenta: CuentaCobroLocal;
   deshabilitado: boolean;
   onEditar: () => void;
   onEliminar: () => void;
+  estilos: EstilosDatosCobro;
 }) {
+  const { tema } = useTema();
   return (
-    <View style={styles.tarjeta}>
-      <View style={styles.tarjetaCabecera}>
-        <View style={styles.tarjetaIcono}>
-          <IconoLinea color={colores.primario} nombre="wallet" size={20} />
+    <View style={estilos.tarjeta}>
+      <View style={estilos.tarjetaCabecera}>
+        <View style={estilos.tarjetaIcono}>
+          <IconoLinea color={tema.primario} nombre="wallet" size={20} />
         </View>
-        <View style={styles.tarjetaTituloTexto}>
-          <Text style={styles.tarjetaBanco}>{cuenta.banco}</Text>
-          <Text style={styles.tarjetaTipo}>{cuenta.tipoCuenta}</Text>
+        <View style={estilos.tarjetaTituloTexto}>
+          <Text style={estilos.tarjetaBanco}>{cuenta.banco}</Text>
+          <Text style={estilos.tarjetaTipo}>{cuenta.tipoCuenta}</Text>
         </View>
       </View>
-      <View style={styles.tarjetaDato}>
-        <Text style={styles.tarjetaEtiqueta}>Número de cuenta</Text>
-        <Text style={styles.tarjetaValor}>{cuenta.numeroCuenta}</Text>
+      <View style={estilos.tarjetaDato}>
+        <Text style={estilos.tarjetaEtiqueta}>Número de cuenta</Text>
+        <Text style={estilos.tarjetaValor}>{cuenta.numeroCuenta}</Text>
       </View>
-      <View style={styles.tarjetaDato}>
-        <Text style={styles.tarjetaEtiqueta}>Titular</Text>
-        <Text style={styles.tarjetaValor}>{cuenta.titular}</Text>
+      <View style={estilos.tarjetaDato}>
+        <Text style={estilos.tarjetaEtiqueta}>Titular</Text>
+        <Text style={estilos.tarjetaValor}>{cuenta.titular}</Text>
       </View>
-      <View style={styles.tarjetaAcciones}>
+      <View style={estilos.tarjetaAcciones}>
         <Pressable
           accessibilityLabel={`Editar cuenta ${cuenta.banco}`}
           accessibilityRole="button"
           accessibilityState={{ disabled: deshabilitado }}
           disabled={deshabilitado}
           onPress={onEditar}
-          style={({ pressed }) => [styles.accionBoton, pressed && styles.accionPresionada]}
+          style={({ pressed }) => [estilos.accionBoton, pressed && estilos.accionPresionada]}
         >
-          <Text style={[styles.accionTexto, deshabilitado && styles.accionDeshabilitada]}>Editar</Text>
+          <Text style={[estilos.accionTexto, deshabilitado && estilos.accionDeshabilitada]}>Editar</Text>
         </Pressable>
         <Pressable
           accessibilityLabel={`Eliminar cuenta ${cuenta.banco}`}
@@ -281,9 +297,9 @@ function TarjetaCuenta({
           accessibilityState={{ disabled: deshabilitado }}
           disabled={deshabilitado}
           onPress={onEliminar}
-          style={({ pressed }) => [styles.accionBoton, pressed && styles.accionPresionada]}
+          style={({ pressed }) => [estilos.accionBoton, pressed && estilos.accionPresionada]}
         >
-          <Text style={[styles.accionTextoError, deshabilitado && styles.accionDeshabilitada]}>
+          <Text style={[estilos.accionTextoError, deshabilitado && estilos.accionDeshabilitada]}>
             Eliminar
           </Text>
         </Pressable>
@@ -299,6 +315,7 @@ function FormularioCuentaModal({
   mensajeError,
   onGuardar,
   onCancelar,
+  estilos,
 }: {
   modo: 'crear' | 'editar';
   inicial: DatosCuentaCobro;
@@ -306,7 +323,9 @@ function FormularioCuentaModal({
   mensajeError?: string | null;
   onGuardar: (datos: DatosCuentaCobro) => void;
   onCancelar: () => void;
+  estilos: EstilosDatosCobro;
 }) {
+  const { tema } = useTema();
   const { control, getValues } = useForm<DatosCuentaCobro>({ defaultValues: inicial });
   const [errores, setErrores] = useState<Errores>({});
   const [intentado, setIntentado] = useState(false);
@@ -375,27 +394,27 @@ function FormularioCuentaModal({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.modalFondo}
+      style={estilos.modalFondo}
     >
       <TouchableWithoutFeedback accessible={false} onPress={Keyboard.dismiss}>
-        <View style={styles.modalLienzo}>
+        <View style={estilos.modalLienzo}>
           <TouchableWithoutFeedback accessible={false} onPress={() => undefined}>
-            <View accessibilityViewIsModal style={styles.modalTarjeta}>
-        <View style={styles.modalCabecera}>
-          <View style={styles.modalIcono}>
-            <IconoLinea color={colores.primario} nombre="wallet" size={20} />
+            <View accessibilityViewIsModal style={estilos.modalTarjeta}>
+        <View style={estilos.modalCabecera}>
+          <View style={estilos.modalIcono}>
+            <IconoLinea color={tema.primario} nombre="wallet" size={20} />
           </View>
-          <View style={styles.modalTituloTexto}>
-            <Text accessibilityRole="header" style={styles.modalTitulo}>
+          <View style={estilos.modalTituloTexto}>
+            <Text accessibilityRole="header" style={estilos.modalTitulo}>
               {modo === 'editar' ? 'Editar cuenta' : 'Agregar cuenta'}
             </Text>
-            <Text style={styles.modalSubtitulo}>
+            <Text style={estilos.modalSubtitulo}>
               Se incluirá en tus comprobantes y recordatorios.
             </Text>
           </View>
         </View>
         {mensajeError ? (
-          <Text accessibilityLiveRegion="assertive" style={styles.errorTexto}>
+          <Text accessibilityLiveRegion="assertive" style={estilos.errorTexto}>
             {mensajeError}
           </Text>
         ) : null}
@@ -403,9 +422,9 @@ function FormularioCuentaModal({
           keyboardShouldPersistTaps="handled"
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
-          style={styles.modalScroll}
+          style={estilos.modalScroll}
         >
-          <CampoTexto error={errores.banco} etiqueta="Banco" icono="wallet">
+          <CampoTexto error={errores.banco} estilos={estilos} etiqueta="Banco" icono="wallet">
             <Controller
               control={control}
               name="banco"
@@ -424,16 +443,16 @@ function FormularioCuentaModal({
                     validarCampo('banco', texto);
                   }}
                   placeholder="Ej. Banco Pichincha"
-                  placeholderTextColor={colores.textoApagado}
-                  style={styles.entrada}
+                  placeholderTextColor={tema.textoPlaceholder}
+                  style={estilos.entrada}
                   value={value}
                 />
               )}
             />
           </CampoTexto>
 
-          <View style={styles.grupo}>
-            <Text style={styles.etiqueta}>Tipo de cuenta</Text>
+          <View style={estilos.grupo}>
+            <Text style={estilos.etiqueta}>Tipo de cuenta</Text>
             <Controller
               control={control}
               name="tipoCuenta"
@@ -445,7 +464,7 @@ function FormularioCuentaModal({
                   <View
                     accessibilityLabel="Tipo de cuenta"
                     accessibilityRole="radiogroup"
-                    style={[styles.opciones, errores.tipoCuenta && styles.entradaError]}
+                    style={[estilos.opciones, errores.tipoCuenta && estilos.entradaError]}
                   >
                     {opciones.map((opcion) => {
                       const activa = value === opcion;
@@ -460,9 +479,9 @@ function FormularioCuentaModal({
                             onChange(opcion);
                             validarCampo('tipoCuenta', opcion);
                           }}
-                          style={[styles.opcion, activa && styles.opcionActiva]}
+                          style={[estilos.opcion, activa && estilos.opcionActiva]}
                         >
-                          <Text style={[styles.opcionTexto, activa && styles.opcionTextoActivo]}>
+                          <Text style={[estilos.opcionTexto, activa && estilos.opcionTextoActivo]}>
                             {opcion}
                           </Text>
                         </Pressable>
@@ -473,11 +492,11 @@ function FormularioCuentaModal({
               }}
             />
             {errores.tipoCuenta ? (
-              <Text style={styles.errorTexto}>{errores.tipoCuenta}</Text>
+              <Text style={estilos.errorTexto}>{errores.tipoCuenta}</Text>
             ) : null}
           </View>
 
-          <CampoTexto error={errores.numeroCuenta} etiqueta="Número de cuenta" icono="nota">
+          <CampoTexto error={errores.numeroCuenta} estilos={estilos} etiqueta="Número de cuenta" icono="nota">
             <Controller
               control={control}
               name="numeroCuenta"
@@ -496,15 +515,15 @@ function FormularioCuentaModal({
                     validarCampo('numeroCuenta', texto);
                   }}
                   placeholder="Ej. 0001234567"
-                  placeholderTextColor={colores.textoApagado}
-                  style={styles.entrada}
+                  placeholderTextColor={tema.textoPlaceholder}
+                  style={estilos.entrada}
                   value={value}
                 />
               )}
             />
           </CampoTexto>
 
-          <CampoTexto error={errores.titular} etiqueta="Titular" icono="usuario">
+          <CampoTexto error={errores.titular} estilos={estilos} etiqueta="Titular" icono="usuario">
             <Controller
               control={control}
               name="titular"
@@ -523,8 +542,8 @@ function FormularioCuentaModal({
                     validarCampo('titular', texto);
                   }}
                   placeholder="Ej. María González"
-                  placeholderTextColor={colores.textoApagado}
-                  style={styles.entrada}
+                  placeholderTextColor={tema.textoPlaceholder}
+                  style={estilos.entrada}
                   value={value}
                 />
               )}
@@ -532,26 +551,26 @@ function FormularioCuentaModal({
           </CampoTexto>
         </ScrollView>
 
-        <View style={styles.modalAcciones}>
+        <View style={estilos.modalAcciones}>
           <Pressable
             accessibilityRole="button"
             disabled={guardando}
             onPress={onCancelar}
-            style={[styles.botonSecundario, guardando && styles.deshabilitado]}
+            style={[estilos.botonSecundario, guardando && estilos.deshabilitado]}
           >
-            <Text style={styles.botonSecundarioTexto}>Cancelar</Text>
+            <Text style={estilos.botonSecundarioTexto}>Cancelar</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ busy: guardando, disabled: guardando }}
             disabled={guardando}
             onPress={enviar}
-            style={[styles.botonGuardar, guardando && styles.deshabilitado]}
+            style={[estilos.botonGuardar, guardando && estilos.deshabilitado]}
           >
             {guardando ? (
-              <ActivityIndicator color={colores.superficie} />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.botonGuardarTexto}>Guardar</Text>
+              <Text style={estilos.botonGuardarTexto}>Guardar</Text>
             )}
           </Pressable>
         </View>
@@ -568,209 +587,216 @@ function CampoTexto({
   error,
   icono,
   children,
+  estilos,
 }: {
   etiqueta: string;
   error?: string;
   icono: 'wallet' | 'catalogo' | 'nota' | 'usuario';
   children: React.ReactNode;
+  estilos: EstilosDatosCobro;
 }) {
+  const { tema } = useTema();
   return (
-    <View style={styles.grupo}>
-      <Text style={styles.etiqueta}>{etiqueta}</Text>
-      <View style={[styles.entradaContenedor, error && styles.entradaError]}>
-        <View style={styles.iconoCaja}>
-          <IconoLinea color={error ? colores.error : colores.textoSecundario} nombre={icono} size={18} />
+    <View style={estilos.grupo}>
+      <Text style={estilos.etiqueta}>{etiqueta}</Text>
+      <View style={[estilos.entradaContenedor, error && estilos.entradaError]}>
+        <View style={estilos.iconoCaja}>
+          <IconoLinea color={error ? tema.error : tema.textoSecundario} nombre={icono} size={18} />
         </View>
         {children}
       </View>
-      {error ? <Text style={styles.errorTexto}>{error}</Text> : null}
+      {error ? <Text style={estilos.errorTexto}>{error}</Text> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  encabezado: { paddingHorizontal: 20, paddingTop: 8 },
-  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  volverTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  titulo: { color: colores.verdeProfundo, fontSize: 27, fontWeight: '800', marginTop: 4 },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  contenido: { padding: 20, paddingBottom: 36 },
-  avisoSinConexion: {
-    alignItems: 'center',
-    backgroundColor: colores.advertenciaFondo,
-    borderRadius: 14,
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-    padding: 12,
-  },
-  avisoSinConexionTexto: { color: colores.advertencia, flex: 1, fontSize: 13, fontWeight: '600' },
-  aviso: { color: colores.textoSecundario, fontSize: 13, marginBottom: 12 },
-  errorTexto: { color: colores.error, fontSize: 13, marginTop: 6 },
-  estadoCentro: { alignItems: 'center', paddingVertical: 28 },
-  estadoTitulo: {
-    color: colores.verdeProfundo,
-    fontSize: 18,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  estadoTexto: {
-    color: colores.textoSecundario,
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  botonReintentar: {
-    alignItems: 'center',
-    borderColor: colores.primario,
-    borderRadius: 14,
-    borderWidth: 1,
-    justifyContent: 'center',
-    marginTop: 16,
-    minHeight: 44,
-    paddingHorizontal: 20,
-  },
-  botonReintentarTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  lista: { gap: 12 },
-  tarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-  },
-  tarjetaCabecera: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  tarjetaIcono: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 12,
-    height: 40,
-    justifyContent: 'center',
-    width: 40,
-  },
-  tarjetaTituloTexto: { flex: 1 },
-  tarjetaBanco: { color: colores.verdeProfundo, fontSize: 17, fontWeight: '800' },
-  tarjetaTipo: { color: colores.textoSecundario, fontSize: 13, marginTop: 2 },
-  tarjetaDato: { marginTop: 12 },
-  tarjetaEtiqueta: { color: colores.textoSecundario, fontSize: 12, fontWeight: '700' },
-  tarjetaValor: { color: colores.textoPrincipal, fontSize: 15, marginTop: 2 },
-  tarjetaAcciones: {
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 14,
-    paddingTop: 12,
-    gap: 8,
-  },
-  accionBoton: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 12 },
-  accionPresionada: { backgroundColor: colores.superficieSecundaria, borderRadius: 10 },
-  accionTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  accionTextoError: { color: colores.error, fontSize: 15, fontWeight: '700' },
-  accionDeshabilitada: { opacity: 0.45 },
-  botonAgregar: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 16,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    marginTop: 18,
-    minHeight: 54,
-  },
-  botonAgregarTexto: { color: colores.superficie, fontSize: 16, fontWeight: '800' },
-  deshabilitado: { opacity: 0.45 },
-  ayuda: {
-    color: colores.textoSecundario,
-    fontSize: 13,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  modalFondo: {
-    backgroundColor: 'rgba(18, 53, 43, 0.45)',
-    flex: 1,
-    padding: 16,
-  },
-  modalLienzo: { flex: 1, justifyContent: 'center' },
-  modalTarjeta: {
-    backgroundColor: colores.superficie,
-    borderRadius: 20,
-    maxHeight: '96%',
-    padding: 20,
-    width: '100%',
-  },
-  modalCabecera: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  modalIcono: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 12,
-    height: 40,
-    justifyContent: 'center',
-    width: 40,
-  },
-  modalTituloTexto: { flex: 1 },
-  modalTitulo: { color: colores.verdeProfundo, fontSize: 21, fontWeight: '800' },
-  modalSubtitulo: { color: colores.textoSecundario, fontSize: 12, marginTop: 2 },
-  modalScroll: { flexGrow: 0, flexShrink: 1, marginTop: 16 },
-  modalAcciones: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  botonSecundario: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 14,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 50,
-  },
-  botonSecundarioTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  botonGuardar: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 50,
-  },
-  botonGuardarTexto: { color: colores.superficie, fontSize: 15, fontWeight: '800' },
-  grupo: { marginBottom: 14 },
-  opciones: {
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 8,
-    padding: 6,
-  },
-  opcion: {
-    alignItems: 'center',
-    borderRadius: 10,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 44,
-  },
-  opcionActiva: { backgroundColor: colores.primario },
-  opcionTexto: { color: colores.textoSecundario, fontSize: 15, fontWeight: '700' },
-  opcionTextoActivo: { color: colores.superficie },
-  etiqueta: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '700', marginBottom: 7 },
-  entradaContenedor: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    minHeight: 52,
-    paddingLeft: 8,
-  },
-  iconoCaja: { alignItems: 'center', height: 36, justifyContent: 'center', width: 36 },
-  entrada: {
-    color: colores.textoPrincipal,
-    flex: 1,
-    fontSize: 16,
-    minHeight: 50,
-    paddingHorizontal: 8,
-  },
-  entradaError: { borderColor: colores.error },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    encabezado: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
+    volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5, marginTop: 4 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxhuge },
+    avisoSinConexion: {
+      alignItems: 'center',
+      backgroundColor: tema.advertenciaFondo,
+      borderRadius: radios.md,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      marginBottom: espaciado.md,
+      padding: espaciado.md,
+    },
+    avisoSinConexionTexto: { color: tema.advertencia, flex: 1, ...tipografia.cuerpo, fontWeight: '600' },
+    aviso: { color: tema.textoSecundario, ...tipografia.cuerpo, marginBottom: espaciado.md },
+    errorTexto: { color: tema.error, ...tipografia.cuerpo, marginTop: 6 },
+    estadoCentro: { alignItems: 'center', paddingVertical: espaciado.xxxl },
+    estadoTitulo: {
+      color: tema.textoPrincipal,
+      ...tipografia.subtitulo,
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    estadoTexto: {
+      color: tema.textoSecundario,
+      ...tipografia.cuerpo,
+      lineHeight: 21,
+      marginTop: espaciado.sm,
+      textAlign: 'center',
+    },
+    botonReintentar: {
+      alignItems: 'center',
+      borderColor: tema.primario,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      justifyContent: 'center',
+      marginTop: espaciado.lg,
+      minHeight: 44,
+      paddingHorizontal: espaciado.xl,
+    },
+    botonReintentarTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    lista: { gap: espaciado.md },
+    tarjeta: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      padding: espaciado.lg,
+    },
+    tarjetaCabecera: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    tarjetaIcono: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.sm,
+      height: 40,
+      justifyContent: 'center',
+      width: 40,
+    },
+    tarjetaTituloTexto: { flex: 1 },
+    tarjetaBanco: { color: tema.textoPrincipal, fontSize: 17, fontWeight: '800' },
+    tarjetaTipo: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
+    tarjetaDato: { marginTop: espaciado.md },
+    tarjetaEtiqueta: { color: tema.textoSecundario, fontSize: 12, fontWeight: '700' },
+    tarjetaValor: { color: tema.textoPrincipal, fontSize: 15, marginTop: 2 },
+    tarjetaAcciones: {
+      borderTopColor: tema.bordeSuave,
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'flex-end',
+      marginTop: 14,
+      paddingTop: 12,
+    },
+    accionBoton: { justifyContent: 'center', minHeight: 44, paddingHorizontal: espaciado.md },
+    accionPresionada: { backgroundColor: tema.superficieSecundaria, borderRadius: 10 },
+    accionTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    accionTextoError: { color: tema.error, fontSize: 15, fontWeight: '700' },
+    accionDeshabilitada: { opacity: 0.45 },
+    botonAgregar: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'center',
+      marginTop: espaciado.xl,
+      minHeight: 54,
+    },
+    botonAgregarTexto: { color: '#FFFFFF', ...tipografia.cuerpoGrande, fontWeight: '800' },
+    deshabilitado: { opacity: 0.45 },
+    ayuda: {
+      color: tema.textoSecundario,
+      ...tipografia.cuerpo,
+      marginTop: espaciado.sm,
+      textAlign: 'center',
+    },
+    modalFondo: {
+      backgroundColor: tema.overlay,
+      flex: 1,
+      padding: espaciado.lg,
+    },
+    modalLienzo: { flex: 1, justifyContent: 'center' },
+    modalTarjeta: {
+      backgroundColor: tema.superficie,
+      borderColor: tema.bordeSuave,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      maxHeight: '96%',
+      padding: espaciado.xl,
+      width: '100%',
+    },
+    modalCabecera: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    modalIcono: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.sm,
+      height: 40,
+      justifyContent: 'center',
+      width: 40,
+    },
+    modalTituloTexto: { flex: 1 },
+    modalTitulo: { color: tema.textoPrincipal, fontSize: 21, fontWeight: '800' },
+    modalSubtitulo: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
+    modalScroll: { flexGrow: 0, flexShrink: 1, marginTop: espaciado.lg },
+    modalAcciones: { flexDirection: 'row', gap: espaciado.md, marginTop: espaciado.xl },
+    botonSecundario: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieSecundaria,
+      borderRadius: radios.lg,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 50,
+    },
+    botonSecundarioTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    botonGuardar: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 50,
+    },
+    botonGuardarTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+    grupo: { marginBottom: 14 },
+    opciones: {
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      padding: 6,
+    },
+    opcion: {
+      alignItems: 'center',
+      borderRadius: 10,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+    },
+    opcionActiva: { backgroundColor: tema.primario },
+    opcionTexto: { color: tema.textoSecundario, fontSize: 15, fontWeight: '700' },
+    opcionTextoActivo: { color: '#FFFFFF' },
+    etiqueta: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '700', marginBottom: 7 },
+    entradaContenedor: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      minHeight: 52,
+      paddingLeft: 8,
+    },
+    iconoCaja: { alignItems: 'center', height: 36, justifyContent: 'center', width: 36 },
+    entrada: {
+      color: tema.textoPrincipal,
+      flex: 1,
+      fontSize: 16,
+      minHeight: 50,
+      paddingHorizontal: 8,
+    },
+    entradaError: { borderColor: tema.error },
+  });
+}

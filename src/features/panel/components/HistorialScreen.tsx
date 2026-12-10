@@ -1,9 +1,8 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { format, parseISO } from 'date-fns';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -20,9 +19,13 @@ import type {
 import { ESTADOS_VENTA } from '@/features/ventas/estadoVenta';
 import { useHistorialViewModel } from '@/features/panel/hooks/useHistorialViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { Halos } from '@/shared/components/ui/Fondo';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 const FILTROS: { clave: FiltroTipoMovimiento; etiqueta: string }[] = [
   { clave: 'todos', etiqueta: 'Todos' },
@@ -46,7 +49,14 @@ function estadoMovimiento(movimiento: MovimientoHistorial): string {
   return ESTADOS_VENTA[movimiento.estado as keyof typeof ESTADOS_VENTA]?.texto ?? movimiento.estado;
 }
 
-function FilaMovimiento({ movimiento }: { movimiento: MovimientoHistorial }) {
+function FilaMovimiento({
+  movimiento,
+  estilos,
+}: {
+  movimiento: MovimientoHistorial;
+  estilos: ReturnType<typeof crearEstilos>;
+}) {
+  const { tema } = useTema();
   const esVenta = movimiento.tipo === 'venta';
   const abrir = () => {
     router.push(
@@ -54,42 +64,53 @@ function FilaMovimiento({ movimiento }: { movimiento: MovimientoHistorial }) {
     );
   };
   return (
-    <View style={styles.movimiento}>
+    <View style={[estilos.movimiento, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
       <Pressable
         accessibilityLabel={`${esVenta ? 'Venta' : 'Abono'} de ${movimiento.clienteNombre}, ${formatearFechaVisible(movimiento.fecha)}, ${formatearDinero(movimiento.importe)}, ${estadoMovimiento(movimiento)}`}
         accessibilityRole="button"
         onPress={abrir}
-        style={({ pressed }) => [styles.movPrincipal, pressed && styles.movPresionado]}
+        style={({ pressed }) => [
+          estilos.movPrincipal,
+          pressed && { backgroundColor: tema.superficieSecundaria },
+        ]}
       >
-        <View style={[styles.iconoBurbuja, !esVenta && styles.iconoBurbujaAbono]}>
+        <View
+          style={[
+            estilos.iconoBurbuja,
+            { backgroundColor: esVenta ? tema.exitoFondo : tema.informacionFondo },
+          ]}
+        >
           <IconoLinea
-            color={esVenta ? colores.primario : colores.informacion}
+            color={esVenta ? tema.primario : tema.informacion}
             nombre={esVenta ? 'venta' : 'abono'}
             size={18}
           />
         </View>
-        <View style={styles.movTexto}>
-          <Text numberOfLines={1} style={styles.movCliente}>
+        <View style={estilos.movTexto}>
+          <Text numberOfLines={1} style={[estilos.movCliente, { color: tema.textoPrincipal }]}>
             {movimiento.clienteNombre}
           </Text>
-          <Text style={styles.movMeta}>
+          <Text style={[estilos.movMeta, { color: tema.textoSecundario }]}>
             {esVenta ? 'Venta' : 'Abono'} · {formatearFechaVisible(movimiento.fecha)}
           </Text>
-          <View style={styles.movEstadoFila}>
+          <View style={estilos.movEstadoFila}>
             <View
-              style={[styles.estadoChip, movimiento.esAnulado && styles.estadoChipAnulado]}
+              style={[
+                estilos.estadoChip,
+                { backgroundColor: movimiento.esAnulado ? tema.superficieSecundaria : tema.exitoFondo },
+              ]}
             >
               <Text
                 style={[
-                  styles.estadoChipTexto,
-                  movimiento.esAnulado && styles.estadoChipTextoAnulado,
+                  estilos.estadoChipTexto,
+                  { color: movimiento.esAnulado ? tema.textoSecundario : tema.primario },
                 ]}
               >
                 {estadoMovimiento(movimiento)}
               </Text>
             </View>
             {movimiento.codigoComprobante || movimiento.codigoProvisional ? (
-              <Text style={styles.codigoTexto}>
+              <Text style={[estilos.codigoTexto, { color: tema.textoApagado }]}>
                 {movimiento.codigoComprobante ?? movimiento.codigoProvisional}
               </Text>
             ) : null}
@@ -97,9 +118,15 @@ function FilaMovimiento({ movimiento }: { movimiento: MovimientoHistorial }) {
         </View>
         <Text
           style={[
-            styles.movImporte,
-            !esVenta && styles.movImporteAbono,
-            movimiento.esAnulado && styles.movImporteAnulado,
+            estilos.movImporte,
+            {
+              color: movimiento.esAnulado
+                ? tema.textoApagado
+                : esVenta
+                  ? tema.textoPrincipal
+                  : tema.informacion,
+            },
+            movimiento.esAnulado && estilos.movImporteAnulado,
           ]}
         >
           {formatearDinero(movimiento.importe)}
@@ -111,10 +138,14 @@ function FilaMovimiento({ movimiento }: { movimiento: MovimientoHistorial }) {
           accessibilityLabel={`Ver comprobante de la venta de ${movimiento.clienteNombre}`}
           accessibilityRole="button"
           onPress={() => router.push(`/ventas/${movimiento.ventaId}/comprobante` as never)}
-          style={({ pressed }) => [styles.comprobante, pressed && styles.comprobantePresionado]}
+          style={({ pressed }) => [
+            estilos.comprobante,
+            { borderTopColor: tema.borde },
+            pressed && { backgroundColor: tema.superficieSecundaria },
+          ]}
         >
-          <IconoLinea color={colores.primario} nombre="nota" size={16} />
-          <Text style={styles.comprobanteTexto}>Ver comprobante</Text>
+          <IconoLinea color={tema.primario} nombre="nota" size={16} />
+          <Text style={[estilos.comprobanteTexto, { color: tema.primario }]}>Ver comprobante</Text>
         </Pressable>
       ) : null}
     </View>
@@ -124,37 +155,47 @@ function FilaMovimiento({ movimiento }: { movimiento: MovimientoHistorial }) {
 // RF-35: historial consolidado con filtro por tipo y rango de fechas.
 export function HistorialScreen() {
   const vm = useHistorialViewModel();
+  const { tema } = useTema();
+  const estilos = useMemo(() => crearEstilos(tema), [tema]);
   const [mostrarDesde, setMostrarDesde] = useState(false);
   const [mostrarHasta, setMostrarHasta] = useState(false);
 
+  if (vm.cargando && vm.movimientos.length === 0) {
+    return <CargaPantalla titulo="Cargando historial" />;
+  }
+
   return (
-    <SafeAreaView style={styles.segura}>
-      <View style={styles.cabecera}>
+    <SafeAreaView style={estilos.segura}>
+      <Halos />
+      <View style={estilos.cabecera}>
         <Pressable
           accessibilityLabel="Volver al panel"
           accessibilityRole="button"
           onPress={() => router.back()}
-          style={styles.volver}
+          style={({ pressed }) => [estilos.volver, pressed && estilos.volverPresionado]}
         >
-          <Text style={styles.volverTexto}>‹ Panel</Text>
+          <View style={estilos.volverIcono}>
+            <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+          </View>
+          <Text style={estilos.volverTexto}>Panel</Text>
         </Pressable>
-        <View style={styles.tituloGrupo}>
-          <View style={styles.riel} />
-          <View style={styles.tituloTexto}>
-            <Text accessibilityRole="header" style={styles.titulo}>
+        <View style={estilos.tituloGrupo}>
+          <IconoLinea color={tema.primario} nombre="reloj" size={23} />
+          <View style={estilos.tituloTexto}>
+            <Text accessibilityRole="header" style={estilos.titulo}>
               Historial
             </Text>
-            <Text style={styles.subtitulo}>Ventas y abonos de tu negocio</Text>
+            <Text style={estilos.subtitulo}>Ventas y abonos de tu negocio</Text>
           </View>
         </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.contenido}
+        contentContainerStyle={estilos.contenido}
         showsVerticalScrollIndicator={false}
       >
         <ScrollView
-          contentContainerStyle={styles.filtros}
+          contentContainerStyle={estilos.filtros}
           horizontal
           showsHorizontalScrollIndicator={false}
         >
@@ -168,12 +209,15 @@ export function HistorialScreen() {
                 key={clave}
                 onPress={() => vm.cambiarTipo(clave)}
                 style={({ pressed }) => [
-                  styles.chip,
-                  activo && styles.chipActivo,
-                  pressed && styles.chipPresionado,
+                  estilos.chip,
+                  {
+                    backgroundColor: activo ? tema.primario : tema.vidrio,
+                    borderColor: activo ? 'transparent' : tema.vidrioBorde,
+                  },
+                  pressed && { opacity: 0.85 },
                 ]}
               >
-                <Text style={[styles.chipTexto, activo && styles.chipTextoActivo]}>
+                <Text style={[estilos.chipTexto, { color: activo ? '#FFFFFF' : tema.textoPrincipal }]}>
                   {etiqueta}
                 </Text>
               </Pressable>
@@ -181,24 +225,32 @@ export function HistorialScreen() {
           })}
         </ScrollView>
 
-        <View style={styles.rango}>
+        <View style={estilos.rango}>
           <Pressable
             accessibilityLabel="Elegir fecha desde"
             accessibilityRole="button"
             onPress={() => setMostrarDesde(true)}
-            style={styles.rangoBoton}
+            style={({ pressed }) => [
+              estilos.rangoBoton,
+              { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+              pressed && { opacity: 0.85 },
+            ]}
           >
-            <Text style={styles.rangoEtiqueta}>Desde</Text>
-            <Text style={styles.rangoValor}>{fechaCorta(vm.rango.desde)}</Text>
+            <Text style={[estilos.rangoEtiqueta, { color: tema.textoSecundario }]}>Desde</Text>
+            <Text style={[estilos.rangoValor, { color: tema.textoPrincipal }]}>{fechaCorta(vm.rango.desde)}</Text>
           </Pressable>
           <Pressable
             accessibilityLabel="Elegir fecha hasta"
             accessibilityRole="button"
             onPress={() => setMostrarHasta(true)}
-            style={styles.rangoBoton}
+            style={({ pressed }) => [
+              estilos.rangoBoton,
+              { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+              pressed && { opacity: 0.85 },
+            ]}
           >
-            <Text style={styles.rangoEtiqueta}>Hasta</Text>
-            <Text style={styles.rangoValor}>{fechaCorta(vm.rango.hasta)}</Text>
+            <Text style={[estilos.rangoEtiqueta, { color: tema.textoSecundario }]}>Hasta</Text>
+            <Text style={[estilos.rangoValor, { color: tema.textoPrincipal }]}>{fechaCorta(vm.rango.hasta)}</Text>
           </Pressable>
         </View>
 
@@ -226,181 +278,162 @@ export function HistorialScreen() {
         ) : null}
 
         {vm.errorRango ? (
-          <View accessibilityLiveRegion="polite" style={styles.avisoRango}>
-            <Text style={styles.avisoRangoTexto}>
+          <View
+            accessibilityLiveRegion="polite"
+            style={[estilos.avisoRango, { backgroundColor: tema.advertenciaFondo, borderLeftColor: tema.advertencia }]}
+          >
+            <Text style={[estilos.avisoRangoTexto, { color: tema.advertencia }]}>
               La fecha inicial no puede ser posterior a la final.
             </Text>
           </View>
         ) : null}
 
         {vm.cargando ? (
-          <Text accessibilityLiveRegion="polite" style={styles.cargando}>
+          <Text accessibilityLiveRegion="polite" style={[estilos.cargando, { color: tema.textoSecundario }]}>
             Cargando historial…
           </Text>
         ) : null}
 
         {vm.error ? (
-          <View style={styles.bloqueError}>
-            <Text accessibilityLiveRegion="assertive" style={styles.error}>
+          <View style={[estilos.bloqueError, { backgroundColor: tema.errorFondo, borderLeftColor: tema.error }]}>
+            <Text accessibilityLiveRegion="assertive" style={[estilos.error, { color: tema.error }]}>
               No pudimos cargar el historial.
             </Text>
             <Pressable
               accessibilityRole="button"
               onPress={() => void vm.cargar()}
-              style={styles.reintentar}
+              style={estilos.reintentar}
             >
-              <Text style={styles.reintentarTexto}>Reintentar</Text>
+              <Text style={[estilos.reintentarTexto, { color: tema.error }]}>Reintentar</Text>
             </Pressable>
           </View>
         ) : null}
 
         {!vm.error && !vm.cargando && vm.movimientos.length === 0 ? (
-          <View style={styles.vacio}>
-            <Text style={styles.vacioTexto}>No hay movimientos en este rango.</Text>
-          </View>
+          <EstadoVacio
+            descripcion="Prueba con otro rango de fechas o tipo de movimiento."
+            icono="reloj"
+            titulo="No hay movimientos en este rango."
+          />
         ) : null}
 
         {vm.movimientos.map((movimiento) => (
-          <FilaMovimiento key={`${movimiento.tipo}-${movimiento.id}`} movimiento={movimiento} />
+          <FilaMovimiento
+            estilos={estilos}
+            key={`${movimiento.tipo}-${movimiento.id}`}
+            movimiento={movimiento}
+          />
         ))}
 
-        {vm.cargando && vm.movimientos.length === 0 ? (
-          <ActivityIndicator color={colores.primario} style={styles.indicador} />
-        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  cabecera: { paddingHorizontal: 22, paddingTop: 8 },
-  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  volverTexto: { color: colores.primario, fontWeight: '700' },
-  tituloGrupo: { alignItems: 'center', flexDirection: 'row', marginTop: 2 },
-  riel: {
-    backgroundColor: colores.esmeralda,
-    borderRadius: 3,
-    height: 44,
-    marginRight: 12,
-    width: 5,
-  },
-  tituloTexto: { flex: 1 },
-  titulo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800' },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  contenido: { paddingBottom: 32, paddingHorizontal: 22, paddingTop: 16 },
-  filtros: { gap: 8, paddingRight: 8 },
-  chip: {
-    borderColor: colores.borde,
-    borderRadius: 999,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 44,
-    paddingHorizontal: 16,
-  },
-  chipActivo: { backgroundColor: colores.primario, borderColor: colores.primario },
-  chipPresionado: { backgroundColor: colores.superficieSecundaria },
-  chipTexto: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '600' },
-  chipTextoActivo: { color: colores.superficie },
-  rango: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  rangoBoton: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flex: 1,
-    justifyContent: 'center',
-    minHeight: 56,
-    paddingHorizontal: 14,
-  },
-  rangoEtiqueta: { color: colores.textoSecundario, fontSize: 12, fontWeight: '600' },
-  rangoValor: { color: colores.textoPrincipal, fontSize: 16, fontWeight: '700', marginTop: 2 },
-  avisoRango: {
-    backgroundColor: colores.advertenciaFondo,
-    borderLeftColor: colores.advertencia,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    marginTop: 12,
-    padding: 12,
-  },
-  avisoRangoTexto: { color: colores.advertencia, fontSize: 13, fontWeight: '600' },
-  cargando: { color: colores.textoSecundario, fontSize: 12, marginTop: 12 },
-  indicador: { marginTop: 20 },
-  bloqueError: {
-    backgroundColor: colores.errorFondo,
-    borderLeftColor: colores.error,
-    borderLeftWidth: 4,
-    borderRadius: 14,
-    marginTop: 14,
-    padding: 14,
-  },
-  error: { color: colores.error, fontWeight: '700' },
-  reintentar: { alignSelf: 'flex-start', justifyContent: 'center', marginTop: 6, minHeight: 44 },
-  reintentarTexto: { color: colores.error, fontWeight: '700' },
-  vacio: { alignItems: 'center', paddingVertical: 40 },
-  vacioTexto: { color: colores.textoSecundario, textAlign: 'center' },
-  movimiento: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    elevation: 2,
-    marginTop: 12,
-    overflow: 'hidden',
-    shadowColor: colores.verdeProfundo,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-  },
-  movPrincipal: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    padding: 14,
-  },
-  movPresionado: { backgroundColor: colores.superficieSecundaria },
-  iconoBurbuja: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 12,
-    height: 40,
-    justifyContent: 'center',
-    width: 40,
-  },
-  iconoBurbujaAbono: { backgroundColor: colores.informacionFondo },
-  movTexto: { flex: 1 },
-  movCliente: { color: colores.verdeProfundo, fontSize: 15, fontWeight: '800' },
-  movMeta: { color: colores.textoSecundario, fontSize: 12, marginTop: 2 },
-  movEstadoFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 6 },
-  estadoChip: {
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  estadoChipAnulado: { backgroundColor: colores.superficieSecundaria },
-  estadoChipTexto: { color: colores.primario, fontSize: 11, fontWeight: '700' },
-  estadoChipTextoAnulado: { color: colores.textoSecundario },
-  codigoTexto: { color: colores.textoApagado, fontSize: 11, fontWeight: '600' },
-  movImporte: {
-    color: colores.verdeProfundo,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  movImporteAbono: { color: colores.informacion },
-  movImporteAnulado: {
-    color: colores.textoApagado,
-    textDecorationLine: 'line-through',
-  },
-  comprobante: {
-    alignItems: 'center',
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    flexDirection: 'row',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-  },
-  comprobantePresionado: { backgroundColor: colores.superficieSecundaria },
-  comprobanteTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
-});
+function crearEstilos(tema: PaletaTema) {
+  const sombra = sombras(tema);
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.72 },
+    volverIcono: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, marginTop: 2 },
+    tituloTexto: { flex: 1 },
+    titulo: { color: tema.textoPrincipal, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    contenido: { paddingBottom: espaciado.xxhuge, paddingHorizontal: espaciado.xl, paddingTop: espaciado.lg },
+    filtros: { gap: espaciado.sm, paddingRight: espaciado.sm },
+    chip: {
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: espaciado.lg,
+    },
+    chipTexto: { ...tipografia.cuerpo, fontWeight: '600' },
+    rango: { flexDirection: 'row', gap: 10, marginTop: espaciado.md },
+    rangoBoton: {
+      borderRadius: radios.md,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 56,
+      paddingHorizontal: 14,
+    },
+    rangoEtiqueta: { fontSize: 12, fontWeight: '600' },
+    rangoValor: { ...tipografia.cuerpoGrande, fontWeight: '700', marginTop: 2 },
+    avisoRango: {
+      borderRadius: radios.md,
+      borderLeftWidth: 4,
+      marginTop: espaciado.md,
+      padding: espaciado.md,
+    },
+    avisoRangoTexto: { ...tipografia.cuerpo, fontWeight: '600' },
+    cargando: { fontSize: 12, marginTop: espaciado.md },
+    indicador: { marginTop: espaciado.xl },
+    bloqueError: {
+      borderRadius: radios.lg,
+      borderLeftWidth: 4,
+      marginTop: 14,
+      padding: 14,
+    },
+    error: { fontWeight: '700' },
+    reintentar: { alignSelf: 'flex-start', justifyContent: 'center', marginTop: 6, minHeight: 44 },
+    reintentarTexto: { fontWeight: '700' },
+    movimiento: {
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      marginTop: espaciado.md,
+      overflow: 'hidden',
+      ...sombra.suave,
+    },
+    movPrincipal: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.md,
+      padding: 14,
+    },
+    iconoBurbuja: {
+      alignItems: 'center',
+      borderRadius: radios.sm,
+      height: 40,
+      justifyContent: 'center',
+      width: 40,
+    },
+    movTexto: { flex: 1 },
+    movCliente: { ...tipografia.cuerpoGrande, fontWeight: '800' },
+    movMeta: { fontSize: 12, marginTop: 2 },
+    movEstadoFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm, marginTop: 6 },
+    estadoChip: {
+      borderRadius: radios.pill,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    estadoChipTexto: { fontSize: 11, fontWeight: '700' },
+    codigoTexto: { fontSize: 11, fontWeight: '600' },
+    movImporte: { ...tipografia.cuerpo, fontWeight: '800' },
+    movImporteAnulado: { textDecorationLine: 'line-through' },
+    comprobante: {
+      alignItems: 'center',
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 14,
+    },
+    comprobanteTexto: { ...tipografia.cuerpo, fontWeight: '700' },
+  });
+}

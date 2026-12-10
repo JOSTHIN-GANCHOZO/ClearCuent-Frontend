@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
 import { Controller, type UseFormReturn } from 'react-hook-form';
 import {
   AccessibilityInfo,
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Keyboard,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +22,7 @@ import {
   Text,
   TextInput,
   View,
+  findNodeHandle,
   type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,10 +52,15 @@ import type {
 } from '@/services/auth.service';
 import { IconoCandado } from '@/shared/components/IconoCandado';
 import { IconoCorreo } from '@/shared/components/IconoCorreo';
+import { IconoLinea } from '@/shared/components/IconoLinea';
 import { IconoNegocio } from '@/shared/components/IconoNegocio';
 import { IconoOjo } from '@/shared/components/IconoOjo';
 import { IconoUsuario } from '@/shared/components/IconoUsuario';
-import { colores } from '@/shared/theme/colores';
+import { Degradado } from '@/shared/components/ui/Degradado';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { OndasFondo } from '@/shared/components/ui/Ondas';
+import { useTema } from '@/shared/theme/TemaContext';
+import { type PaletaTema } from '@/shared/theme/tema';
 
 type RegistroScreenProps = {
   onExito: () => void;
@@ -156,18 +172,18 @@ function resolverEstadoCampo(
   return 'reposo';
 }
 
-function colorIconoGuia(estado: EstadoCampo): string {
+function colorIconoGuia(estado: EstadoCampo, tema: PaletaTema): string {
   switch (estado) {
     case 'deshabilitado':
-      return colores.textoApagado;
+      return tema.textoApagado;
     case 'error':
-      return colores.error;
+      return tema.error;
     case 'foco':
-      return colores.primario;
+      return tema.primario;
     case 'exito':
-      return colores.exito;
+      return tema.exito;
     default:
-      return colores.textoSecundario;
+      return tema.textoSecundario;
   }
 }
 
@@ -225,6 +241,8 @@ type CasillaProps = {
 };
 
 function Casilla({ deshabilitado, etiqueta, marcada, mensajeError, onAlternar }: CasillaProps) {
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   return (
     <View>
       <Pressable
@@ -251,8 +269,12 @@ function Casilla({ deshabilitado, etiqueta, marcada, mensajeError, onAlternar }:
 }
 
 function RegistroProgreso({ paso }: { paso: PasoRegistro }) {
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const indice = PASOS.findIndex((item) => item.id === paso);
   const actual = PASOS[indice];
+
+  const progreso = PASOS.length > 1 ? indice / (PASOS.length - 1) : 0;
 
   return (
     <View
@@ -260,41 +282,40 @@ function RegistroProgreso({ paso }: { paso: PasoRegistro }) {
       accessibilityLabel={`Paso ${indice + 1} de 3, ${actual?.etiqueta ?? ''}`}
       style={styles.progreso}
     >
-      <View style={styles.progresoFila}>
-        {PASOS.map((item, posicion) => {
-          const completado = posicion < indice;
-          const esActual = posicion === indice;
-          return (
-            <View key={item.id} style={styles.progresoPaso}>
-              <View
-                style={[
-                  styles.progresoHito,
-                  completado && styles.progresoHitoCompletado,
-                  esActual && styles.progresoHitoActual,
-                ]}
-              >
-                <Text
+      <View style={styles.timeline}>
+        <View style={styles.timelineTrack}>
+          <View style={[styles.timelineFill, { width: `${progreso * 100}%` }]} />
+        </View>
+        <View style={styles.timelinePuntos}>
+          {PASOS.map((item, posicion) => {
+            const completado = posicion < indice;
+            const esActual = posicion === indice;
+            return (
+              <View key={item.id} style={styles.timelinePaso}>
+                <View
                   style={[
-                    styles.progresoNumero,
-                    completado && styles.progresoNumeroCompletado,
-                    esActual && styles.progresoNumeroActual,
+                    styles.punto,
+                    completado && styles.puntoCompletado,
+                    esActual && styles.puntoActual,
                   ]}
                 >
-                  {completado ? '✓' : posicion + 1}
+                  {completado ? (
+                    <IconoLinea color="#FFFFFF" nombre="check" size={10} />
+                  ) : null}
+                </View>
+                <Text
+                  style={[
+                    styles.progresoTexto,
+                    completado && styles.progresoTextoCompletado,
+                    esActual && styles.progresoTextoActual,
+                  ]}
+                >
+                  {item.etiqueta}
                 </Text>
               </View>
-              <Text
-                style={[
-                  styles.progresoTexto,
-                  completado && styles.progresoTextoCompletado,
-                  esActual && styles.progresoTextoActual,
-                ]}
-              >
-                {item.etiqueta}
-              </Text>
-            </View>
-          );
-        })}
+            );
+          })}
+        </View>
       </View>
       <Text style={styles.progresoDetalle}>Paso {indice + 1} de 3</Text>
     </View>
@@ -317,6 +338,9 @@ function PasoCorreo({
   enviar,
 }: PasoCorreoProps) {
   const [enfocado, setEnfocado] = useState(false);
+  const [conTexto, setConTexto] = useState(false);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const {
     control,
     formState: { errors },
@@ -326,15 +350,14 @@ function PasoCorreo({
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.tituloPaso}>
+      <Text accessibilityRole="header" style={styles.tituloPasoCentrado}>
         Primero, verifica tu correo
       </Text>
-      <Text style={styles.detallePaso}>
+      <Text style={styles.detallePasoCentrado}>
         Te enviaremos un código para confirmar que el correo es tuyo.
       </Text>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Correo</Text>
         <Controller
           control={control}
           name="correo"
@@ -347,7 +370,7 @@ function PasoCorreo({
                 estadoCampo === 'deshabilitado' && styles.campoDeshabilitado,
               ]}
             >
-              <IconoCorreo color={colorIconoGuia(estadoCampo)} style={styles.iconoGuia} />
+              <IconoCorreo color={colorIconoGuia(estadoCampo, tema)} style={styles.iconoGuia} />
               <TextInput
                 accessibilityHint={errors.correo?.message ?? 'Ingresa el correo de tu cuenta.'}
                 accessibilityLabel="Correo"
@@ -360,14 +383,32 @@ function PasoCorreo({
                   onBlur();
                   setEnfocado(false);
                 }}
-                onChangeText={onChange}
+                onChangeText={(texto) => {
+                  onChange(texto);
+                  setConTexto(texto.length > 0);
+                }}
                 onFocus={() => setEnfocado(true)}
                 placeholder="tucorreo@ejemplo.com"
-                placeholderTextColor={colores.textoSecundario}
+                placeholderTextColor={tema.textoPlaceholder}
                 returnKeyType="done"
                 style={styles.campoTexto}
                 value={value}
               />
+              {enfocado || conTexto ? (
+                <View
+                  pointerEvents="none"
+                  style={[styles.etiquetaFlotante, { backgroundColor: tema.superficie }]}
+                >
+                  <Text
+                    style={[
+                      styles.etiquetaFlotanteTexto,
+                      { color: estadoCampo === 'error' ? tema.error : tema.primario },
+                    ]}
+                  >
+                    Correo
+                  </Text>
+                </View>
+              ) : null}
             </View>
           )}
         />
@@ -389,7 +430,8 @@ function PasoCorreo({
           pressed && !procesando && !esperaActiva && styles.botonPresionado,
         ]}
       >
-        {procesando ? <ActivityIndicator color={colores.superficie} size="small" /> : null}
+        <Degradado fin={tema.heroFin} inicio={tema.heroInicio} medio={tema.primario} />
+        {procesando ? <ActivityIndicator color="#FFFFFF" size="small" /> : null}
         <Text style={styles.botonPrincipalTexto}>{etiquetaBoton}</Text>
       </Pressable>
     </>
@@ -407,6 +449,7 @@ type PasoCodigoProps = {
   verificar: () => void;
   reenviar: () => void;
   usarOtroCorreo: () => void;
+  scrollRef?: RefObject<ScrollViewInstance | null>;
 };
 
 function PasoCodigo({
@@ -420,13 +463,31 @@ function PasoCodigo({
   verificar,
   reenviar,
   usarOtroCorreo,
+  scrollRef,
 }: PasoCodigoProps) {
   const [enfocado, setEnfocado] = useState(false);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
+  const montadoRef = useRef(true);
+
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
+
+  // Al escribir el código, sube el formulario para dejar visibles los botones.
+  const mostrarAcciones = () => {
+    requestAnimationFrame(() => scrollRef?.current?.scrollToEnd({ animated: true }));
+    setTimeout(() => {
+      if (montadoRef.current) scrollRef?.current?.scrollToEnd({ animated: true });
+    }, 280);
+  };
   const {
     control,
     formState: { errors },
   } = form;
-  const estadoCampo = resolverEstadoCampo(procesando, Boolean(errors.codigo), enfocado);
   const etiquetaVerificar =
     accionEnCurso === 'confirmar' ? 'Verificando código…' : 'Verificar código';
   const etiquetaReenviar =
@@ -439,51 +500,69 @@ function PasoCodigo({
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.tituloPaso}>
+      <Text accessibilityRole="header" style={styles.tituloPasoCentrado}>
         Revisa tu correo
       </Text>
-      <Text style={styles.detallePaso}>
+      <Text style={styles.detallePasoCentrado}>
         Ingresa el código de 6 dígitos que enviamos a {correo}.
       </Text>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Código de 6 dígitos</Text>
         <Controller
           control={control}
           name="codigo"
-          render={({ field: { onBlur, onChange, value } }) => (
-            <View
-              style={[
-                styles.campo,
-                estadoCampo === 'foco' && styles.campoFoco,
-                estadoCampo === 'error' && styles.campoError,
-                estadoCampo === 'deshabilitado' && styles.campoDeshabilitado,
-              ]}
-            >
-              <IconoCandado color={colorIconoGuia(estadoCampo)} style={styles.iconoGuia} />
-              <TextInput
-                accessibilityHint={errors.codigo?.message ?? 'Ingresa el código de 6 dígitos.'}
-                accessibilityLabel="Código de 6 dígitos"
-                accessibilityState={{ disabled: procesando }}
-                autoCapitalize="none"
-                editable={!procesando}
-                inputMode="numeric"
-                keyboardType="number-pad"
-                maxLength={6}
-                onBlur={() => {
-                  onBlur();
-                  setEnfocado(false);
-                }}
-                onChangeText={(texto) => onChange(texto.replace(/\D/g, '').slice(0, 6))}
-                onFocus={() => setEnfocado(true)}
-                placeholder="000000"
-                placeholderTextColor={colores.textoSecundario}
-                returnKeyType="done"
-                style={[styles.campoTexto, styles.campoCodigo]}
-                value={value}
-              />
-            </View>
-          )}
+          render={({ field: { onBlur, onChange, value } }) => {
+            const digitos = (value ?? '').padEnd(6, ' ').split('').slice(0, 6);
+            return (
+              <View style={styles.codigoGrupo}>
+                <View style={styles.codigoCajas}>
+                  {digitos.map((digito, indice) => {
+                    const activa = enfocado && indice === Math.min((value ?? '').length, 5);
+                    return (
+                      <View
+                        key={`casilla-${indice}`}
+                        style={[
+                          styles.codigoCaja,
+                          activa && styles.codigoCajaActiva,
+                          errors.codigo && styles.codigoCajaError,
+                          procesando && styles.campoDeshabilitado,
+                        ]}
+                      >
+                        <Text style={styles.codigoDigito}>{digito.trim()}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+                <TextInput
+                  accessibilityHint={errors.codigo?.message ?? 'Ingresa el código de 6 dígitos.'}
+                  accessibilityLabel="Código de 6 dígitos"
+                  accessibilityState={{ disabled: procesando }}
+                  autoCapitalize="none"
+                  autoComplete="one-time-code"
+                  caretHidden
+                  editable={!procesando}
+                  inputMode="numeric"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  onBlur={() => {
+                    onBlur();
+                    setEnfocado(false);
+                  }}
+                  onChangeText={(texto) => {
+                    const limpio = texto.replace(/\D/g, '').slice(0, 6);
+                    onChange(limpio);
+                  }}
+                  onFocus={() => {
+                    setEnfocado(true);
+                    mostrarAcciones();
+                  }}
+                  returnKeyType="done"
+                  style={styles.codigoOculto}
+                  value={value}
+                />
+              </View>
+            );
+          }}
         />
         {errors.codigo?.message ? (
           <Text accessibilityLiveRegion="polite" style={styles.errorCampo}>
@@ -504,8 +583,9 @@ function PasoCodigo({
           pressed && !procesando && !esperaActiva && styles.botonPresionado,
         ]}
       >
+        <Degradado fin={tema.heroFin} inicio={tema.heroInicio} medio={tema.primario} />
         {procesando && accionEnCurso === 'confirmar' ? (
-          <ActivityIndicator color={colores.superficie} size="small" />
+          <ActivityIndicator color="#FFFFFF" size="small" />
         ) : null}
         <Text style={styles.botonPrincipalTexto}>{etiquetaVerificar}</Text>
       </Pressable>
@@ -521,7 +601,7 @@ function PasoCodigo({
         ]}
       >
         {procesando && accionEnCurso === 'reenviar' ? (
-          <ActivityIndicator color={colores.primario} size="small" />
+          <ActivityIndicator color={tema.primario} size="small" />
         ) : null}
         <Text
           style={[
@@ -557,6 +637,7 @@ type PasoDatosProps = {
   alternarConfirmarContrasena: () => void;
   crearCuenta: () => void;
   cambiarCorreo: () => void;
+  scrollRef?: RefObject<ScrollViewInstance | null>;
 };
 
 function PasoDatos({
@@ -571,8 +652,62 @@ function PasoDatos({
   alternarConfirmarContrasena,
   crearCuenta,
   cambiarCorreo,
+  scrollRef,
 }: PasoDatosProps) {
   const [campoEnfocado, setCampoEnfocado] = useState<keyof DatosRegistroForm | null>(null);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
+
+  // Al enfocar cualquier campo, desplaza el formulario para dejarlo visible
+  // por encima del teclado. Se repite al mostrarse el teclado, porque en ese
+  // momento el área visible recién se reduce.
+  const nodoCampoRef = useRef<number | null>(null);
+  const campoRef = useRef<keyof DatosRegistroForm | null>(null);
+
+  const desplazarAlNodo = useCallback(
+    (nodo: number) => {
+      const desplazador = scrollRef?.current as unknown as
+        | {
+            scrollResponderScrollNativeHandleToKeyboard?: (
+              tag: number,
+              offset: number,
+              animated: boolean,
+            ) => void;
+          }
+        | null
+        | undefined;
+      desplazador?.scrollResponderScrollNativeHandleToKeyboard?.(nodo, 140, true);
+    },
+    [scrollRef],
+  );
+
+  const desplazarAlCampo = useCallback(
+    (evento: { target?: unknown }, nombre: keyof DatosRegistroForm) => {
+      campoRef.current = nombre;
+      const nodo = evento.target ? findNodeHandle(evento.target as never) : null;
+      nodoCampoRef.current = nodo ?? null;
+      if (nodo) desplazarAlNodo(nodo);
+    },
+    [desplazarAlNodo],
+  );
+
+  useEffect(() => {
+    const suscripcion = Keyboard.addListener('keyboardDidShow', () => {
+      const campo = campoRef.current;
+      const nodo = nodoCampoRef.current;
+      if (!campo) return;
+      if (nodo) setTimeout(() => desplazarAlNodo(nodo), 80);
+      // Respaldo por si el teclado tapa los campos inferiores.
+      if (campo === 'contrasena' || campo === 'confirmarContrasena') {
+        setTimeout(() => scrollRef?.current?.scrollToEnd({ animated: true }), 140);
+      } else if (campo === 'nombre') {
+        setTimeout(() => scrollRef?.current?.scrollTo({ animated: true, y: 0 }), 140);
+      } else {
+        setTimeout(() => scrollRef?.current?.scrollTo({ animated: true, y: 70 }), 140);
+      }
+    });
+    return () => suscripcion.remove();
+  }, [desplazarAlNodo, scrollRef]);
   const {
     control,
     formState: { dirtyFields, errors, isValid },
@@ -582,8 +717,30 @@ function PasoDatos({
   } = form;
   const contrasena = watch('contrasena') ?? '';
   const negocio = watch('negocio') ?? '';
+  const nombreValor = watch('nombre') ?? '';
+  const confirmarValor = watch('confirmarContrasena') ?? '';
   const longitudNegocio = [...negocio].length;
   const etiquetaBoton = accionEnCurso === 'registrar' ? 'Creando cuenta…' : 'Crear cuenta';
+  const negocioRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const contrasenaRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const confirmarRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const etiquetaFlotante = (nombre: keyof DatosRegistroForm, texto: string, valor: string) =>
+    campoEnfocado === nombre || valor.length > 0 ? (
+      <View
+        pointerEvents="none"
+        style={[styles.etiquetaFlotante, { backgroundColor: tema.superficie }]}
+      >
+        <Text
+          style={[
+            styles.etiquetaFlotanteTexto,
+            { color: errors[nombre] ? tema.error : tema.primario },
+          ]}
+        >
+          {texto}
+        </Text>
+      </View>
+    ) : null;
 
   useEffect(() => {
     if (getFieldState('confirmarContrasena').isDirty) {
@@ -607,7 +764,7 @@ function PasoDatos({
       estadoCampo === 'deshabilitado' && styles.campoDeshabilitado,
     ];
   };
-  const iconoDe = (nombre: keyof DatosRegistroForm) => colorIconoGuia(estadoDe(nombre));
+  const iconoDe = (nombre: keyof DatosRegistroForm) => colorIconoGuia(estadoDe(nombre), tema);
   const desenfocar = (nombre: keyof DatosRegistroForm, onBlur: () => void) => {
     onBlur();
     setCampoEnfocado((actual) => (actual === nombre ? null : actual));
@@ -638,7 +795,6 @@ function PasoDatos({
       </View>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Nombre y apellido</Text>
         <Controller
           control={control}
           name="nombre"
@@ -654,13 +810,18 @@ function PasoDatos({
                 editable={!procesando}
                 onBlur={() => desenfocar('nombre', onBlur)}
                 onChangeText={onChange}
-                onFocus={() => setCampoEnfocado('nombre')}
+                onFocus={(evento) => {
+                  setCampoEnfocado('nombre');
+                  desplazarAlCampo(evento, 'nombre');
+                }}
+                onSubmitEditing={() => negocioRef.current?.focus()}
                 placeholder="Tu nombre y apellido"
-                placeholderTextColor={colores.textoSecundario}
+                placeholderTextColor={tema.textoPlaceholder}
                 returnKeyType="next"
                 style={styles.campoTexto}
                 value={value}
               />
+              {etiquetaFlotante('nombre', 'Nombre', nombreValor)}
             </View>
           )}
         />
@@ -672,7 +833,6 @@ function PasoDatos({
       </View>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Nombre del negocio</Text>
         <Controller
           control={control}
           name="negocio"
@@ -681,6 +841,7 @@ function PasoDatos({
             <View style={[styles.campo, estiloDe('negocio')]}>
               <IconoNegocio color={iconoDe('negocio')} style={styles.iconoGuia} />
               <TextInput
+                ref={negocioRef}
                 accessibilityHint={errors.negocio?.message ?? 'Ingresa el nombre de tu negocio.'}
                 accessibilityLabel="Nombre del negocio"
                 accessibilityState={{ disabled: procesando }}
@@ -688,13 +849,18 @@ function PasoDatos({
                 editable={!procesando}
                 onBlur={() => desenfocar('negocio', onBlur)}
                 onChangeText={onChange}
-                onFocus={() => setCampoEnfocado('negocio')}
+                onFocus={(evento) => {
+                  setCampoEnfocado('negocio');
+                  desplazarAlCampo(evento, 'negocio');
+                }}
+                onSubmitEditing={() => contrasenaRef.current?.focus()}
                 placeholder="Nombre de tu negocio"
-                placeholderTextColor={colores.textoSecundario}
+                placeholderTextColor={tema.textoPlaceholder}
                 returnKeyType="next"
                 style={styles.campoTexto}
                 value={value}
               />
+              {etiquetaFlotante('negocio', 'Negocio', negocio)}
             </View>
           )}
         />
@@ -712,7 +878,6 @@ function PasoDatos({
       </View>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Contraseña</Text>
         <Controller
           control={control}
           name="contrasena"
@@ -721,6 +886,7 @@ function PasoDatos({
             <View style={[styles.campo, estiloDe('contrasena')]}>
               <IconoCandado color={iconoDe('contrasena')} style={styles.iconoGuia} />
               <TextInput
+                ref={contrasenaRef}
                 accessibilityHint={errors.contrasena?.message ?? 'Ingresa una contraseña segura.'}
                 accessibilityLabel="Contraseña"
                 accessibilityState={{ disabled: procesando }}
@@ -729,9 +895,13 @@ function PasoDatos({
                 editable={!procesando}
                 onBlur={() => desenfocar('contrasena', onBlur)}
                 onChangeText={onChange}
-                onFocus={() => setCampoEnfocado('contrasena')}
+                onFocus={(evento) => {
+                  setCampoEnfocado('contrasena');
+                  desplazarAlCampo(evento, 'contrasena');
+                }}
+                onSubmitEditing={() => confirmarRef.current?.focus()}
                 placeholder="••••••••••••"
-                placeholderTextColor={colores.textoSecundario}
+                placeholderTextColor={tema.textoPlaceholder}
                 returnKeyType="next"
                 secureTextEntry={!mostrarContrasena}
                 style={[styles.campoTexto, styles.campoConOjo]}
@@ -748,10 +918,11 @@ function PasoDatos({
                 style={({ pressed }) => [styles.mostrar, pressed && styles.presionado]}
               >
                 <IconoOjo
-                  color={procesando ? colores.textoApagado : colores.primario}
+                  color={procesando ? tema.textoApagado : tema.primario}
                   tachado={mostrarContrasena}
                 />
               </Pressable>
+              {etiquetaFlotante('contrasena', 'Contraseña', contrasena)}
             </View>
           )}
         />
@@ -763,7 +934,6 @@ function PasoDatos({
       </View>
 
       <View style={styles.grupoCampo}>
-        <Text style={styles.etiqueta}>Confirmar contraseña</Text>
         <Controller
           control={control}
           name="confirmarContrasena"
@@ -777,6 +947,7 @@ function PasoDatos({
             <View style={[styles.campo, estiloDe('confirmarContrasena')]}>
               <IconoCandado color={iconoDe('confirmarContrasena')} style={styles.iconoGuia} />
               <TextInput
+                ref={confirmarRef}
                 accessibilityHint={errors.confirmarContrasena?.message ?? 'Repite la contraseña.'}
                 accessibilityLabel="Confirmar contraseña"
                 accessibilityState={{ disabled: procesando }}
@@ -785,9 +956,12 @@ function PasoDatos({
                 editable={!procesando}
                 onBlur={() => desenfocar('confirmarContrasena', onBlur)}
                 onChangeText={onChange}
-                onFocus={() => setCampoEnfocado('confirmarContrasena')}
+                onFocus={(evento) => {
+                  setCampoEnfocado('confirmarContrasena');
+                  desplazarAlCampo(evento, 'confirmarContrasena');
+                }}
                 placeholder="••••••••••••"
-                placeholderTextColor={colores.textoSecundario}
+                placeholderTextColor={tema.textoPlaceholder}
                 returnKeyType="done"
                 secureTextEntry={!mostrarConfirmarContrasena}
                 style={[styles.campoTexto, styles.campoConOjo]}
@@ -806,10 +980,11 @@ function PasoDatos({
                 style={({ pressed }) => [styles.mostrar, pressed && styles.presionado]}
               >
                 <IconoOjo
-                  color={procesando ? colores.textoApagado : colores.primario}
+                  color={procesando ? tema.textoApagado : tema.primario}
                   tachado={mostrarConfirmarContrasena}
                 />
               </Pressable>
+              {etiquetaFlotante('confirmarContrasena', 'Confirmar', confirmarValor)}
             </View>
           )}
         />
@@ -912,7 +1087,8 @@ function PasoDatos({
           pressed && !procesando && !esperaActiva && isValid && styles.botonPresionado,
         ]}
       >
-        {procesando ? <ActivityIndicator color={colores.superficie} size="small" /> : null}
+        <Degradado fin={tema.heroFin} inicio={tema.heroInicio} medio={tema.primario} />
+        {procesando ? <ActivityIndicator color="#FFFFFF" size="small" /> : null}
         <Text style={styles.botonPrincipalTexto}>{etiquetaBoton}</Text>
       </Pressable>
     </>
@@ -956,6 +1132,9 @@ export function RegistroScreen({
     onExito,
   });
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const [altoTeclado, setAltoTeclado] = useState(0);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const procesando = estado === 'procesando';
   const esperaActiva = reintentarEnSegundos !== undefined && reintentarEnSegundos > 0;
   const mensaje = obtenerMensaje(estado, paso, reintentarEnSegundos, detalleDatosInvalidos);
@@ -965,6 +1144,19 @@ export function RegistroScreen({
     if (paso === 'codigo') AccessibilityInfo.announceForAccessibility('Paso 2 de 3, Código');
     if (paso === 'datos') AccessibilityInfo.announceForAccessibility('Paso 3 de 3, Tus datos');
   }, [paso]);
+
+  // En Android el teclado puede superponerse al contenido; se reserva su altura
+  // para que el scroll alcance siempre el campo enfocado.
+  useEffect(() => {
+    const mostrar = Keyboard.addListener('keyboardDidShow', (evento) => {
+      setAltoTeclado(evento.endCoordinates.height);
+    });
+    const ocultar = Keyboard.addListener('keyboardDidHide', () => setAltoTeclado(0));
+    return () => {
+      mostrar.remove();
+      ocultar.remove();
+    };
+  }, []);
 
   const confirmarSalida = () => {
     if (paso === 'correo') {
@@ -984,35 +1176,65 @@ export function RegistroScreen({
     ]);
   };
 
+  // Deslizar la pantalla hacia la derecha retrocede (o sale, con confirmación).
+  // Se exige predominio horizontal para no robar el scroll vertical.
+  const gestoVolver = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evento, gesto) =>
+          Math.abs(gesto.dx) > 18 && Math.abs(gesto.dx) > Math.abs(gesto.dy) * 1.6,
+        onPanResponderRelease: (_evento, gesto) => {
+          if (gesto.dx <= 70) return;
+          if (paso === 'correo') {
+            onVolver();
+            return;
+          }
+          Alert.alert('¿Salir del registro?', 'Tendrás que verificar el correo de nuevo.', [
+            { text: 'Seguir registrándome', style: 'cancel' },
+            { text: 'Salir del registro', style: 'destructive', onPress: onVolver },
+          ]);
+        },
+      }),
+    [onVolver, paso],
+  );
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
+      <Halos />
+      <OndasFondo animada />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
+        <View style={styles.cabeceraFija}>
+          <View style={styles.barraSuperior}>
+            <Pressable
+              accessibilityLabel="Volver"
+              accessibilityRole="button"
+              onPress={confirmarSalida}
+              style={({ pressed }) => [styles.volverBoton, pressed && styles.presionado]}
+            >
+              <View style={styles.volverFlecha}>
+                <IconoLinea color={tema.primario} nombre="chevron" size={20} />
+              </View>
+            </Pressable>
+          </View>
+          <Text accessibilityRole="header" style={styles.titulo}>
+            Crear cuenta
+          </Text>
+          <RegistroProgreso paso={paso} />
+        </View>
+
+        <View style={styles.flex} {...gestoVolver.panHandlers}>
         <ScrollView
-          contentContainerStyle={styles.contenido}
+          contentContainerStyle={[
+            styles.contenido,
+            Platform.OS === 'android' && { paddingBottom: 140 + altoTeclado },
+          ]}
           keyboardShouldPersistTaps="handled"
           ref={scrollRef}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.cabecera}>
-            <View style={styles.barraSuperior}>
-              <Pressable
-                accessibilityLabel="Volver"
-                accessibilityRole="button"
-                onPress={confirmarSalida}
-                style={({ pressed }) => [styles.volver, pressed && styles.presionado]}
-              >
-                <Text style={styles.volverTexto}>‹ Volver</Text>
-              </Pressable>
-            </View>
-            <Text accessibilityRole="header" style={styles.titulo}>
-              Crear cuenta
-            </Text>
-            <RegistroProgreso paso={paso} />
-          </View>
-
           <View style={styles.tarjeta}>
             {avisoSeguridad ? (
               <View
@@ -1049,6 +1271,7 @@ export function RegistroScreen({
                 procesando={procesando}
                 reenviar={reenviarCodigo}
                 segundosParaReenviar={segundosParaReenviar}
+                scrollRef={scrollRef}
                 usarOtroCorreo={usarOtroCorreo}
                 verificar={verificarCodigo}
               />
@@ -1065,6 +1288,7 @@ export function RegistroScreen({
                 mostrarConfirmarContrasena={mostrarConfirmarContrasena}
                 mostrarContrasena={mostrarContrasena}
                 procesando={procesando}
+                scrollRef={scrollRef}
               />
             ) : (
               <PasoCorreo
@@ -1085,115 +1309,181 @@ export function RegistroScreen({
 
           <Text style={styles.pie}>ClearCuent Merchant</Text>
         </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { flexGrow: 1, paddingHorizontal: 22, paddingVertical: 28 },
-  cabecera: { alignItems: 'center', marginBottom: 22 },
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    flex: { flex: 1 },
+  seguro: { backgroundColor: tema.fondo, flex: 1 },
+  contenido: { flexGrow: 1, paddingBottom: 140, paddingHorizontal: 22, paddingTop: 8 },
+  cabecera: { alignItems: 'center', marginBottom: 14 },
+  cabeceraFija: { paddingBottom: 6, paddingHorizontal: 22, paddingTop: 6 },
   barraSuperior: {
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     width: '100%',
   },
-  volver: { justifyContent: 'center', minHeight: 44, paddingRight: 12 },
-  volverTexto: { color: colores.primario, fontSize: 14, fontWeight: '700' },
+  volverBoton: {
+    alignItems: 'center',
+    backgroundColor: tema.vidrio,
+    borderColor: tema.borde,
+    borderRadius: 12,
+    borderWidth: 1,
+    height: 40,
+    justifyContent: 'center',
+    width: 40,
+  },
+  volverFlecha: { transform: [{ rotate: '180deg' }] },
   titulo: {
-    color: colores.verdeProfundo,
+    color: tema.textoPrincipal,
     fontSize: 26,
     fontWeight: '800',
     letterSpacing: -0.6,
-    marginTop: 14,
+    marginTop: 10,
     textAlign: 'center',
   },
-  progreso: { marginTop: 16, width: '100%' },
-  progresoFila: { alignItems: 'flex-start', flexDirection: 'row', gap: 6 },
-  progresoPaso: { alignItems: 'center', flex: 1, gap: 5 },
-  progresoHito: {
+  progreso: { marginTop: 14, width: '100%' },
+  timeline: { justifyContent: 'center', position: 'relative' },
+  timelineTrack: {
+    backgroundColor: tema.bordeSuave,
+    borderRadius: 999,
+    height: 3,
+    left: '16.7%',
+    overflow: 'hidden',
+    position: 'absolute',
+    right: '16.7%',
+    top: 9,
+  },
+  timelineFill: { backgroundColor: tema.primario, height: 3 },
+  timelinePuntos: { flexDirection: 'row' },
+  timelinePaso: { alignItems: 'center', flex: 1, gap: 6 },
+  punto: {
     alignItems: 'center',
-    borderColor: colores.borde,
-    borderRadius: 12,
+    backgroundColor: tema.superficie,
+    borderColor: tema.borde,
+    borderRadius: 999,
     borderWidth: 1.5,
-    height: 24,
+    height: 20,
     justifyContent: 'center',
-    width: 24,
+    width: 20,
   },
-  progresoHitoCompletado: {
-    backgroundColor: colores.fondoSuave,
-    borderColor: colores.exito,
-  },
-  progresoHitoActual: { backgroundColor: colores.primario, borderColor: colores.primario },
-  progresoNumero: { color: colores.textoSecundario, fontSize: 12, fontWeight: '800' },
-  progresoNumeroCompletado: { color: colores.exito },
-  progresoNumeroActual: { color: colores.superficie },
-  progresoTexto: { color: colores.textoSecundario, fontSize: 11.5, textAlign: 'center' },
-  progresoTextoCompletado: { color: colores.exito },
-  progresoTextoActual: { color: colores.primario, fontWeight: '700' },
+  puntoCompletado: { backgroundColor: tema.primario, borderColor: tema.primario },
+  puntoActual: { backgroundColor: tema.superficie, borderColor: tema.primario, borderWidth: 2.5 },
+  progresoTexto: { color: tema.textoSecundario, fontSize: 11.5, textAlign: 'center' },
+  progresoTextoCompletado: { color: tema.exito },
+  progresoTextoActual: { color: tema.primario, fontWeight: '700' },
   progresoDetalle: {
-    color: colores.textoSecundario,
+    color: tema.textoSecundario,
     fontSize: 12,
     marginTop: 8,
     textAlign: 'center',
   },
   tarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 22,
+    backgroundColor: tema.superficieElevada,
+    borderColor: tema.borde,
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 18,
+    padding: 14,
   },
   mensaje: { borderRadius: 14, borderWidth: 1, marginBottom: 16, padding: 12 },
-  mensajeError: { backgroundColor: colores.errorFondo, borderColor: colores.error },
+  mensajeError: { backgroundColor: tema.errorFondo, borderColor: tema.error },
   mensajeAdvertencia: {
-    backgroundColor: colores.advertenciaFondo,
-    borderColor: colores.advertencia,
+    backgroundColor: tema.advertenciaFondo,
+    borderColor: tema.advertencia,
   },
-  mensajeExito: { backgroundColor: colores.exitoFondo, borderColor: colores.exito },
+  mensajeExito: { backgroundColor: tema.exitoFondo, borderColor: tema.exito },
   mensajeInformacion: {
-    backgroundColor: colores.informacionFondo,
-    borderColor: colores.informacion,
+    backgroundColor: tema.informacionFondo,
+    borderColor: tema.informacion,
   },
-  mensajeTitulo: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '700', lineHeight: 20 },
-  mensajeDetalle: { color: colores.textoSecundario, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  mensajeTitulo: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '700', lineHeight: 20 },
+  mensajeDetalle: { color: tema.textoSecundario, fontSize: 13, lineHeight: 19, marginTop: 4 },
   tituloPaso: {
-    color: colores.verdeProfundo,
+    color: tema.textoPrincipal,
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
     marginBottom: 6,
   },
+  tituloPasoCentrado: {
+    color: tema.textoPrincipal,
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    marginBottom: 6,
+    textAlign: 'center',
+  },
   detallePaso: {
-    color: colores.textoSecundario,
+    color: tema.textoSecundario,
     fontSize: 14,
     lineHeight: 21,
-    marginBottom: 18,
+    marginBottom: 12,
   },
-  grupoCampo: { marginBottom: 14 },
-  etiqueta: { color: colores.textoPrincipal, fontSize: 13, fontWeight: '700', marginBottom: 7 },
+  detallePasoCentrado: {
+    color: tema.textoSecundario,
+    fontSize: 13.5,
+    lineHeight: 20,
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  grupoCampo: { marginBottom: 8 },
+  etiqueta: { color: tema.textoPrincipal, fontSize: 13, fontWeight: '700', marginBottom: 7 },
+  etiquetaFlotante: {
+    borderRadius: 6,
+    left: 16,
+    paddingHorizontal: 6,
+    position: 'absolute',
+    top: -9,
+    zIndex: 1,
+  },
+  etiquetaFlotanteTexto: { fontSize: 10, fontWeight: '800', letterSpacing: 0.3 },
+  codigoGrupo: { position: 'relative' },
+  codigoCajas: { flexDirection: 'row', gap: 8 },
+  codigoCaja: {
+    alignItems: 'center',
+    backgroundColor: tema.superficie,
+    borderColor: tema.borde,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    flex: 1,
+    height: 54,
+    justifyContent: 'center',
+  },
+  codigoCajaActiva: { borderColor: tema.primario, borderWidth: 2 },
+  codigoCajaError: { borderColor: tema.error },
+  codigoDigito: { color: tema.textoPrincipal, fontSize: 20, fontWeight: '800' },
+  codigoOculto: {
+    bottom: 0,
+    left: 0,
+    opacity: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
   campo: {
     alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
+    backgroundColor: tema.superficie,
+    borderColor: tema.borde,
+    borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
-    minHeight: 52,
+    minHeight: 54,
   },
-  campoFoco: { borderColor: colores.primario, borderWidth: 1.5 },
-  campoError: { borderColor: colores.error, borderWidth: 1.5 },
-  campoExito: { borderColor: colores.exito, borderWidth: 1.5 },
+  campoFoco: { borderColor: tema.primario, borderWidth: 1.5 },
+  campoError: { borderColor: tema.error, borderWidth: 1.5 },
+  campoExito: { borderColor: tema.exito, borderWidth: 1.5 },
   campoDeshabilitado: {
-    backgroundColor: colores.superficieSecundaria,
-    borderColor: colores.borde,
+    backgroundColor: tema.superficieSecundaria,
+    borderColor: tema.borde,
     borderWidth: 1,
   },
   iconoGuia: { marginLeft: 13, marginRight: 9 },
-  campoTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 15, paddingVertical: 12 },
+  campoTexto: { color: tema.textoPrincipal, flex: 1, fontSize: 15, paddingVertical: 12 },
   campoConOjo: { paddingRight: 4 },
   campoCodigo: { letterSpacing: 4 },
   mostrar: {
@@ -1203,47 +1493,47 @@ const styles = StyleSheet.create({
     minHeight: 44,
     minWidth: 44,
   },
-  errorCampo: { color: colores.error, fontSize: 12, lineHeight: 17, marginTop: 6 },
+  errorCampo: { color: tema.error, fontSize: 12, lineHeight: 17, marginTop: 6 },
   contador: {
-    color: colores.textoSecundario,
+    color: tema.textoSecundario,
     fontSize: 11,
     marginTop: 5,
     textAlign: 'right',
   },
-  contadorError: { color: colores.error, fontWeight: '700' },
-  ayuda: { color: colores.textoSecundario, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
+  contadorError: { color: tema.error, fontWeight: '700' },
+  ayuda: { color: tema.textoSecundario, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
   resumenCorreo: {
     alignItems: 'center',
-    backgroundColor: colores.superficieSecundaria,
-    borderColor: colores.borde,
+    backgroundColor: tema.superficieSecundaria,
+    borderColor: tema.borde,
     borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 16,
-    padding: 12,
+    marginBottom: 10,
+    padding: 10,
   },
   resumenTexto: { flexShrink: 1, paddingRight: 10 },
   resumenEtiqueta: {
-    color: colores.exito,
+    color: tema.exito,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
-  resumenCorreoValor: { color: colores.textoPrincipal, fontSize: 14, marginTop: 3 },
+  resumenCorreoValor: { color: tema.textoPrincipal, fontSize: 14, marginTop: 3 },
   enlaceCambiar: { justifyContent: 'center', minHeight: 44, minWidth: 44 },
-  enlaceSecundario: { color: colores.primario, fontSize: 13, fontWeight: '700' },
+  enlaceSecundario: { color: tema.primario, fontSize: 13, fontWeight: '700' },
   reglas: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
+    backgroundColor: tema.superficieElevada,
+    borderColor: tema.borde,
+    borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 14,
-    padding: 13,
+    marginBottom: 10,
+    padding: 10,
   },
   reglasTitulo: {
-    color: colores.verdeProfundo,
+    color: tema.textoPrincipal,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.4,
@@ -1253,47 +1543,48 @@ const styles = StyleSheet.create({
   reglaFila: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 24 },
   reglaCirculo: {
     alignItems: 'center',
-    borderColor: colores.borde,
+    borderColor: tema.borde,
     borderRadius: 8,
     borderWidth: 1.5,
     height: 16,
     justifyContent: 'center',
     width: 16,
   },
-  reglaCirculoCumplida: { backgroundColor: colores.fondoSuave, borderColor: colores.exito },
-  reglaCirculoFaltante: { borderColor: colores.error },
-  reglaMarca: { color: colores.exito, fontSize: 11, fontWeight: '800' },
-  reglaTexto: { color: colores.textoSecundario, fontSize: 12.5 },
-  reglaTextoFaltante: { color: colores.error },
+  reglaCirculoCumplida: { backgroundColor: tema.exitoFondo, borderColor: tema.exito },
+  reglaCirculoFaltante: { borderColor: tema.error },
+  reglaMarca: { color: tema.exito, fontSize: 11, fontWeight: '800' },
+  reglaTexto: { color: tema.textoSecundario, fontSize: 12.5 },
+  reglaTextoFaltante: { color: tema.error },
   aceptaciones: { marginBottom: 6 },
   casillaFila: { alignItems: 'center', flexDirection: 'row', gap: 12, minHeight: 44 },
   casilla: {
     alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
+    backgroundColor: tema.superficieElevada,
+    borderColor: tema.borde,
     borderRadius: 5,
     borderWidth: 1.5,
     height: 20,
     justifyContent: 'center',
     width: 20,
   },
-  casillaMarcada: { backgroundColor: colores.primario, borderColor: colores.primario },
-  casillaMarca: { color: colores.superficie, fontSize: 14, fontWeight: '800' },
-  casillaTexto: { color: colores.textoPrincipal, fontSize: 13.5, flexShrink: 1 },
+  casillaMarcada: { backgroundColor: tema.primario, borderColor: tema.primario },
+  casillaMarca: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  casillaTexto: { color: tema.textoPrincipal, fontSize: 13.5, flexShrink: 1 },
   botonPrincipal: {
     alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
+    backgroundColor: tema.primario,
+    borderRadius: 999,
     flexDirection: 'row',
     gap: 9,
     justifyContent: 'center',
     marginTop: 12,
     minHeight: 52,
+    overflow: 'hidden',
     paddingHorizontal: 18,
   },
-  botonDeshabilitado: { backgroundColor: colores.textoApagado },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonPrincipalTexto: { color: colores.superficie, fontSize: 15, fontWeight: '800' },
+  botonDeshabilitado: { backgroundColor: tema.textoApagado },
+  botonPresionado: { backgroundColor: tema.textoPrincipal },
+  botonPrincipalTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   botonSecundario: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -1303,15 +1594,16 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 12,
   },
-  botonSecundarioTexto: { color: colores.primario, fontSize: 14, fontWeight: '700' },
-  botonSecundarioTextoDeshabilitado: { color: colores.textoApagado },
+  botonSecundarioTexto: { color: tema.primario, fontSize: 14, fontWeight: '700' },
+  botonSecundarioTextoDeshabilitado: { color: tema.textoApagado },
   enlaceLogin: { alignItems: 'center', justifyContent: 'center', marginTop: 12, minHeight: 48 },
   enlaceLoginTexto: {
-    color: colores.primario,
+    color: tema.primario,
     fontSize: 14,
     fontWeight: '700',
     textAlign: 'center',
   },
-  pie: { color: colores.textoApagado, fontSize: 12, marginTop: 12, textAlign: 'center' },
+  pie: { color: tema.textoApagado, fontSize: 12, marginTop: 12, textAlign: 'center' },
   presionado: { opacity: 0.65 },
-});
+  });
+}

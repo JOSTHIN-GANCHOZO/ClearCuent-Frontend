@@ -1,61 +1,67 @@
 import { router } from 'expo-router';
+import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { CuotaDetalle } from '@/db/abonos.repository';
 import { useAbonoViewModel } from '@/features/abonos/hooks/useAbonosViewModel';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
+import { Halos } from '@/shared/components/ui/Fondo';
 import { formatearDinero } from '@/shared/dinero';
-import { colores } from '@/shared/theme/colores';
-
-const ESTADOS_CUOTA: Record<
-  CuotaDetalle['estado'],
-  { texto: string; color: string; fondo: string }
-> = {
-  pendiente: { texto: 'pendiente', color: colores.advertencia, fondo: colores.advertenciaFondo },
-  parcial: { texto: 'parcial', color: colores.informacion, fondo: colores.informacionFondo },
-  pagada: { texto: 'pagada', color: colores.exito, fondo: colores.exitoFondo },
-  vencida: { texto: 'vencida', color: colores.error, fondo: colores.errorFondo },
-};
-
-const ESTADOS_VENTA: Record<string, { texto: string; color: string; fondo: string }> = {
-  pagada: { texto: 'Pagada', color: colores.exito, fondo: colores.exitoFondo },
-  abonada: { texto: 'Abonada', color: colores.informacion, fondo: colores.informacionFondo },
-  pendiente: { texto: 'Pendiente', color: colores.advertencia, fondo: colores.advertenciaFondo },
-  vencida: { texto: 'Vencida', color: colores.error, fondo: colores.errorFondo },
-  anulada: {
-    texto: 'Anulada',
-    color: colores.textoSecundario,
-    fondo: colores.superficieSecundaria,
-  },
-};
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 const etiquetaSync = (estado: string): string =>
   estado === 'error' ? 'error de sincronización' : estado === 'pendiente' ? 'pendiente' : 'sincronizado';
 
+function tonosCuota(estado: CuotaDetalle['estado'], tema: PaletaTema) {
+  const mapa: Record<CuotaDetalle['estado'], { texto: string; color: string; fondo: string }> = {
+    pendiente: { texto: 'pendiente', color: tema.advertencia, fondo: tema.advertenciaFondo },
+    parcial: { texto: 'parcial', color: tema.informacion, fondo: tema.informacionFondo },
+    pagada: { texto: 'pagada', color: tema.exito, fondo: tema.exitoFondo },
+    vencida: { texto: 'vencida', color: tema.error, fondo: tema.errorFondo },
+  };
+  return mapa[estado];
+}
+
+function tonosVenta(estado: string, tema: PaletaTema) {
+  const mapa: Record<string, { texto: string; color: string; fondo: string }> = {
+    pagada: { texto: 'Pagada', color: tema.exito, fondo: tema.exitoFondo },
+    abonada: { texto: 'Abonada', color: tema.informacion, fondo: tema.informacionFondo },
+    pendiente: { texto: 'Pendiente', color: tema.advertencia, fondo: tema.advertenciaFondo },
+    vencida: { texto: 'Vencida', color: tema.error, fondo: tema.errorFondo },
+    anulada: { texto: 'Anulada', color: tema.textoSecundario, fondo: tema.superficieSecundaria },
+  };
+  return mapa[estado] ?? mapa.pendiente!;
+}
+
 export function AbonoScreen({ ventaId }: { ventaId: string }) {
   const vm = useAbonoViewModel(ventaId);
+  const { tema } = useTema();
+  const s = useMemo(() => crearEstilos(tema), [tema]);
 
   if (!vm.credito) {
+    if (!vm.errorCarga || vm.cargando) {
+      return <CargaPantalla titulo="Cargando crédito" />;
+    }
     return (
       <SafeAreaView style={s.segura}>
-        {vm.errorCarga && !vm.cargando ? (
-          <View style={s.estadoVacio}>
-            <Text accessibilityLiveRegion="assertive" style={s.error}>
-              No pudimos cargar el crédito.
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={s.reintentar}>
-              <Text style={s.reintentarTexto}>Reintentar</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Text style={s.cargando}>Cargando crédito…</Text>
-        )}
+        <Halos />
+        <View style={s.estadoVacio}>
+          <Text accessibilityLiveRegion="assertive" style={s.error}>
+            No pudimos cargar el crédito.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={s.reintentar}>
+            <Text style={s.reintentarTexto}>Reintentar</Text>
+          </Pressable>
+        </View>
       </SafeAreaView>
     );
   }
 
   const c = vm.credito;
-  const estadoVenta = ESTADOS_VENTA[c.estado] ?? ESTADOS_VENTA.pendiente!;
+  const estadoVenta = tonosVenta(c.estado, tema);
   const pagado = c.pagado ?? Math.max(0, c.total - c.saldo);
   const totalCuotas = c.cuotas.reduce((suma, q) => suma + q.monto, 0);
   const pagadoCuotas = c.cuotas.reduce((suma, q) => suma + q.montoPagado, 0);
@@ -66,13 +72,13 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
 
   return (
     <SafeAreaView style={s.segura}>
-      <ScrollView contentContainerStyle={s.contenido}>
+      <Halos />
+      <ScrollView contentContainerStyle={s.contenido} showsVerticalScrollIndicator={false}>
         <View style={s.cabecera}>
           <Pressable accessibilityLabel="Volver a ventas" onPress={() => router.back()} style={s.toque}>
             <Text style={s.enlace}>‹ Ventas</Text>
           </Pressable>
           <View style={s.tituloGrupo}>
-            <View style={s.riel} />
             <View style={s.tituloTexto}>
               <Text accessibilityRole="header" style={s.titulo}>
                 {c.clienteNombre}
@@ -86,43 +92,45 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
         </View>
 
         {vm.avisoAbono ? (
-          <View accessibilityLiveRegion="polite" style={s.avisoExito}>
-            <Text style={s.avisoExitoTitulo}>Abono registrado</Text>
-            <Text style={s.avisoTexto}>El saldo y las cuotas ya están actualizados.</Text>
+          <View accessibilityLiveRegion="polite" style={[s.avisoExito, { backgroundColor: tema.exitoFondo, borderLeftColor: tema.exito }]}>
+            <Text style={[s.avisoExitoTitulo, { color: tema.exito }]}>Abono registrado</Text>
+            <Text style={[s.avisoTexto, { color: tema.textoPrincipal }]}>El saldo y las cuotas ya están actualizados.</Text>
           </View>
         ) : null}
 
         {!vm.online ? (
-          <View style={s.aviso}>
-            <Text style={s.avisoTitulo}>Estás sin conexión</Text>
-            <Text style={s.avisoTexto}>
+          <View style={[s.aviso, { backgroundColor: tema.informacionFondo, borderLeftColor: tema.informacion }]}>
+            <Text style={[s.avisoTitulo, { color: tema.informacion }]}>Estás sin conexión</Text>
+            <Text style={[s.avisoTexto, { color: tema.textoPrincipal }]}>
               Puedes registrar abonos; se sincronizarán al recuperar internet.
             </Text>
           </View>
         ) : null}
 
         {vm.online && vm.errorSync ? (
-          <View style={s.avisoError}>
+          <View style={[s.avisoError, { backgroundColor: tema.errorFondo, borderLeftColor: tema.error }]}>
             <View style={s.avisoErrorTexto}>
-              <Text style={s.avisoErrorTitulo}>No pudimos sincronizar</Text>
-              <Text style={s.avisoTexto}>Tus cambios siguen guardados en el dispositivo.</Text>
+              <Text style={[s.avisoErrorTitulo, { color: tema.error }]}>No pudimos sincronizar</Text>
+              <Text style={[s.avisoTexto, { color: tema.textoPrincipal }]}>
+                Tus cambios siguen guardados en el dispositivo.
+              </Text>
             </View>
             <Pressable accessibilityRole="button" onPress={() => void vm.sincronizar()} style={s.toque}>
-              <Text style={s.reintentarTexto}>Reintentar</Text>
+              <Text style={[s.reintentarTexto, { color: tema.error }]}>Reintentar</Text>
             </Pressable>
           </View>
         ) : null}
 
         {vm.sincronizando ? (
           <View style={s.syncFila}>
-            <ActivityIndicator color={colores.primario} size="small" />
-            <Text style={s.meta}>Sincronizando cambios…</Text>
+            <ActivityIndicator color={tema.primario} size="small" />
+            <Text style={[s.meta, { color: tema.textoSecundario }]}>Sincronizando cambios…</Text>
           </View>
         ) : vm.sincronizado ? (
-          <Text style={s.syncOk}>Datos al día</Text>
+          <Text style={[s.syncOk, { color: tema.exito }]}>Datos al día</Text>
         ) : null}
 
-        <View style={s.resumen}>
+        <TarjetaHero estilo={s.resumen}>
           <View style={s.resumenFila}>
             <View style={s.resumenBloque}>
               <Text style={s.resumenEtiqueta}>Saldo pendiente</Text>
@@ -136,14 +144,14 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
           <View style={s.progreso}>
             <View style={[s.progresoBarra, { width: `${porcentaje}%` }]} />
           </View>
-          <Text style={s.meta}>
+          <Text style={s.metaHero}>
             Total {formatearDinero(c.total)} · {cuotasPagadas} de {c.cuotas.length} cuotas pagadas
           </Text>
-        </View>
+        </TarjetaHero>
 
         <Text style={s.seccion}>Cuotas</Text>
         {c.cuotas.map((q) => {
-          const estado = ESTADOS_CUOTA[q.estado];
+          const estado = tonosCuota(q.estado, tema);
           return (
             <View key={q.id} style={s.cuota}>
               <View style={s.cuotaCabecera}>
@@ -186,7 +194,11 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
           accessibilityRole="button"
           disabled={!puedeAbonar}
           onPress={() => router.push(`/abonos/${c.id}/registrar` as never)}
-          style={[s.principal, !puedeAbonar && s.deshabilitado]}
+          style={({ pressed }) => [
+            s.principal,
+            pressed && puedeAbonar && { backgroundColor: tema.primarioFuerte },
+            !puedeAbonar && s.deshabilitado,
+          ]}
         >
           <Text style={s.principalTexto}>{saldado ? 'Crédito pagado' : 'Registrar abono'}</Text>
         </Pressable>
@@ -195,128 +207,118 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  cargando: { color: colores.textoSecundario, padding: 24 },
-  estadoVacio: { alignItems: 'center', gap: 12, padding: 32 },
-  contenido: { padding: 22, paddingBottom: 24, paddingTop: 10 },
-  cabecera: { marginBottom: 16 },
-  toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  enlace: { color: colores.primario, fontWeight: '700' },
-  tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
-  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, width: 5 },
-  tituloTexto: { flex: 1 },
-  titulo: { color: colores.verdeProfundo, fontSize: 27, fontWeight: '800' },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  estadoChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  estadoTexto: { fontSize: 12, fontWeight: '700' },
-  aviso: {
-    backgroundColor: colores.informacionFondo,
-    borderLeftColor: colores.informacion,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    marginBottom: 12,
-    padding: 12,
-  },
-  avisoTitulo: { color: colores.informacion, fontWeight: '700' },
-  avisoTexto: { color: colores.textoPrincipal, marginTop: 3 },
-  avisoExito: {
-    backgroundColor: colores.exitoFondo,
-    borderLeftColor: colores.exito,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    marginBottom: 12,
-    padding: 12,
-  },
-  avisoExitoTitulo: { color: colores.exito, fontWeight: '700' },
-  avisoError: {
-    alignItems: 'center',
-    backgroundColor: colores.errorFondo,
-    borderLeftColor: colores.error,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'space-between',
-    marginBottom: 12,
-    padding: 12,
-  },
-  avisoErrorTexto: { flex: 1 },
-  avisoErrorTitulo: { color: colores.error, fontWeight: '700' },
-  reintentar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 8 },
-  reintentarTexto: { color: colores.error, fontWeight: '700' },
-  syncFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginBottom: 10 },
-  syncOk: { color: colores.exito, fontSize: 13, fontWeight: '700', marginBottom: 10 },
-  resumen: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-  },
-  resumenFila: { flexDirection: 'row', gap: 16, justifyContent: 'space-between' },
-  resumenBloque: { flex: 1 },
-  resumenEtiqueta: { color: colores.textoSecundario, fontSize: 13, fontWeight: '600' },
-  saldo: { color: colores.verdeProfundo, fontSize: 24, fontWeight: '800', marginTop: 4 },
-  pagado: { color: colores.exito, fontSize: 24, fontWeight: '800', marginTop: 4 },
-  progreso: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 999,
-    height: 8,
-    marginTop: 14,
-    overflow: 'hidden',
-  },
-  progresoBarra: { backgroundColor: colores.esmeralda, borderRadius: 999, height: 8 },
-  seccion: {
-    color: colores.verdeProfundo,
-    fontSize: 19,
-    fontWeight: '800',
-    marginBottom: 9,
-    marginTop: 20,
-  },
-  cuota: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginBottom: 8,
-    padding: 14,
-  },
-  cuotaCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  cuotaTitulo: { color: colores.textoPrincipal, fontWeight: '700' },
-  cuotaFila: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  cuotaPendiente: { color: colores.textoPrincipal, fontWeight: '800' },
-  meta: { color: colores.textoSecundario, fontSize: 13, marginTop: 3 },
-  item: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'space-between',
-    marginBottom: 8,
-    padding: 14,
-  },
-  itemDatos: { flex: 1 },
-  itemTitulo: { color: colores.textoPrincipal, fontWeight: '700', textTransform: 'capitalize' },
-  itemMonto: { color: colores.textoPrincipal, fontWeight: '800' },
-  pie: {
-    backgroundColor: colores.fondo,
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    padding: 16,
-  },
-  principal: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    minHeight: 54,
-    paddingHorizontal: 18,
-  },
-  principalTexto: { color: colores.superficie, fontWeight: '800' },
-  deshabilitado: { opacity: 0.5 },
-  error: { color: colores.error, fontWeight: '600' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    cargando: { color: tema.textoSecundario, padding: espaciado.xxl },
+    estadoVacio: { alignItems: 'center', gap: espaciado.md, padding: espaciado.xxhuge },
+    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxl, paddingTop: 10 },
+    cabecera: { marginBottom: espaciado.lg },
+    toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    enlace: { color: tema.primario, fontWeight: '700' },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
+    tituloTexto: { flex: 1 },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    estadoChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    estadoTexto: { fontSize: 12, fontWeight: '700' },
+    aviso: {
+      borderRadius: radios.md,
+      borderLeftWidth: 4,
+      marginBottom: espaciado.md,
+      padding: espaciado.md,
+    },
+    avisoTitulo: { fontWeight: '700' },
+    avisoTexto: { marginTop: 3 },
+    avisoExito: {
+      borderRadius: radios.md,
+      borderLeftWidth: 4,
+      marginBottom: espaciado.md,
+      padding: espaciado.md,
+    },
+    avisoExitoTitulo: { fontWeight: '700' },
+    avisoError: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      borderLeftWidth: 4,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'space-between',
+      marginBottom: espaciado.md,
+      padding: espaciado.md,
+    },
+    avisoErrorTexto: { flex: 1 },
+    avisoErrorTitulo: { fontWeight: '700' },
+    reintentar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: espaciado.sm },
+    reintentarTexto: { fontWeight: '700' },
+    syncFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm, marginBottom: 10 },
+    syncOk: { ...tipografia.cuerpo, fontWeight: '700', marginBottom: 10 },
+    resumen: { marginTop: espaciado.sm, padding: espaciado.lg },
+    resumenFila: { flexDirection: 'row', gap: espaciado.lg, justifyContent: 'space-between' },
+    resumenBloque: { flex: 1 },
+    resumenEtiqueta: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700' },
+    saldo: { color: tema.heroTexto, ...tipografia.titulo, fontWeight: '800', marginTop: 4 },
+    pagado: { color: '#BDF3D4', ...tipografia.titulo, fontWeight: '800', marginTop: 4 },
+    progreso: {
+      backgroundColor: 'rgba(255,255,255,0.20)',
+      borderRadius: 999,
+      height: 8,
+      marginTop: 14,
+      overflow: 'hidden',
+    },
+    progresoBarra: { backgroundColor: tema.menta, borderRadius: 999, height: 8 },
+    meta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 3 },
+    metaHero: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 3 },
+    seccion: {
+      color: tema.textoPrincipal,
+      ...tipografia.subtitulo,
+      fontWeight: '800',
+      marginBottom: 9,
+      marginTop: espaciado.xl,
+    },
+    cuota: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      marginBottom: espaciado.sm,
+      padding: 14,
+    },
+    cuotaCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    cuotaTitulo: { color: tema.textoPrincipal, fontWeight: '700' },
+    cuotaFila: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+    cuotaPendiente: { color: tema.textoPrincipal, fontWeight: '800' },
+    item: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.md,
+      justifyContent: 'space-between',
+      marginBottom: espaciado.sm,
+      padding: 14,
+    },
+    itemDatos: { flex: 1 },
+    itemTitulo: { color: tema.textoPrincipal, fontWeight: '700', textTransform: 'capitalize' },
+    itemMonto: { color: tema.textoPrincipal, fontWeight: '800' },
+    pie: {
+      backgroundColor: tema.fondo,
+      borderTopColor: tema.borde,
+      borderTopWidth: 1,
+      padding: espaciado.lg,
+    },
+    principal: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      minHeight: 54,
+      paddingHorizontal: 18,
+    },
+    principalTexto: { color: '#FFFFFF', fontWeight: '800', ...tipografia.cuerpoGrande },
+    deshabilitado: { opacity: 0.5 },
+    error: { color: tema.error, fontWeight: '600' },
+  });
+}
