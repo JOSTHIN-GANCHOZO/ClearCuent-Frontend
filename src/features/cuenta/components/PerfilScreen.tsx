@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -17,9 +17,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePerfilViewModel } from '@/features/cuenta/hooks/usePerfilViewModel';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { colores } from '@/shared/theme/colores';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type PerfilScreenProps = { onRecuperar: () => void };
+
+type EstilosPerfil = ReturnType<typeof crearEstilos>;
 
 function obtenerIniciales(nombre: string): string | null {
   const palabras = nombre
@@ -33,12 +38,20 @@ function obtenerIniciales(nombre: string): string | null {
   return iniciales.length > 0 ? iniciales : null;
 }
 
-function EncabezadoSeccion({ titulo, conDivisor = false }: { titulo: string; conDivisor?: boolean }) {
+function EncabezadoSeccion({
+  titulo,
+  conDivisor = false,
+  estilos,
+}: {
+  titulo: string;
+  conDivisor?: boolean;
+  estilos: EstilosPerfil;
+}) {
   if (conDivisor) {
     return (
-      <View style={styles.seccionRiesgo}>
-        <View accessibilityElementsHidden style={styles.divisorRiesgo} />
-        <Text accessibilityRole="header" style={styles.riesgoTitulo}>
+      <View style={estilos.seccionRiesgo}>
+        <View accessibilityElementsHidden style={estilos.divisorRiesgo} />
+        <Text accessibilityRole="header" style={estilos.riesgoTitulo}>
           {titulo}
         </Text>
       </View>
@@ -46,14 +59,14 @@ function EncabezadoSeccion({ titulo, conDivisor = false }: { titulo: string; con
   }
 
   return (
-    <View style={styles.seccionTitulo}>
+    <View style={estilos.seccionTitulo}>
       <View
         accessibilityElementsHidden
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        style={styles.acento}
+        style={estilos.acento}
       />
-      <Text accessibilityRole="header" style={styles.subtitulo}>
+      <Text accessibilityRole="header" style={estilos.subtitulo}>
         {titulo}
       </Text>
     </View>
@@ -68,36 +81,42 @@ function FilaAjuste({
   onPress,
   procesando = false,
   tituloError = false,
+  estilos,
 }: {
-  icono: 'privacidad' | 'logout' | 'wallet';
+  icono: 'privacidad' | 'logout' | 'wallet' | 'panel';
   titulo: string;
   detalle: string;
   deshabilitada?: boolean;
   onPress?: () => void;
   procesando?: boolean;
   tituloError?: boolean;
+  estilos: EstilosPerfil;
 }) {
+  const { tema } = useTema();
   return (
     <Pressable
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityState={{ busy: procesando, disabled: deshabilitada }}
       disabled={deshabilitada}
       onPress={onPress}
-      style={({ pressed }) => [styles.filaAjuste, pressed && styles.filaAjustePresionada]}
+      style={({ pressed }) => [estilos.filaAjuste, pressed && estilos.filaAjustePresionada]}
     >
-      <View accessibilityElementsHidden style={styles.contenedorIconoAjuste}>
+      <View accessibilityElementsHidden style={estilos.contenedorIconoAjuste}>
         {procesando ? (
-          <ActivityIndicator color={colores.primario} size="small" />
+          <ActivityIndicator color={tema.primario} size="small" />
         ) : (
-          <IconoLinea color={colores.textoSecundario} nombre={icono} size={20} />
+          <IconoLinea color={tema.textoSecundario} nombre={icono} size={20} />
         )}
       </View>
-      <View style={styles.textoAjuste}>
-        <Text style={[styles.tituloAjuste, tituloError && styles.tituloAjusteError]}>{titulo}</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.detalleAjuste}>
+      <View style={estilos.textoAjuste}>
+        <Text style={[estilos.tituloAjuste, tituloError && estilos.tituloAjusteError]}>{titulo}</Text>
+        <Text accessibilityLiveRegion="polite" style={estilos.detalleAjuste}>
           {detalle}
         </Text>
       </View>
+      {onPress && !deshabilitada ? (
+        <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
+      ) : null}
     </Pressable>
   );
 }
@@ -105,6 +124,8 @@ function FilaAjuste({
 export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const perfilViewModel = usePerfilViewModel();
   const router = useRouter();
+  const { tema } = useTema();
+  const estilos = useMemo(() => crearEstilos(tema), [tema]);
   const { estado, reintentar } = perfilViewModel;
   // Compatibilidad defensiva para restauraciones/tests de una versión anterior del ViewModel.
   const cerrarSesion = perfilViewModel.cerrarSesion ?? (async () => undefined);
@@ -140,51 +161,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const paddingInferior = Math.max(28, altura + 16);
 
   if (estado.tipo === 'cargando') {
-    const etiquetas = ['Nombre', 'Negocio', 'Correo', 'Zona horaria'];
-    return (
-      <SafeAreaView edges={['top']} style={styles.seguro}>
-        <ScrollView
-          contentContainerStyle={[styles.contenido, { paddingBottom: paddingInferior }]}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text
-            accessibilityLiveRegion="polite"
-            accessibilityRole="header"
-            ref={(elemento) => {
-              tituloRef.current = findNodeHandle(elemento);
-            }}
-            style={styles.titulo}
-          >
-            Cargando perfil
-          </Text>
-          <Text style={styles.cargaDetalle}>Esto tomará solo un momento.</Text>
-
-          <View style={styles.tarjetaIdentidad}>
-            <View accessibilityElementsHidden style={styles.avatarCarga} />
-            <View style={styles.identidadTextoCarga}>
-              <View accessibilityElementsHidden style={styles.lineaCargaLarga} />
-              <View accessibilityElementsHidden style={styles.lineaCargaMedia} />
-              <View accessibilityElementsHidden style={styles.chipCarga} />
-            </View>
-          </View>
-
-          <EncabezadoSeccion titulo="Datos de la cuenta" />
-          <View accessibilityState={{ busy: true }} style={styles.superficie}>
-            {etiquetas.map((etiqueta, indice) => (
-              <View
-                accessibilityLabel={etiqueta}
-                accessible
-                key={etiqueta}
-                style={[styles.filaDato, indice < etiquetas.length - 1 && styles.divisor]}
-              >
-                <Text style={styles.etiquetaDato}>{etiqueta}</Text>
-                <View accessibilityElementsHidden style={styles.valorCarga} />
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </SafeAreaView>
-    );
+    return <CargaPantalla titulo="Cargando perfil" />;
   }
 
   if (estado.tipo !== 'listo') {
@@ -200,41 +177,42 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           };
 
     return (
-      <SafeAreaView edges={estado.tipo === 'recuperable' ? ['top', 'bottom'] : ['top']} style={styles.seguro}>
+      <SafeAreaView edges={estado.tipo === 'recuperable' ? ['top', 'bottom'] : ['top']} style={estilos.seguro}>
+        <Halos />
         <ScrollView
           contentContainerStyle={[
-            styles.contenidoEstado,
+            estilos.contenidoEstado,
             { paddingBottom: estado.tipo === 'recuperable' ? 34 : paddingInferior },
           ]}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.estadoCentro}>
+          <View style={estilos.estadoCentro}>
             <Text
               accessibilityLiveRegion="polite"
               accessibilityRole="header"
               ref={(elemento) => {
               tituloRef.current = findNodeHandle(elemento);
             }}
-              style={styles.estadoTitulo}
+              style={estilos.estadoTitulo}
             >
               {contenido.titulo}
             </Text>
-            <Text style={styles.estadoDetalle}>{contenido.detalle}</Text>
+            <Text style={estilos.estadoDetalle}>{contenido.detalle}</Text>
             {estado.tipo === 'recuperable' ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={onRecuperar}
-                style={({ pressed }) => [styles.botonPrincipal, pressed && styles.botonPresionado]}
+                style={({ pressed }) => [estilos.botonPrincipal, pressed && estilos.botonPresionado]}
               >
-                <Text style={styles.botonPrincipalTexto}>Recuperar perfil</Text>
+                <Text style={estilos.botonPrincipalTexto}>Recuperar perfil</Text>
               </Pressable>
             ) : (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void reintentar()}
-                style={({ pressed }) => [styles.botonPrincipal, pressed && styles.botonPresionado]}
+                style={({ pressed }) => [estilos.botonPrincipal, pressed && estilos.botonPresionado]}
               >
-                <Text style={styles.botonPrincipalTexto}>Reintentar</Text>
+                <Text style={estilos.botonPrincipalTexto}>Reintentar</Text>
               </Pressable>
             )}
           </View>
@@ -281,81 +259,94 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   };
 
   return (
-    <SafeAreaView edges={['top']} style={styles.seguro}>
+    <SafeAreaView edges={['top']} style={estilos.seguro}>
+      <Halos />
       <ScrollView
-        contentContainerStyle={[styles.contenido, { paddingBottom: paddingInferior }]}
+        contentContainerStyle={[estilos.contenido, { paddingBottom: paddingInferior }]}
         showsVerticalScrollIndicator={false}
       >
         <Text accessibilityRole="header" ref={(elemento) => {
               tituloRef.current = findNodeHandle(elemento);
-            }} style={styles.titulo}>
+            }} style={estilos.titulo}>
           Perfil
         </Text>
 
-        <View style={styles.tarjetaIdentidad}>
+        <View style={[estilos.tarjetaIdentidad, sombras(tema).media]}>
           <View
             accessibilityElementsHidden
             accessible={false}
             importantForAccessibility="no-hide-descendants"
-            style={styles.avatar}
+            style={estilos.avatar}
           >
             {iniciales ? (
-              <Text style={styles.iniciales}>{iniciales}</Text>
+              <Text style={estilos.iniciales}>{iniciales}</Text>
             ) : (
-              <IconoLinea color={colores.primario} nombre="perfil" size={24} />
+              <IconoLinea color={tema.primario} nombre="perfil" size={24} />
             )}
           </View>
-          <View style={styles.identidadTexto}>
-            <Text style={styles.nombreIdentidad}>{estado.perfil.nombre}</Text>
-            <Text style={styles.negocioIdentidad}>{estado.perfil.negocio}</Text>
-            <View style={styles.chipComerciante}>
-              <Text style={styles.chipComercianteTexto}>Comerciante</Text>
+          <View style={estilos.identidadTexto}>
+            <Text style={estilos.nombreIdentidad}>{estado.perfil.nombre}</Text>
+            <Text style={estilos.negocioIdentidad}>{estado.perfil.negocio}</Text>
+            <View style={estilos.chipComerciante}>
+              <Text style={estilos.chipComercianteTexto}>Comerciante</Text>
             </View>
           </View>
         </View>
 
-        <EncabezadoSeccion titulo="Datos de la cuenta" />
-        <View style={styles.superficie}>
+        <EncabezadoSeccion estilos={estilos} titulo="Datos de la cuenta" />
+        <View style={estilos.superficie}>
           {datos.map((dato, indice) => (
             <View
               accessibilityLabel={`${dato.etiqueta}: ${dato.valor}`}
               accessible
               key={dato.etiqueta}
-              style={[styles.filaDato, indice < datos.length - 1 && styles.divisor]}
+              style={[estilos.filaDato, indice < datos.length - 1 && estilos.divisor]}
             >
-              <Text style={styles.etiquetaDato}>{dato.etiqueta}</Text>
-              <Text style={styles.valorDato}>{dato.valor}</Text>
+              <Text style={estilos.etiquetaDato}>{dato.etiqueta}</Text>
+              <Text style={estilos.valorDato}>{dato.valor}</Text>
             </View>
           ))}
         </View>
 
-        <EncabezadoSeccion titulo="Ajustes" />
-        <View style={styles.superficie}>
+        <EncabezadoSeccion estilos={estilos} titulo="Ajustes" />
+        <View style={estilos.superficie}>
           <FilaAjuste
             deshabilitada={false}
+            estilos={estilos}
             icono="wallet"
             titulo="Datos de cobro"
             detalle="Cuentas para tus comprobantes y recordatorios"
             onPress={() => router.push('/cuenta/datos-cobro')}
           />
-          <View style={styles.divisor} />
-          <FilaAjuste icono="privacidad" titulo="Privacidad y términos" detalle="Próximamente" />
-          <View style={styles.divisor} />
+          <View style={estilos.divisor} />
+          <FilaAjuste
+            deshabilitada={false}
+            estilos={estilos}
+            icono="panel"
+            titulo="Apariencia"
+            detalle="Claro, oscuro o sistema"
+            onPress={() => router.push('/cuenta/tema' as never)}
+          />
+          <View style={estilos.divisor} />
+          <FilaAjuste estilos={estilos} icono="privacidad" titulo="Privacidad y términos" detalle="Próximamente" />
+          <View style={estilos.divisor} />
           <FilaAjuste
             deshabilitada={cerrandoSesion}
+            estilos={estilos}
             icono="logout"
             titulo="Cerrar sesión"
             detalle={detalleLogout}
             onPress={confirmarCierre}
             procesando={cerrandoSesion}
+            tituloError={estadoLogout.tipo !== 'inactivo' && estadoLogout.tipo !== 'procesando'}
           />
         </View>
 
-        <EncabezadoSeccion titulo="Zona de riesgo" conDivisor />
-        <View style={styles.superficie}>
-          <View accessible accessibilityState={{ disabled: true }} style={styles.filaRiesgo}>
-            <Text style={styles.eliminarTitulo}>Eliminar cuenta</Text>
-            <Text style={styles.detalleAjuste}>
+        <EncabezadoSeccion conDivisor estilos={estilos} titulo="Zona de riesgo" />
+        <View style={estilos.superficie}>
+          <View accessible accessibilityState={{ disabled: true }} style={estilos.filaRiesgo}>
+            <Text style={estilos.eliminarTitulo}>Eliminar cuenta</Text>
+            <Text style={estilos.detalleAjuste}>
               Disponible cuando la eliminación segura esté habilitada.
             </Text>
           </View>
@@ -365,153 +356,155 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { paddingHorizontal: 22, paddingTop: 18 },
-  contenidoEstado: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 18 },
-  titulo: {
-    color: colores.verdeProfundo,
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  cargaDetalle: { color: colores.textoSecundario, fontSize: 16, lineHeight: 24, marginTop: 8 },
-  tarjetaIdentidad: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 20,
-    borderWidth: 1,
-    flexDirection: 'row',
-    marginTop: 20,
-    padding: 18,
-  },
-  avatar: {
-    alignItems: 'center',
-    backgroundColor: colores.mentaClaro,
-    borderRadius: 28,
-    height: 56,
-    justifyContent: 'center',
-    width: 56,
-  },
-  avatarCarga: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 28,
-    height: 56,
-    width: 56,
-  },
-  iniciales: { color: colores.primario, fontSize: 20, fontWeight: '800' },
-  identidadTexto: { flex: 1, marginLeft: 14 },
-  identidadTextoCarga: { flex: 1, justifyContent: 'center', marginLeft: 14 },
-  nombreIdentidad: {
-    color: colores.verdeProfundo,
-    fontSize: 20,
-    fontWeight: '800',
-    lineHeight: 26,
-  },
-  negocioIdentidad: { color: colores.textoSecundario, fontSize: 15, lineHeight: 21, marginTop: 2 },
-  chipComerciante: {
-    alignSelf: 'flex-start',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    marginTop: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  chipComercianteTexto: { color: colores.primario, fontSize: 12, fontWeight: '700' },
-  lineaCargaLarga: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 5,
-    height: 16,
-    width: '72%',
-  },
-  lineaCargaMedia: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 5,
-    height: 14,
-    marginTop: 8,
-    width: '54%',
-  },
-  chipCarga: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 999,
-    height: 24,
-    marginTop: 10,
-    width: 96,
-  },
-  seccionTitulo: { alignItems: 'center', flexDirection: 'row', marginBottom: 12, marginTop: 24 },
-  acento: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 24, width: 5 },
-  subtitulo: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginLeft: 11 },
-  superficie: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  filaAjustePresionada: { backgroundColor: colores.superficieSecundaria },
-  filaDato: { paddingHorizontal: 16, paddingVertical: 14 },
-  divisor: { borderBottomColor: colores.borde, borderBottomWidth: 1 },
-  etiquetaDato: { color: colores.textoSecundario, fontSize: 14, fontWeight: '600' },
-  valorDato: { color: colores.textoPrincipal, fontSize: 16, lineHeight: 23, marginTop: 4 },
-  valorCarga: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 5,
-    height: 18,
-    marginTop: 7,
-    width: '72%',
-  },
-  filaAjuste: {
-    alignItems: 'flex-start',
-    flexDirection: 'row',
-    minHeight: 64,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-  },
-  contenedorIconoAjuste: {
-    alignItems: 'center',
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 10,
-    height: 36,
-    justifyContent: 'center',
-    marginRight: 12,
-    marginTop: 1,
-    width: 36,
-  },
-  textoAjuste: { flex: 1 },
-  tituloAjuste: { color: colores.textoPrincipal, fontSize: 16, fontWeight: '600' },
-  tituloAjusteError: { color: colores.error, fontWeight: '700' },
-  detalleAjuste: { color: colores.textoSecundario, fontSize: 14, lineHeight: 20, marginTop: 4 },
-  seccionRiesgo: { marginTop: 28 },
-  divisorRiesgo: { backgroundColor: colores.borde, height: 1, marginBottom: 22 },
-  riesgoTitulo: { color: colores.textoPrincipal, fontSize: 18, fontWeight: '700', marginBottom: 12 },
-  filaRiesgo: { minHeight: 64, paddingHorizontal: 14, paddingVertical: 14 },
-  eliminarTitulo: { color: colores.error, fontSize: 16, fontWeight: '700' },
-  estadoCentro: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 36 },
-  estadoTitulo: {
-    color: colores.verdeProfundo,
-    fontSize: 24,
-    fontWeight: '800',
-    lineHeight: 31,
-    marginTop: 20,
-    textAlign: 'center',
-  },
-  estadoDetalle: {
-    color: colores.textoSecundario,
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  botonPrincipal: {
-    alignItems: 'center',
-    alignSelf: 'stretch',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    marginTop: 26,
-    minHeight: 50,
-    paddingHorizontal: 18,
-  },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonPrincipalTexto: { color: colores.superficie, fontSize: 16, fontWeight: '800' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { paddingHorizontal: espaciado.xl, paddingTop: 18 },
+    contenidoEstado: { flexGrow: 1, paddingHorizontal: espaciado.xl, paddingTop: 18 },
+    titulo: {
+      color: tema.textoPrincipal,
+      ...tipografia.tituloGrande,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+    },
+    cargaDetalle: { color: tema.textoSecundario, ...tipografia.cuerpoGrande, lineHeight: 24, marginTop: 8 },
+    tarjetaIdentidad: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      flexDirection: 'row',
+      marginTop: espaciado.xl,
+      padding: 18,
+    },
+    avatar: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: 28,
+      height: 56,
+      justifyContent: 'center',
+      width: 56,
+    },
+    avatarCarga: {
+      backgroundColor: tema.superficieSecundaria,
+      borderRadius: 28,
+      height: 56,
+      width: 56,
+    },
+    iniciales: { color: tema.primario, fontSize: 20, fontWeight: '800' },
+    identidadTexto: { flex: 1, marginLeft: 14 },
+    identidadTextoCarga: { flex: 1, justifyContent: 'center', marginLeft: 14 },
+    nombreIdentidad: {
+      color: tema.textoPrincipal,
+      fontSize: 20,
+      fontWeight: '800',
+      lineHeight: 26,
+    },
+    negocioIdentidad: { color: tema.textoSecundario, fontSize: 15, lineHeight: 21, marginTop: 2 },
+    chipComerciante: {
+      alignSelf: 'flex-start',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.pill,
+      marginTop: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    chipComercianteTexto: { color: tema.primario, fontSize: 12, fontWeight: '700' },
+    lineaCargaLarga: {
+      backgroundColor: tema.esqueleto,
+      borderRadius: 5,
+      height: 16,
+      width: '72%',
+    },
+    lineaCargaMedia: {
+      backgroundColor: tema.esqueleto,
+      borderRadius: 5,
+      height: 14,
+      marginTop: 8,
+      width: '54%',
+    },
+    chipCarga: {
+      backgroundColor: tema.esqueleto,
+      borderRadius: 999,
+      height: 24,
+      marginTop: 10,
+      width: 96,
+    },
+    seccionTitulo: { alignItems: 'center', flexDirection: 'row', marginBottom: 12, marginTop: espaciado.xxl },
+    acento: { backgroundColor: tema.esmeralda, borderRadius: 3, height: 24, width: 5 },
+    subtitulo: { color: tema.textoPrincipal, fontSize: 20, fontWeight: '800', marginLeft: 11 },
+    superficie: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      overflow: 'hidden',
+    },
+    filaAjustePresionada: { backgroundColor: tema.superficieSecundaria },
+    filaDato: { paddingHorizontal: espaciado.lg, paddingVertical: 14 },
+    divisor: { borderBottomColor: tema.bordeSuave, borderBottomWidth: 1 },
+    etiquetaDato: { color: tema.textoSecundario, fontSize: 14, fontWeight: '600' },
+    valorDato: { color: tema.textoPrincipal, fontSize: 16, lineHeight: 23, marginTop: 4 },
+    valorCarga: {
+      backgroundColor: tema.esqueleto,
+      borderRadius: 5,
+      height: 18,
+      marginTop: 7,
+      width: '72%',
+    },
+    filaAjuste: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      minHeight: 64,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    contenedorIconoAjuste: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieSecundaria,
+      borderRadius: radios.sm,
+      height: 36,
+      justifyContent: 'center',
+      marginRight: 12,
+      width: 36,
+    },
+    textoAjuste: { flex: 1 },
+    tituloAjuste: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '600' },
+    tituloAjusteError: { color: tema.error, fontWeight: '700' },
+    detalleAjuste: { color: tema.textoSecundario, fontSize: 14, lineHeight: 20, marginTop: 4 },
+    seccionRiesgo: { marginTop: espaciado.xxl },
+    divisorRiesgo: { backgroundColor: tema.borde, height: 1, marginBottom: 22 },
+    riesgoTitulo: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '700', marginBottom: 12 },
+    filaRiesgo: { minHeight: 64, paddingHorizontal: 14, paddingVertical: 14 },
+    eliminarTitulo: { color: tema.error, fontSize: 16, fontWeight: '700' },
+    estadoCentro: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 36 },
+    estadoTitulo: {
+      color: tema.textoPrincipal,
+      fontSize: 24,
+      fontWeight: '800',
+      lineHeight: 31,
+      marginTop: 20,
+      textAlign: 'center',
+    },
+    estadoDetalle: {
+      color: tema.textoSecundario,
+      fontSize: 16,
+      lineHeight: 24,
+      marginTop: 10,
+      textAlign: 'center',
+    },
+    botonPrincipal: {
+      alignItems: 'center',
+      alignSelf: 'stretch',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      marginTop: 26,
+      minHeight: 50,
+      paddingHorizontal: 18,
+    },
+    botonPresionado: { backgroundColor: tema.primarioFuerte },
+    botonPrincipalTexto: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  });
+}

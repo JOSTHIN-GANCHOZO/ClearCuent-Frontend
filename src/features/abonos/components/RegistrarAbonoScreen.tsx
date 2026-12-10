@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,34 +11,37 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRegistrarAbonoViewModel } from '@/features/abonos/hooks/useRegistrarAbonoViewModel';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 const textoDesdeCentavos = (centavos: number): string => (centavos / 100).toFixed(2).replace('.', ',');
 
 export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
   const vm = useRegistrarAbonoViewModel(ventaId);
+  const { tema, sombra } = useTema();
+  const s = useMemo(() => crearEstilos(tema), [tema]);
   const [texto, setTexto] = useState('');
   const [confirmando, setConfirmando] = useState(false);
 
   if (!vm.credito) {
+    if (!vm.errorCarga || vm.cargando) {
+      return <CargaPantalla titulo="Cargando crédito" />;
+    }
     return (
       <SafeAreaView style={s.segura}>
-        {vm.errorCarga && !vm.cargando ? (
-          <View style={s.estadoVacio}>
-            <Text accessibilityLiveRegion="assertive" style={s.error}>
-              No pudimos cargar el crédito.
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={s.reintentar}>
-              <Text style={s.reintentarTexto}>Reintentar</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={s.estadoVacio}>
-            <ActivityIndicator color={colores.primario} />
-            <Text style={s.cargando}>Cargando crédito…</Text>
-          </View>
-        )}
+        <Halos />
+        <View style={s.estadoVacio}>
+          <Text accessibilityLiveRegion="assertive" style={s.error}>
+            No pudimos cargar el crédito.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={s.reintentar}>
+            <Text style={s.reintentarTexto}>Reintentar</Text>
+          </Pressable>
+        </View>
       </SafeAreaView>
     );
   }
@@ -62,6 +64,7 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
 
   return (
     <SafeAreaView style={s.segura}>
+      <Halos />
       <ScrollView
         contentContainerStyle={s.contenido}
         keyboardShouldPersistTaps="handled"
@@ -72,7 +75,6 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
             <Text style={s.enlace}>‹ Detalle</Text>
           </Pressable>
           <View style={s.tituloGrupo}>
-            <View style={s.riel} />
             <View style={s.tituloTexto}>
               <Text accessibilityRole="header" style={s.titulo}>
                 Registrar abono
@@ -82,7 +84,7 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
           </View>
         </View>
 
-        <View style={s.hero}>
+        <TarjetaHero estilo={s.hero}>
           <Text style={s.heroEtiqueta}>Saldo pendiente</Text>
           <Text style={s.heroMonto}>{formatearDinero(c.saldo)}</Text>
           <View style={s.heroFila}>
@@ -92,10 +94,16 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
           <View style={s.heroProgreso}>
             <View style={[s.heroBarra, { width: `${porcentaje}%` }]} />
           </View>
-        </View>
+        </TarjetaHero>
 
         <Text style={s.seccion}>Monto del abono</Text>
-        <View style={[s.inputDinero, confirmando && s.inputBloqueado]}>
+        <View
+          style={[
+            s.inputDinero,
+            { backgroundColor: tema.superficieElevada, borderColor: confirmando ? tema.borde : tema.primario },
+            confirmando && { backgroundColor: tema.superficieSecundaria },
+          ]}
+        >
           <Text style={s.simbolo}>$</Text>
           <TextInput
             accessibilityLabel="Monto del abono en dólares"
@@ -107,7 +115,7 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
               setConfirmando(false);
             }}
             placeholder="0,00"
-            placeholderTextColor={colores.textoApagado}
+            placeholderTextColor={tema.textoPlaceholder}
             style={s.campo}
             value={texto}
           />
@@ -116,7 +124,7 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
           <Pressable
             accessibilityRole="button"
             onPress={usarSaldoTotal}
-            style={({ pressed }) => [s.chip, pressed && s.chipPresionado]}
+            style={({ pressed }) => [s.chip, pressed && { opacity: 0.7 }]}
           >
             <Text style={s.chipTexto}>Usar saldo total</Text>
           </Pressable>
@@ -141,12 +149,16 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
                   vm.setMetodoPago(metodo);
                   setConfirmando(false);
                 }}
-                style={[s.opcion, activo && s.opcionActiva]}
+                style={[
+                  s.opcion,
+                  { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+                  activo && { backgroundColor: tema.exitoFondo, borderColor: tema.primario, borderWidth: 2 },
+                ]}
               >
-                <Text style={[s.opcionTitulo, activo && s.opcionTituloActiva]}>
+                <Text style={[s.opcionTitulo, activo && { color: tema.primario }]}>
                   {metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}
                 </Text>
-                <Text style={[s.opcionMeta, activo && s.opcionMetaActiva]}>
+                <Text style={[s.opcionMeta, activo && { color: tema.primario }]}>
                   {metodo === 'efectivo' ? 'Pago en mano' : 'Banco o app'}
                 </Text>
               </Pressable>
@@ -163,27 +175,27 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
               maxLength={120}
               onChangeText={vm.setReferencia}
               placeholder="Ej. comprobante 1234"
-              placeholderTextColor={colores.textoApagado}
-              style={s.input}
+              placeholderTextColor={tema.textoPlaceholder}
+              style={[s.input, { backgroundColor: tema.superficieElevada, borderColor: tema.borde, color: tema.textoPrincipal }]}
               value={vm.referencia}
             />
           </>
         ) : null}
 
         <Text style={s.seccion}>Fecha</Text>
-        <View style={s.lecturaFila}>
+        <View style={[s.lecturaFila, { backgroundColor: tema.superficieSecundaria }]}>
           <Text style={s.lecturaTexto}>{vm.fecha}</Text>
           <Text style={s.lecturaEtiqueta}>hoy</Text>
         </View>
 
-        <View style={s.nota}>
-          <Text style={s.notaTexto}>
+        <View style={[s.nota, { backgroundColor: tema.informacionFondo, borderLeftColor: tema.informacion }]}>
+          <Text style={[s.notaTexto, { color: tema.textoSecundario }]}>
             El abono se aplica primero a la cuota más antigua. Si sobra, pasa a las siguientes.
           </Text>
         </View>
 
         {confirmando ? (
-          <View style={s.confirmacion}>
+          <View style={[s.confirmacion, { backgroundColor: tema.superficieElevada, borderColor: tema.primario }]}>
             <Text style={s.confirmarTitulo}>Revisa antes de confirmar</Text>
             <View style={s.confirmarFila}>
               <Text style={s.confirmarEtiqueta}>Monto</Text>
@@ -219,7 +231,7 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
               accessibilityRole="button"
               disabled={vm.guardando}
               onPress={() => setConfirmando(false)}
-              style={s.secundario}
+              style={[s.secundario, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}
             >
               <Text style={s.secundarioTexto}>Editar</Text>
             </Pressable>
@@ -227,7 +239,13 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
               accessibilityRole="button"
               disabled={vm.guardando}
               onPress={() => void alConfirmar()}
-              style={[s.principal, s.principalCrece, vm.guardando && s.deshabilitado]}
+              style={({ pressed }) => [
+                s.principal,
+                s.principalCrece,
+                sombra.media,
+                pressed && { backgroundColor: tema.primarioFuerte },
+                vm.guardando && s.deshabilitado,
+              ]}
             >
               <Text style={s.principalTexto}>{vm.guardando ? 'Guardando…' : 'Confirmar abono'}</Text>
             </Pressable>
@@ -237,7 +255,12 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
             accessibilityRole="button"
             disabled={!vm.valido}
             onPress={() => setConfirmando(true)}
-            style={[s.principal, !vm.valido && s.deshabilitado]}
+            style={({ pressed }) => [
+              s.principal,
+              sombra.media,
+              pressed && { backgroundColor: tema.primarioFuerte },
+              !vm.valido && s.deshabilitado,
+            ]}
           >
             <Text style={s.principalTexto}>Revisar abono</Text>
           </Pressable>
@@ -247,162 +270,145 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  cargando: { color: colores.textoSecundario },
-  estadoVacio: { alignItems: 'center', gap: 12, padding: 32 },
-  contenido: { padding: 22, paddingBottom: 24, paddingTop: 10 },
-  cabecera: { marginBottom: 16 },
-  toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  enlace: { color: colores.primario, fontWeight: '700' },
-  tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
-  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, width: 5 },
-  tituloTexto: { flex: 1 },
-  titulo: { color: colores.verdeProfundo, fontSize: 27, fontWeight: '800' },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  hero: {
-    backgroundColor: colores.verdeProfundo,
-    borderRadius: 18,
-    padding: 18,
-  },
-  heroEtiqueta: { color: colores.mentaClaro, fontSize: 13, fontWeight: '700' },
-  heroMonto: { color: colores.superficie, fontSize: 34, fontWeight: '800', marginTop: 4 },
-  heroFila: { flexDirection: 'row', gap: 16, justifyContent: 'space-between', marginTop: 12 },
-  heroMeta: { color: colores.mentaClaro, fontSize: 13, fontWeight: '600' },
-  heroProgreso: {
-    backgroundColor: colores.esmeralda,
-    borderRadius: 999,
-    height: 8,
-    marginTop: 12,
-    overflow: 'hidden',
-  },
-  heroBarra: { backgroundColor: colores.menta, borderRadius: 999, height: 8 },
-  seccion: {
-    color: colores.verdeProfundo,
-    fontSize: 17,
-    fontWeight: '800',
-    marginBottom: 8,
-    marginTop: 20,
-  },
-  inputDinero: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    minHeight: 58,
-    paddingHorizontal: 14,
-  },
-  inputBloqueado: { backgroundColor: colores.superficieSecundaria },
-  simbolo: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '800', marginRight: 8 },
-  campo: { color: colores.textoPrincipal, flex: 1, fontSize: 20, fontWeight: '700' },
-  chips: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
-  chip: {
-    backgroundColor: colores.fondoSuave,
-    borderColor: colores.mentaClaro,
-    borderRadius: 999,
-    borderWidth: 1,
-    minHeight: 36,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-  },
-  chipPresionado: { opacity: 0.7 },
-  chipTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
-  meta: { color: colores.textoSecundario, fontSize: 13 },
-  fila: { flexDirection: 'row', gap: 10 },
-  opcion: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flex: 1,
-    gap: 3,
-    justifyContent: 'center',
-    minHeight: 64,
-    paddingHorizontal: 14,
-  },
-  opcionActiva: { backgroundColor: colores.fondoSuave, borderColor: colores.primario, borderWidth: 2 },
-  opcionTitulo: { color: colores.textoPrincipal, fontWeight: '800' },
-  opcionTituloActiva: { color: colores.primario },
-  opcionMeta: { color: colores.textoSecundario, fontSize: 12 },
-  opcionMetaActiva: { color: colores.primario },
-  input: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    color: colores.textoPrincipal,
-    minHeight: 52,
-    paddingHorizontal: 14,
-  },
-  lecturaFila: {
-    alignItems: 'center',
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  lecturaTexto: { color: colores.textoPrincipal, fontWeight: '700' },
-  lecturaEtiqueta: { color: colores.textoSecundario, fontSize: 13 },
-  nota: {
-    backgroundColor: colores.superficieSecundaria,
-    borderLeftColor: colores.informacion,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    marginTop: 18,
-    padding: 12,
-  },
-  notaTexto: { color: colores.textoSecundario, fontSize: 13 },
-  confirmacion: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.primario,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 20,
-    padding: 16,
-  },
-  confirmarTitulo: { color: colores.verdeProfundo, fontSize: 17, fontWeight: '800', marginBottom: 10 },
-  confirmarFila: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 7,
-  },
-  confirmarEtiqueta: { color: colores.textoSecundario, fontSize: 13 },
-  confirmarValor: { color: colores.textoPrincipal, fontWeight: '800', textTransform: 'capitalize' },
-  error: { color: colores.error, fontWeight: '600', marginTop: 10 },
-  pie: {
-    backgroundColor: colores.fondo,
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    padding: 16,
-  },
-  pieFila: { flexDirection: 'row', gap: 10 },
-  principal: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    minHeight: 54,
-    paddingHorizontal: 18,
-  },
-  principalCrece: { flex: 1 },
-  principalTexto: { color: colores.superficie, fontWeight: '800' },
-  secundario: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 54,
-    paddingHorizontal: 18,
-  },
-  secundarioTexto: { color: colores.textoPrincipal, fontWeight: '700' },
-  deshabilitado: { opacity: 0.5 },
-  reintentar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 8 },
-  reintentarTexto: { color: colores.primario, fontWeight: '700' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    cargando: { color: tema.textoSecundario },
+    estadoVacio: { alignItems: 'center', gap: espaciado.md, padding: espaciado.xxhuge },
+    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxl, paddingTop: 10 },
+    cabecera: { marginBottom: espaciado.lg },
+    toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    enlace: { color: tema.primario, fontWeight: '700' },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
+    tituloTexto: { flex: 1 },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    hero: { padding: espaciado.lg },
+    heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, fontWeight: '700' },
+    heroMonto: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', letterSpacing: -0.6, marginTop: 4 },
+    heroFila: { flexDirection: 'row', gap: espaciado.lg, justifyContent: 'space-between', marginTop: 12 },
+    heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, fontWeight: '600' },
+    heroProgreso: {
+      backgroundColor: 'rgba(255,255,255,0.20)',
+      borderRadius: 999,
+      height: 8,
+      marginTop: 12,
+      overflow: 'hidden',
+    },
+    heroBarra: { backgroundColor: tema.menta, borderRadius: 999, height: 8 },
+    seccion: {
+      color: tema.textoPrincipal,
+      ...tipografia.cuerpoGrande,
+      fontWeight: '800',
+      marginBottom: 8,
+      marginTop: espaciado.xl,
+    },
+    inputDinero: {
+      alignItems: 'center',
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      minHeight: 58,
+      paddingHorizontal: 14,
+    },
+    simbolo: { color: tema.primario, fontSize: 20, fontWeight: '800', marginRight: 8 },
+    campo: { flex: 1, fontSize: 20, fontWeight: '700', color: tema.textoPrincipal },
+    chips: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+    chip: {
+      backgroundColor: tema.exitoFondo,
+      borderColor: tema.mentaClaro,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 36,
+      paddingHorizontal: 14,
+    },
+    chipTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    meta: { color: tema.textoSecundario, ...tipografia.cuerpo },
+    fila: { flexDirection: 'row', gap: 10 },
+    opcion: {
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flex: 1,
+      gap: 3,
+      justifyContent: 'center',
+      minHeight: 64,
+      paddingHorizontal: 14,
+    },
+    opcionTitulo: { color: tema.textoPrincipal, fontWeight: '800' },
+    opcionMeta: { color: tema.textoSecundario, fontSize: 12 },
+    input: {
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      minHeight: 52,
+      paddingHorizontal: 14,
+    },
+    lecturaFila: {
+      alignItems: 'center',
+      borderRadius: radios.lg,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: espaciado.lg,
+      paddingVertical: 14,
+    },
+    lecturaTexto: { color: tema.textoPrincipal, fontWeight: '700' },
+    lecturaEtiqueta: { color: tema.textoSecundario, ...tipografia.cuerpo },
+    nota: {
+      borderRadius: radios.md,
+      borderLeftWidth: 4,
+      marginTop: espaciado.xl,
+      padding: espaciado.md,
+    },
+    notaTexto: { ...tipografia.cuerpo },
+    confirmacion: {
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      marginTop: espaciado.xl,
+      padding: espaciado.lg,
+    },
+    confirmarTitulo: {
+      color: tema.textoPrincipal,
+      ...tipografia.cuerpoGrande,
+      fontWeight: '800',
+      marginBottom: 10,
+    },
+    confirmarFila: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 7,
+    },
+    confirmarEtiqueta: { color: tema.textoSecundario, ...tipografia.cuerpo },
+    confirmarValor: { color: tema.textoPrincipal, fontWeight: '800', textTransform: 'capitalize' },
+    error: { color: tema.error, fontWeight: '600', marginTop: 10 },
+    pie: {
+      backgroundColor: tema.fondo,
+      borderTopColor: tema.borde,
+      borderTopWidth: 1,
+      padding: espaciado.lg,
+    },
+    pieFila: { flexDirection: 'row', gap: 10 },
+    principal: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      minHeight: 54,
+      paddingHorizontal: 18,
+    },
+    principalCrece: { flex: 1 },
+    principalTexto: { color: '#FFFFFF', fontWeight: '800', ...tipografia.cuerpoGrande },
+    secundario: {
+      alignItems: 'center',
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 54,
+      paddingHorizontal: 18,
+    },
+    secundarioTexto: { color: tema.textoPrincipal, fontWeight: '700' },
+    deshabilitado: { opacity: 0.5 },
+    reintentar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: espaciado.sm },
+    reintentarTexto: { color: tema.primario, fontWeight: '700' },
+  });
+}

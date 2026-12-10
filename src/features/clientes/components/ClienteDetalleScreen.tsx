@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -18,24 +19,38 @@ import {
 } from '@/features/clientes/estadoCliente';
 import { etiquetaActividad } from '@/shared/actividad';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { inicialesNombre } from '@/shared/iniciales';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type IconoDato = 'telefono' | 'ubicacion' | 'nota';
+type ApartadoCliente = 'resumen' | 'contacto' | 'recordatorios' | 'creditos' | 'historial';
+
+const APARTADOS_CLIENTE: { id: ApartadoCliente; etiqueta: string }[] = [
+  { id: 'resumen', etiqueta: 'Resumen' },
+  { id: 'contacto', etiqueta: 'Contacto' },
+  { id: 'recordatorios', etiqueta: 'Recordatorios' },
+  { id: 'creditos', etiqueta: 'Créditos' },
+  { id: 'historial', etiqueta: 'Historial' },
+];
 
 // RF-13 CA1: colores semánticos por estado del cliente.
-function estilosEstado(estado: EstadoCliente): { caja: object; texto: object } {
+function tonoEstado(estado: EstadoCliente, tema: PaletaTema): { fondo: string; texto: string } {
   switch (estado) {
     case 'en_mora':
-      return { caja: styles.badgeMora, texto: styles.badgeTextoMora };
+      return { fondo: tema.errorFondo, texto: tema.error };
     case 'por_vencer':
-      return { caja: styles.badgePorVencer, texto: styles.badgeTextoPorVencer };
+      return { fondo: tema.advertenciaFondo, texto: tema.advertencia };
     case 'pendiente_configuracion':
-      return { caja: styles.badgeInformativo, texto: styles.badgeTextoInformativo };
+      return { fondo: tema.informacionFondo, texto: tema.informacion };
     default:
-      return { caja: styles.badgeAlDia, texto: styles.badgeTextoAlDia };
+      return { fondo: tema.exitoFondo, texto: tema.exito };
   }
 }
 
@@ -49,6 +64,9 @@ function tituloMovimiento(tipo: 'venta' | 'pago', tipoPago: string | null): stri
 
 export function ClienteDetalleScreen({ id }: { id: string }) {
   const { estado, cargar, cambiarRecordatorios } = useClienteViewModel(id);
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
+  const [apartadoActivo, setApartadoActivo] = useState<ApartadoCliente>('resumen');
   // RF-12/RF-13: valores por defecto defensivos para consumidores previos que no
   // aportan clasificación, créditos o historial (solo afectan a pruebas heredadas).
   const clasificacionCliente: ClasificacionCliente =
@@ -61,23 +79,27 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
   const creditos = estado.tipo === 'listo' ? estado.creditos ?? [] : [];
   const historial = estado.tipo === 'listo' ? estado.historial ?? [] : [];
 
+  if (estado.tipo === 'cargando') {
+    return <CargaPantalla titulo="Cargando cliente" />;
+  }
+
   return (
     <SafeAreaView style={styles.segura}>
-      <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
+      <Halos />
+      <View style={styles.cabecera}>
         <Pressable
           accessibilityLabel="Volver a clientes"
+          accessibilityRole="button"
           onPress={() => router.back()}
-          style={styles.volver}
+          style={({ pressed }) => [styles.volver, pressed && styles.volverPresionado]}
         >
-          <Text style={styles.volverTexto}>‹ Clientes</Text>
-        </Pressable>
-
-        {estado.tipo === 'cargando' ? (
-          <View style={styles.centro}>
-            <ActivityIndicator color={colores.primario} />
-            <Text style={styles.tituloEstado}>Cargando cliente</Text>
+          <View style={styles.volverIcono}>
+            <IconoLinea color={tema.primario} nombre="chevron" size={17} />
           </View>
-        ) : null}
+          <Text style={styles.volverTexto}>Clientes</Text>
+        </Pressable>
+      </View>
+      <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
 
         {estado.tipo === 'error' ? (
           <View style={styles.centro}>
@@ -98,51 +120,58 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                 {estado.cliente.nombre}
               </Text>
               <View style={styles.telefonoFila}>
-                <IconoLinea color={colores.textoSecundario} nombre="telefono" size={15} />
+                <IconoLinea color={tema.textoSecundario} nombre="telefono" size={15} />
                 <Text style={styles.telefono}>{estado.cliente.telefono}</Text>
               </View>
               <View style={styles.badges}>
                 <View
                   style={[
                     styles.badge,
-                    estado.resumen.saldoPendiente > 0 ? styles.badgeDeuda : styles.badgeAlDia,
+                    {
+                      backgroundColor:
+                        estado.resumen.saldoPendiente > 0 ? tema.errorFondo : tema.exitoFondo,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.badgeTexto,
-                      estado.resumen.saldoPendiente > 0
-                        ? styles.badgeTextoDeuda
-                        : styles.badgeTextoAlDia,
+                      { color: estado.resumen.saldoPendiente > 0 ? tema.error : tema.exito },
                     ]}
                   >
                     {estado.resumen.saldoPendiente > 0 ? 'Con deuda' : 'Al día'}
                   </Text>
                 </View>
                 {/* RF-13 CA1: indicador de estado en el perfil, junto a los actuales. */}
-                <View style={[styles.badge, estilosEstado(clasificacionCliente.estado).caja]}>
-                  <Text style={[styles.badgeTexto, estilosEstado(clasificacionCliente.estado).texto]}>
+                <View style={[styles.badge, { backgroundColor: tonoEstado(clasificacionCliente.estado, tema).fondo }]}>
+                  <Text style={[styles.badgeTexto, { color: tonoEstado(clasificacionCliente.estado, tema).texto }]}>
                     {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
                   </Text>
                 </View>
                 <View
                   style={[
                     styles.badge,
-                    estado.cliente.estadoSync === 'error'
-                      ? styles.badgeError
-                      : estado.cliente.estadoSync === 'pendiente'
-                        ? styles.badgePendiente
-                        : styles.badgeAlDia,
+                    {
+                      backgroundColor:
+                        estado.cliente.estadoSync === 'error'
+                          ? tema.errorFondo
+                          : estado.cliente.estadoSync === 'pendiente'
+                            ? tema.advertenciaFondo
+                            : tema.exitoFondo,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.badgeTexto,
-                      estado.cliente.estadoSync === 'error'
-                        ? styles.badgeTextoDeuda
-                        : estado.cliente.estadoSync === 'pendiente'
-                          ? styles.badgeTextoPendiente
-                          : styles.badgeTextoAlDia,
+                      {
+                        color:
+                          estado.cliente.estadoSync === 'error'
+                            ? tema.error
+                            : estado.cliente.estadoSync === 'pendiente'
+                              ? tema.advertencia
+                              : tema.exito,
+                      },
                     ]}
                   >
                     {estado.cliente.estadoSync === 'error'
@@ -160,9 +189,13 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
               accessibilityState={{ disabled: !estado.online }}
               disabled={!estado.online}
               onPress={() => router.push(`/clientes/${id}/editar`)}
-              style={[styles.editar, !estado.online && styles.deshabilitado]}
+              style={({ pressed }) => [
+                styles.editar,
+                pressed && estado.online && { opacity: 0.8 },
+                !estado.online && styles.deshabilitado,
+              ]}
             >
-              <IconoLinea color={colores.primario} nombre="usuario" size={18} />
+              <IconoLinea color={tema.primario} nombre="usuario" size={18} />
               <Text style={styles.editarTexto}>Editar datos</Text>
             </Pressable>
 
@@ -176,187 +209,245 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
               </View>
             ) : null}
 
-            <Text style={styles.seccion}>Resumen</Text>
-            <View style={styles.resumenTarjeta}>
-              <Text style={styles.resumenEtiqueta}>Saldo pendiente</Text>
-              <Text style={styles.saldo}>{formatearDinero(estado.resumen.saldoPendiente)}</Text>
-              <View style={styles.resumenFila}>
-                <View style={styles.resumenBloque}>
-                  <Text style={styles.resumenEtiqueta}>Créditos</Text>
-                  <Text style={styles.resumenValor}>{estado.resumen.creditos}</Text>
-                </View>
-                <View style={styles.resumenBloque}>
-                  <Text style={styles.resumenEtiqueta}>Última actividad</Text>
-                  <Text style={styles.resumenValor}>{etiquetaActividad(estado.resumen.ultimaActividad)}</Text>
-                </View>
-              </View>
-            </View>
-
-            <Text style={styles.seccion}>Datos de contacto</Text>
-            <View style={styles.tarjetaDatos}>
-              <Dato icono="telefono" etiqueta="Teléfono" valor={estado.cliente.telefono} />
-              <Dato
-                icono="ubicacion"
-                etiqueta="Dirección"
-                valor={estado.cliente.direccion ?? 'No registrada'}
-              />
-              <Dato icono="nota" etiqueta="Notas" ultimo valor={estado.cliente.notas ?? 'Sin notas'} />
-            </View>
-
-            <Text style={styles.seccion}>Recordatorios de cobro</Text>
-            <View style={styles.recordatorios}>
-              <View style={styles.recordatoriosTexto}>
-                <Text style={styles.recordatoriosEstado}>
-                  {estado.cliente.recordatoriosActivos ? 'Activos' : 'Pausados'}
-                </Text>
-                <Text style={styles.recordatoriosDetalle}>
-                  {estado.cliente.recordatoriosActivos
-                    ? 'Recibirás avisos para las cuotas de este cliente.'
-                    : 'No se generarán avisos para este cliente.'}
-                </Text>
-              </View>
-              {estado.guardandoRecordatorios ? (
-                <ActivityIndicator
-                  accessibilityLabel="Guardando recordatorios"
-                  color={colores.primario}
-                />
-              ) : (
-                <Switch
-                  accessibilityLabel="Recordatorios de cobro"
-                  accessibilityState={{
-                    checked: estado.cliente.recordatoriosActivos,
-                    disabled: !estado.online,
-                  }}
-                  accessibilityHint={
-                    estado.online
-                      ? 'Activa o pausa los recordatorios de este cliente'
-                      : 'Necesitas conexión para cambiar los recordatorios'
-                  }
-                  disabled={!estado.online}
-                  onValueChange={(activos) => void cambiarRecordatorios(activos)}
-                  thumbColor={colores.superficie}
-                  trackColor={{ false: colores.textoApagado, true: colores.esmeralda }}
-                  value={estado.cliente.recordatoriosActivos}
-                />
-              )}
-            </View>
-
-            {estado.errorRecordatorios ? (
-              <View accessibilityLiveRegion="polite" style={styles.errorRecordatorios}>
-                <Text style={styles.errorRecordatoriosTexto}>{estado.errorRecordatorios}</Text>
-                {estado.online ? (
+            <ScrollView
+              horizontal
+              contentContainerStyle={styles.apartados}
+              showsHorizontalScrollIndicator={false}
+              style={styles.apartadosScroll}
+            >
+              {APARTADOS_CLIENTE.map((apartado) => {
+                const activo = apartadoActivo === apartado.id;
+                return (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() =>
-                      void cambiarRecordatorios(!estado.cliente.recordatoriosActivos)
-                    }
-                    style={styles.reintentarRecordatorios}
+                    accessibilityState={{ selected: activo }}
+                    key={apartado.id}
+                    onPress={() => setApartadoActivo(apartado.id)}
+                    style={({ pressed }) => [
+                      styles.apartadoBoton,
+                      activo && styles.apartadoBotonActivo,
+                      pressed && styles.apartadoPresionado,
+                    ]}
                   >
-                    <Text style={styles.reintentarRecordatoriosTexto}>Reintentar</Text>
+                    {apartado.id === 'historial' ? (
+                      <IconoLinea
+                        color={activo ? '#FFFFFF' : tema.textoSecundario}
+                        nombre="reloj"
+                        size={15}
+                      />
+                    ) : null}
+                    <Text style={[styles.apartadoTexto, activo && styles.apartadoTextoActivo]}>
+                      {apartado.etiqueta}
+                    </Text>
                   </Pressable>
-                ) : null}
-              </View>
+                );
+              })}
+            </ScrollView>
+
+            {apartadoActivo === 'resumen' ? (
+              <>
+                <Text style={styles.seccion}>Resumen</Text>
+                <TarjetaHero estilo={styles.resumenTarjeta}>
+                  <Text style={styles.resumenEtiqueta}>Saldo pendiente</Text>
+                  <Text style={styles.saldo}>{formatearDinero(estado.resumen.saldoPendiente)}</Text>
+                  <View style={styles.resumenFila}>
+                    <View style={styles.resumenBloque}>
+                      <Text style={styles.resumenEtiqueta}>Créditos</Text>
+                      <Text style={styles.resumenValor}>{estado.resumen.creditos}</Text>
+                    </View>
+                    <View style={styles.resumenBloque}>
+                      <Text style={styles.resumenEtiqueta}>Última actividad</Text>
+                      <Text style={styles.resumenValor}>{etiquetaActividad(estado.resumen.ultimaActividad)}</Text>
+                    </View>
+                  </View>
+                </TarjetaHero>
+              </>
             ) : null}
 
-            {/* RF-12 CA3: créditos activos con saldo y próxima cuota. */}
-            <Text style={styles.seccion}>Créditos activos</Text>
-            {creditos.length === 0 ? (
-              <View style={styles.vacio}>
-                <Text style={styles.vacioTexto}>Sin créditos activos</Text>
-              </View>
-            ) : (
-              creditos.map((credito) => (
-                <Pressable
-                  accessibilityLabel={`Crédito del ${formatearFechaVisible(credito.fecha)}, saldo ${formatearDinero(credito.saldo)}, ${
-                    credito.datosIncompletos || !credito.proximaCuota
-                      ? 'datos incompletos'
-                      : `próxima cuota ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} por ${formatearDinero(credito.proximaCuota.pendiente)}`
-                  }`}
-                  accessibilityRole="button"
-                  key={credito.ventaId}
-                  onPress={() => router.push(`/ventas/${credito.ventaId}`)}
-                  style={({ pressed }) => [styles.credito, pressed && styles.tarjetaPresionada]}
-                >
-                  <View style={styles.creditoCabecera}>
-                    <Text style={styles.creditoTitulo}>
-                      Crédito del {formatearFechaVisible(credito.fecha)}
-                    </Text>
-                    <IconoLinea color={colores.textoApagado} nombre="chevron" size={16} />
-                  </View>
-                  <Text style={styles.creditoSaldo}>{formatearDinero(credito.saldo)}</Text>
-                  <Text style={styles.creditoDetalle}>
-                    {credito.datosIncompletos || !credito.proximaCuota
-                      ? 'Datos incompletos'
-                      : `Próxima cuota #${credito.proximaCuota.numero} · ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} · ${formatearDinero(credito.proximaCuota.pendiente)}`}
-                  </Text>
-                </Pressable>
-              ))
-            )}
+            {apartadoActivo === 'contacto' ? (
+              <>
+                <Text style={styles.seccion}>Datos de contacto</Text>
+                <View style={styles.tarjetaDatos}>
+                  <Dato estilos={styles} icono="telefono" etiqueta="Teléfono" valor={estado.cliente.telefono} />
+                  <Dato
+                    estilos={styles}
+                    icono="ubicacion"
+                    etiqueta="Dirección"
+                    valor={estado.cliente.direccion ?? 'No registrada'}
+                  />
+                  <Dato estilos={styles} icono="nota" etiqueta="Notas" ultimo valor={estado.cliente.notas ?? 'Sin notas'} />
+                </View>
+              </>
+            ) : null}
 
-            {/* RF-12 CA2: historial consolidado de ventas y pagos, anulados incluidos. */}
-            <Text style={styles.seccion}>Historial</Text>
-            {historial.length === 0 ? (
-              <View style={styles.vacio}>
-                <Text style={styles.vacioTexto}>Sin movimientos</Text>
-              </View>
-            ) : (
-              <View style={styles.listaTarjeta}>
-                {historial.map((evento, indice) => {
-                  const titulo = tituloMovimiento(evento.tipo, evento.tipoPago);
-                  const metodo =
-                    evento.tipo === 'pago' && evento.metodoPago
-                      ? evento.metodoPago === 'efectivo'
-                        ? 'Efectivo'
-                        : 'Transferencia'
-                      : null;
-                  const detalle = evento.esAnulado
-                    ? `Anulado${evento.motivoAnulacion ? ` · ${evento.motivoAnulacion}` : ''}`
-                    : metodo;
-                  // RF-12 CA2: venta → detalle de venta; abono → su registro;
-                  // contado e inicial forman parte de la venta.
-                  const esAbono = evento.tipo === 'pago' && evento.tipoPago === 'abono';
-                  return (
-                    <Pressable
-                      accessibilityLabel={`${titulo}, ${formatearFechaVisible(evento.fecha)}, ${formatearDinero(evento.importe)}${detalle ? `, ${detalle}` : ''}`}
-                      accessibilityRole="button"
-                      key={`${evento.tipo}-${evento.id}`}
-                      onPress={() => {
-                        if (esAbono) {
-                          router.push(`/abonos/${evento.ventaId}`);
-                        } else {
-                          router.push(`/ventas/${evento.ventaId}`);
-                        }
+            {apartadoActivo === 'recordatorios' ? (
+              <>
+                <Text style={styles.seccion}>Recordatorios de cobro</Text>
+                <View style={styles.recordatorios}>
+                  <View style={styles.recordatoriosTexto}>
+                    <Text style={styles.recordatoriosEstado}>
+                      {estado.cliente.recordatoriosActivos ? 'Activos' : 'Pausados'}
+                    </Text>
+                    <Text style={styles.recordatoriosDetalle}>
+                      {estado.cliente.recordatoriosActivos
+                        ? 'Recibirás avisos para las cuotas de este cliente.'
+                        : 'No se generarán avisos para este cliente.'}
+                    </Text>
+                  </View>
+                  {estado.guardandoRecordatorios ? (
+                    <ActivityIndicator
+                      accessibilityLabel="Guardando recordatorios"
+                      color={tema.primario}
+                    />
+                  ) : (
+                    <Switch
+                      accessibilityLabel="Recordatorios de cobro"
+                      accessibilityState={{
+                        checked: estado.cliente.recordatoriosActivos,
+                        disabled: !estado.online,
                       }}
+                      accessibilityHint={
+                        estado.online
+                          ? 'Activa o pausa los recordatorios de este cliente'
+                          : 'Necesitas conexión para cambiar los recordatorios'
+                      }
+                      disabled={!estado.online}
+                      onValueChange={(activos) => void cambiarRecordatorios(activos)}
+                      thumbColor={tema.superficie}
+                      trackColor={{ false: tema.textoApagado, true: tema.esmeralda }}
+                      value={estado.cliente.recordatoriosActivos}
+                    />
+                  )}
+                </View>
+
+                {estado.errorRecordatorios ? (
+                  <View accessibilityLiveRegion="polite" style={styles.errorRecordatorios}>
+                    <Text style={styles.errorRecordatoriosTexto}>{estado.errorRecordatorios}</Text>
+                    {estado.online ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          void cambiarRecordatorios(!estado.cliente.recordatoriosActivos)
+                        }
+                        style={styles.reintentarRecordatorios}
+                      >
+                        <Text style={styles.reintentarRecordatoriosTexto}>Reintentar</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+
+            {apartadoActivo === 'creditos' ? (
+              <>
+                {/* RF-12 CA3: créditos activos con saldo y próxima cuota. */}
+                <Text style={styles.seccion}>Créditos activos</Text>
+                {creditos.length === 0 ? (
+                  <EstadoVacio descripcion="Los créditos activos aparecerán aquí." icono="abono" titulo="Sin créditos activos" />
+                ) : (
+                  creditos.map((credito) => (
+                    <Pressable
+                      accessibilityLabel={`Crédito del ${formatearFechaVisible(credito.fecha)}, saldo ${formatearDinero(credito.saldo)}, ${
+                        credito.datosIncompletos || !credito.proximaCuota
+                          ? 'datos incompletos'
+                          : `próxima cuota ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} por ${formatearDinero(credito.proximaCuota.pendiente)}`
+                      }`}
+                      accessibilityRole="button"
+                      key={credito.ventaId}
+                      onPress={() => router.push(`/ventas/${credito.ventaId}`)}
                       style={({ pressed }) => [
-                        styles.movimiento,
-                        indice < historial.length - 1 && styles.movimientoBorde,
-                        pressed && styles.tarjetaPresionada,
+                        styles.credito,
+                        pressed && { backgroundColor: tema.superficieSecundaria },
                       ]}
                     >
-                      <View style={styles.movimientoIcono}>
-                        <IconoLinea
-                          color={colores.primario}
-                          nombre={evento.tipo === 'venta' ? 'venta' : 'abono'}
-                          size={18}
-                        />
-                      </View>
-                      <View style={styles.movimientoTexto}>
-                        <Text style={styles.movimientoTitulo}>{titulo}</Text>
-                        <Text style={styles.movimientoFecha}>
-                          {formatearFechaVisible(evento.fecha)}
-                          {detalle ? ` · ${detalle}` : ''}
+                      <View style={styles.creditoCabecera}>
+                        <Text style={styles.creditoTitulo}>
+                          Crédito del {formatearFechaVisible(credito.fecha)}
                         </Text>
+                        <IconoLinea color={tema.textoApagado} nombre="chevron" size={16} />
                       </View>
-                      <Text
-                        style={[styles.movimientoImporte, evento.esAnulado && styles.movimientoAnulado]}
-                      >
-                        {formatearDinero(evento.importe)}
+                      <Text style={styles.creditoSaldo}>{formatearDinero(credito.saldo)}</Text>
+                      <Text style={styles.creditoDetalle}>
+                        {credito.datosIncompletos || !credito.proximaCuota
+                          ? 'Datos incompletos'
+                          : `Próxima cuota #${credito.proximaCuota.numero} · ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} · ${formatearDinero(credito.proximaCuota.pendiente)}`}
                       </Text>
                     </Pressable>
-                  );
-                })}
-              </View>
-            )}
+                  ))
+                )}
+              </>
+            ) : null}
+
+            {apartadoActivo === 'historial' ? (
+              <>
+                {/* RF-12 CA2: historial consolidado de ventas y pagos, anulados incluidos. */}
+                <View style={styles.tituloHistorial}>
+                  <IconoLinea color={tema.primario} nombre="reloj" size={19} />
+                  <Text style={styles.seccion}>Historial</Text>
+                </View>
+                {historial.length === 0 ? (
+                  <EstadoVacio descripcion="Ventas y abonos de este cliente." icono="reloj" titulo="Sin movimientos" />
+                ) : (
+                  <View style={styles.listaTarjeta}>
+                    {historial.map((evento, indice) => {
+                      const titulo = tituloMovimiento(evento.tipo, evento.tipoPago);
+                      const metodo =
+                        evento.tipo === 'pago' && evento.metodoPago
+                          ? evento.metodoPago === 'efectivo'
+                            ? 'Efectivo'
+                            : 'Transferencia'
+                          : null;
+                      const detalle = evento.esAnulado
+                        ? `Anulado${evento.motivoAnulacion ? ` · ${evento.motivoAnulacion}` : ''}`
+                        : metodo;
+                      // RF-12 CA2: venta → detalle de venta; abono → su registro;
+                      // contado e inicial forman parte de la venta.
+                      const esAbono = evento.tipo === 'pago' && evento.tipoPago === 'abono';
+                      return (
+                        <Pressable
+                          accessibilityLabel={`${titulo}, ${formatearFechaVisible(evento.fecha)}, ${formatearDinero(evento.importe)}${detalle ? `, ${detalle}` : ''}`}
+                          accessibilityRole="button"
+                          key={`${evento.tipo}-${evento.id}`}
+                          onPress={() => {
+                            if (esAbono) {
+                              router.push(`/abonos/${evento.ventaId}`);
+                            } else {
+                              router.push(`/ventas/${evento.ventaId}`);
+                            }
+                          }}
+                          style={({ pressed }) => [
+                            styles.movimiento,
+                            indice < historial.length - 1 && styles.movimientoBorde,
+                            pressed && { backgroundColor: tema.superficieSecundaria },
+                          ]}
+                        >
+                          <View style={styles.movimientoIcono}>
+                            <IconoLinea
+                              color={tema.primario}
+                              nombre={evento.tipo === 'venta' ? 'venta' : 'abono'}
+                              size={18}
+                            />
+                          </View>
+                          <View style={styles.movimientoTexto}>
+                            <Text style={styles.movimientoTitulo}>{titulo}</Text>
+                            <Text style={styles.movimientoFecha}>
+                              {formatearFechaVisible(evento.fecha)}
+                              {detalle ? ` · ${detalle}` : ''}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[styles.movimientoImporte, evento.esAnulado && styles.movimientoAnulado]}
+                          >
+                            {formatearDinero(evento.importe)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </>
+            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -369,203 +460,220 @@ function Dato({
   icono,
   ultimo = false,
   valor,
+  estilos,
 }: {
   etiqueta: string;
   icono: IconoDato;
   ultimo?: boolean;
   valor: string;
+  estilos: ReturnType<typeof crearEstilos>;
 }) {
+  const { tema } = useTema();
   return (
-    <View style={[styles.dato, !ultimo && styles.datoBorde]}>
-      <View style={styles.datoIcono}>
-        <IconoLinea color={colores.primario} nombre={icono} size={18} />
+    <View style={[estilos.dato, !ultimo && estilos.datoBorde]}>
+      <View style={estilos.datoIcono}>
+        <IconoLinea color={tema.primario} nombre={icono} size={18} />
       </View>
-      <View style={styles.datoTexto}>
-        <Text style={styles.etiqueta}>{etiqueta}</Text>
-        <Text style={styles.valor}>{valor}</Text>
+      <View style={estilos.datoTexto}>
+        <Text style={estilos.etiqueta}>{etiqueta}</Text>
+        <Text style={estilos.valor}>{valor}</Text>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { padding: 20, paddingBottom: 40, paddingTop: 8 },
-  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  volverTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  centro: { alignItems: 'center', justifyContent: 'center', minHeight: 420 },
-  tituloEstado: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginTop: 12, textAlign: 'center' },
-  boton: {
-    backgroundColor: colores.primario,
-    borderRadius: 16,
-    justifyContent: 'center',
-    marginTop: 18,
-    minHeight: 52,
-    paddingHorizontal: 24,
-  },
-  botonTexto: { color: colores.superficie, fontWeight: '700' },
-  hero: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 22,
-    borderWidth: 1,
-    marginTop: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 24,
-  },
-  avatar: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    height: 76,
-    justifyContent: 'center',
-    width: 76,
-  },
-  avatarTexto: { color: colores.primario, fontSize: 26, fontWeight: '800' },
-  titulo: { color: colores.verdeProfundo, fontSize: 26, fontWeight: '800', marginTop: 12, textAlign: 'center' },
-  telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 5 },
-  telefono: { color: colores.textoSecundario, fontSize: 15 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 12 },
-  badge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeAlDia: { backgroundColor: colores.exitoFondo },
-  badgeDeuda: { backgroundColor: colores.errorFondo },
-  badgePendiente: { backgroundColor: colores.advertenciaFondo },
-  badgeError: { backgroundColor: colores.errorFondo },
-  badgeMora: { backgroundColor: colores.errorFondo },
-  badgePorVencer: { backgroundColor: colores.advertenciaFondo },
-  badgeInformativo: { backgroundColor: colores.informacionFondo },
-  badgeTexto: { fontSize: 12, fontWeight: '700' },
-  badgeTextoAlDia: { color: colores.exito },
-  badgeTextoDeuda: { color: colores.error },
-  badgeTextoPendiente: { color: colores.advertencia },
-  badgeTextoMora: { color: colores.error },
-  badgeTextoPorVencer: { color: colores.advertencia },
-  badgeTextoInformativo: { color: colores.informacion },
-  editar: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 16,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    marginTop: 12,
-    minHeight: 52,
-    paddingHorizontal: 16,
-  },
-  editarTexto: { color: colores.primario, fontSize: 15, fontWeight: '800' },
-  deshabilitado: { opacity: 0.45 },
-  aviso: {
-    backgroundColor: colores.informacionFondo,
-    borderLeftColor: colores.informacion,
-    borderLeftWidth: 4,
-    borderRadius: 14,
-    marginTop: 14,
-    padding: 12,
-  },
-  avisoTitulo: { color: colores.informacion, fontWeight: '700' },
-  avisoTexto: { color: colores.textoPrincipal, marginTop: 3 },
-  seccion: { color: colores.verdeProfundo, fontSize: 19, fontWeight: '800', marginBottom: 9, marginTop: 24 },
-  resumenTarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 16,
-  },
-  resumenEtiqueta: { color: colores.textoSecundario, fontSize: 12, fontWeight: '600' },
-  saldo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800', marginTop: 2 },
-  resumenFila: { borderTopColor: colores.borde, borderTopWidth: 1, flexDirection: 'row', gap: 16, marginTop: 14, paddingTop: 12 },
-  resumenBloque: { flex: 1 },
-  resumenValor: { color: colores.textoPrincipal, fontSize: 16, fontWeight: '800', marginTop: 3 },
-  tarjetaDatos: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-  },
-  dato: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingVertical: 14 },
-  datoBorde: { borderBottomColor: colores.borde, borderBottomWidth: 1 },
-  datoIcono: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 12,
-    height: 38,
-    justifyContent: 'center',
-    width: 38,
-  },
-  datoTexto: { flex: 1 },
-  etiqueta: { color: colores.textoSecundario, fontSize: 12, fontWeight: '600' },
-  valor: { color: colores.textoPrincipal, fontSize: 15, marginTop: 2 },
-  recordatorios: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    flexDirection: 'row',
-    minHeight: 92,
-    padding: 16,
-  },
-  recordatoriosTexto: { flex: 1, paddingRight: 16 },
-  recordatoriosEstado: { color: colores.textoPrincipal, fontSize: 17, fontWeight: '800' },
-  recordatoriosDetalle: { color: colores.textoSecundario, fontSize: 14, marginTop: 5 },
-  errorRecordatorios: {
-    backgroundColor: colores.errorFondo,
-    borderLeftColor: colores.error,
-    borderLeftWidth: 4,
-    borderRadius: 12,
-    marginTop: 12,
-    padding: 12,
-  },
-  errorRecordatoriosTexto: { color: colores.textoPrincipal },
-  reintentarRecordatorios: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  reintentarRecordatoriosTexto: { color: colores.error, fontWeight: '700' },
-  credito: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderLeftColor: colores.esmeralda,
-    borderLeftWidth: 4,
-    borderRadius: 18,
-    borderWidth: 1,
-    marginBottom: 8,
-    padding: 16,
-  },
-  tarjetaPresionada: { backgroundColor: colores.superficieSecundaria },
-  creditoCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  creditoTitulo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
-  creditoSaldo: { color: colores.verdeProfundo, fontSize: 22, fontWeight: '800', marginTop: 6 },
-  creditoDetalle: { color: colores.textoSecundario, fontSize: 13, marginTop: 4 },
-  listaTarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-  },
-  movimiento: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingVertical: 13 },
-  movimientoBorde: { borderBottomColor: colores.borde, borderBottomWidth: 1 },
-  movimientoIcono: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 12,
-    height: 36,
-    justifyContent: 'center',
-    width: 36,
-  },
-  movimientoTexto: { flex: 1 },
-  movimientoTitulo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
-  movimientoFecha: { color: colores.textoSecundario, fontSize: 12, marginTop: 2 },
-  movimientoImporte: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '800' },
-  movimientoAnulado: { color: colores.error, textDecorationLine: 'line-through' },
-  vacio: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-  },
-  vacioTexto: { color: colores.textoSecundario, fontSize: 14 },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxhuge, paddingTop: espaciado.sm },
+    cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.72 },
+    volverIcono: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    centro: { alignItems: 'center', justifyContent: 'center', minHeight: 420 },
+    tituloEstado: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '700', marginTop: 12, textAlign: 'center' },
+    boton: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      marginTop: 18,
+      minHeight: 52,
+      paddingHorizontal: espaciado.xxl,
+    },
+    botonTexto: { color: '#FFFFFF', fontWeight: '700' },
+    hero: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.xxl,
+      borderWidth: 1,
+      marginTop: espaciado.sm,
+      paddingHorizontal: 18,
+      paddingVertical: espaciado.xxl,
+    },
+    avatar: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: 999,
+      height: 76,
+      justifyContent: 'center',
+      width: 76,
+    },
+    avatarTexto: { color: tema.primario, fontSize: 26, fontWeight: '800' },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5, marginTop: 12, textAlign: 'center' },
+    telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 5 },
+    telefono: { color: tema.textoSecundario, fontSize: 15 },
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 12 },
+    badge: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    badgeTexto: { fontSize: 12, fontWeight: '700' },
+    editar: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.lg,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'center',
+      marginTop: espaciado.md,
+      minHeight: 52,
+      paddingHorizontal: espaciado.lg,
+    },
+    editarTexto: { color: tema.primario, fontSize: 15, fontWeight: '800' },
+    deshabilitado: { opacity: 0.45 },
+    aviso: {
+      backgroundColor: tema.informacionFondo,
+      borderLeftColor: tema.informacion,
+      borderLeftWidth: 4,
+      borderRadius: radios.md,
+      marginTop: 14,
+      padding: espaciado.md,
+    },
+    avisoTitulo: { color: tema.informacion, fontWeight: '700' },
+    avisoTexto: { color: tema.textoPrincipal, marginTop: 3 },
+    apartadosScroll: { flexGrow: 0, marginTop: espaciado.md },
+    apartados: { alignItems: 'center', gap: 8, paddingHorizontal: espaciado.xl, paddingVertical: 4 },
+    apartadoBoton: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 6,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: 15,
+    },
+    apartadoBotonActivo: { backgroundColor: tema.primario, borderColor: tema.primario },
+    apartadoPresionado: { opacity: 0.78 },
+    apartadoTexto: { color: tema.textoSecundario, ...tipografia.cuerpo, fontWeight: '700' },
+    apartadoTextoActivo: { color: '#FFFFFF' },
+    tituloHistorial: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm },
+    seccion: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800', marginBottom: 9, marginTop: espaciado.xxl },
+    resumenTarjeta: { padding: espaciado.lg },
+    resumenEtiqueta: { color: tema.heroTextoSuave, fontSize: 12, fontWeight: '600' },
+    saldo: { color: tema.heroTexto, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6, marginTop: 2 },
+    resumenFila: {
+      borderTopColor: 'rgba(255,255,255,0.22)',
+      borderTopWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.lg,
+      marginTop: 14,
+      paddingTop: 12,
+    },
+    resumenBloque: { flex: 1 },
+    resumenValor: { color: tema.heroTexto, ...tipografia.cuerpoGrande, fontWeight: '800', marginTop: 3 },
+    tarjetaDatos: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      paddingHorizontal: espaciado.lg,
+    },
+    dato: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, paddingVertical: 14 },
+    datoBorde: { borderBottomColor: tema.bordeSuave, borderBottomWidth: 1 },
+    datoIcono: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.sm,
+      height: 38,
+      justifyContent: 'center',
+      width: 38,
+    },
+    datoTexto: { flex: 1 },
+    etiqueta: { color: tema.textoSecundario, fontSize: 12, fontWeight: '600' },
+    valor: { color: tema.textoPrincipal, fontSize: 15, marginTop: 2 },
+    recordatorios: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      flexDirection: 'row',
+      minHeight: 92,
+      padding: espaciado.lg,
+    },
+    recordatoriosTexto: { flex: 1, paddingRight: espaciado.lg },
+    recordatoriosEstado: { color: tema.textoPrincipal, fontSize: 17, fontWeight: '800' },
+    recordatoriosDetalle: { color: tema.textoSecundario, fontSize: 14, marginTop: 5 },
+    errorRecordatorios: {
+      backgroundColor: tema.errorFondo,
+      borderLeftColor: tema.error,
+      borderLeftWidth: 4,
+      borderRadius: radios.md,
+      marginTop: espaciado.md,
+      padding: espaciado.md,
+    },
+    errorRecordatoriosTexto: { color: tema.textoPrincipal },
+    reintentarRecordatorios: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    reintentarRecordatoriosTexto: { color: tema.error, fontWeight: '700' },
+    credito: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderLeftColor: tema.esmeralda,
+      borderLeftWidth: 4,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      marginBottom: espaciado.sm,
+      padding: espaciado.lg,
+    },
+    creditoCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    creditoTitulo: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    creditoSaldo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', marginTop: 6 },
+    creditoDetalle: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 4 },
+    listaTarjeta: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+    },
+    movimiento: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, paddingVertical: 13 },
+    movimientoBorde: { borderBottomColor: tema.bordeSuave, borderBottomWidth: 1 },
+    movimientoIcono: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.sm,
+      height: 36,
+      justifyContent: 'center',
+      width: 36,
+    },
+    movimientoTexto: { flex: 1 },
+    movimientoTitulo: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    movimientoFecha: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
+    movimientoImporte: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '800' },
+    movimientoAnulado: { color: tema.error, textDecorationLine: 'line-through' },
+  });
+}

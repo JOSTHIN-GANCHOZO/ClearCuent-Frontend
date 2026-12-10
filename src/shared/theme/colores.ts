@@ -1,26 +1,30 @@
+import { paletaClara } from '@/shared/theme/tema';
+
 // Identidad Emerald & Mint: fuente única docs/diseno/paleta.md.
+// Compatibilidad para logos, iconos y estados que aún importan `colores`;
+// los valores derivan de los tokens de UI 3.0 para no duplicar hexadecimales.
 export const colores = {
-  verdeProfundo: '#12352B',
-  primario: '#166534',
-  esmeralda: '#16A36A',
-  menta: '#34D399',
-  mentaClaro: '#A7F3D0',
-  fondo: '#F8FAF8',
-  superficie: '#FFFFFF',
-  superficieSecundaria: '#F1F5F3',
-  fondoSuave: '#DCFCE7',
-  textoPrincipal: '#1F2937',
-  textoSecundario: '#475569',
-  textoApagado: '#94A3A0',
-  borde: '#E2E8E5',
-  exito: '#15803D',
-  exitoFondo: '#DCFCE7',
-  advertencia: '#B45309',
-  advertenciaFondo: '#FEF3C7',
-  error: '#B91C1C',
-  errorFondo: '#FEE2E2',
-  informacion: '#1D4ED8',
-  informacionFondo: '#DBEAFE',
+  verdeProfundo: paletaClara.primarioFuerte,
+  primario: paletaClara.primario,
+  esmeralda: paletaClara.esmeralda,
+  menta: paletaClara.menta,
+  mentaClaro: paletaClara.mentaClaro,
+  fondo: paletaClara.fondo,
+  superficie: paletaClara.superficie,
+  superficieSecundaria: paletaClara.superficieSecundaria,
+  fondoSuave: paletaClara.mentaClaro,
+  textoPrincipal: paletaClara.textoPrincipal,
+  textoSecundario: paletaClara.textoSecundario,
+  textoApagado: paletaClara.textoApagado,
+  borde: paletaClara.borde,
+  exito: paletaClara.exito,
+  exitoFondo: paletaClara.exitoFondo,
+  advertencia: paletaClara.advertencia,
+  advertenciaFondo: paletaClara.advertenciaFondo,
+  error: paletaClara.error,
+  errorFondo: paletaClara.errorFondo,
+  informacion: paletaClara.informacion,
+  informacionFondo: paletaClara.informacionFondo,
 } as const;
 
 // Marca institucional: fuente única docs/diseno/logo/clearcuent-icon.svg.

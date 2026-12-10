@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -6,7 +7,9 @@ import {
   useCambioDispositivoViewModel,
 } from '@/features/cuenta/hooks/useCambioDispositivoViewModel';
 import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
-import { colores } from '@/shared/theme/colores';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type CambioDispositivoScreenProps = {
   onCancelar: () => void;
@@ -20,6 +23,8 @@ export function CambioDispositivoScreen({
   const { confirmar, estado, reintentarEnSegundos } = useCambioDispositivoViewModel({
     onConfirmar,
   });
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const procesando = estado === 'procesando';
   const conEspera = estado === 'bloqueado' || estado === 'limiteSolicitudes';
   const espera = reintentarEnSegundos !== undefined && reintentarEnSegundos > 0;
@@ -30,9 +35,10 @@ export function CambioDispositivoScreen({
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
+      <Halos />
       <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
         <LogoClearCuent compacto />
-        <View style={styles.tarjeta}>
+        <View style={[styles.tarjeta, sombras(tema).alta]}>
           <View style={styles.insignia}>
             <Text accessibilityElementsHidden style={styles.insigniaTexto}>
               !
@@ -80,7 +86,7 @@ export function CambioDispositivoScreen({
               pressed && !procesando && styles.botonPresionado,
             ]}
           >
-            {procesando ? <ActivityIndicator color={colores.superficie} size="small" /> : null}
+            {procesando ? <ActivityIndicator color="#FFFFFF" size="small" /> : null}
             <Text style={styles.botonPrincipalTexto}>
               {procesando
                 ? 'Confirmando…'
@@ -107,75 +113,77 @@ export function CambioDispositivoScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 28 },
-  tarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 26,
-    borderWidth: 1,
-    marginTop: 30,
-    padding: 22,
-  },
-  insignia: {
-    alignItems: 'center',
-    alignSelf: 'center',
-    backgroundColor: colores.advertenciaFondo,
-    borderRadius: 22,
-    height: 68,
-    justifyContent: 'center',
-    width: 68,
-  },
-  insigniaTexto: { color: colores.advertencia, fontSize: 36, fontWeight: '800' },
-  titulo: {
-    color: colores.verdeProfundo,
-    fontSize: 25,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    lineHeight: 31,
-    marginTop: 22,
-    textAlign: 'center',
-  },
-  descripcion: {
-    color: colores.textoSecundario,
-    fontSize: 15,
-    lineHeight: 23,
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  advertencia: {
-    backgroundColor: colores.advertenciaFondo,
-    borderColor: colores.advertencia,
-    borderRadius: 16,
-    borderWidth: 1,
-    marginTop: 20,
-    padding: 16,
-  },
-  advertenciaTitulo: { color: colores.advertencia, fontSize: 14, fontWeight: '800' },
-  advertenciaTexto: {
-    color: colores.textoPrincipal,
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 6,
-  },
-  botonPrincipal: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    flexDirection: 'row',
-    gap: 9,
-    justifyContent: 'center',
-    minHeight: 54,
-    marginTop: 24,
-    paddingHorizontal: 16,
-  },
-  botonDeshabilitado: { backgroundColor: colores.textoApagado },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonPrincipalTexto: { color: colores.superficie, fontSize: 15, fontWeight: '800' },
-  botonSecundario: { alignItems: 'center', justifyContent: 'center', minHeight: 50, marginTop: 8 },
-  botonSecundarioTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  secundarioPresionado: { backgroundColor: colores.fondoSuave, borderRadius: 14 },
-  textoDeshabilitado: { color: colores.textoApagado },
-  pie: { color: colores.textoSecundario, fontSize: 12, marginTop: 18, textAlign: 'center' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: espaciado.xl, paddingVertical: espaciado.xxl },
+    tarjeta: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.xxl,
+      borderWidth: 1,
+      marginTop: espaciado.xxl,
+      padding: espaciado.xl,
+    },
+    insignia: {
+      alignItems: 'center',
+      alignSelf: 'center',
+      backgroundColor: tema.advertenciaFondo,
+      borderRadius: 22,
+      height: 68,
+      justifyContent: 'center',
+      width: 68,
+    },
+    insigniaTexto: { color: tema.advertencia, fontSize: 36, fontWeight: '800' },
+    titulo: {
+      color: tema.textoPrincipal,
+      fontSize: 25,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      lineHeight: 31,
+      marginTop: 22,
+      textAlign: 'center',
+    },
+    descripcion: {
+      color: tema.textoSecundario,
+      ...tipografia.cuerpoGrande,
+      lineHeight: 23,
+      marginTop: 12,
+      textAlign: 'center',
+    },
+    advertencia: {
+      backgroundColor: tema.advertenciaFondo,
+      borderColor: tema.advertencia,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      marginTop: espaciado.xl,
+      padding: espaciado.lg,
+    },
+    advertenciaTitulo: { color: tema.advertencia, fontSize: 14, fontWeight: '800' },
+    advertenciaTexto: {
+      color: tema.textoPrincipal,
+      fontSize: 14,
+      lineHeight: 21,
+      marginTop: 6,
+    },
+    botonPrincipal: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      flexDirection: 'row',
+      gap: 9,
+      justifyContent: 'center',
+      marginTop: espaciado.xxl,
+      minHeight: 54,
+      paddingHorizontal: espaciado.lg,
+    },
+    botonDeshabilitado: { backgroundColor: tema.textoApagado },
+    botonPresionado: { backgroundColor: tema.primarioFuerte },
+    botonPrincipalTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+    botonSecundario: { alignItems: 'center', justifyContent: 'center', marginTop: espaciado.sm, minHeight: 50 },
+    botonSecundarioTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    secundarioPresionado: { backgroundColor: tema.exitoFondo, borderRadius: radios.lg },
+    textoDeshabilitado: { color: tema.textoApagado },
+    pie: { color: tema.textoSecundario, fontSize: 12, marginTop: 18, textAlign: 'center' },
+  });
+}

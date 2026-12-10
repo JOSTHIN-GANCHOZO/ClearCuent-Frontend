@@ -1,11 +1,12 @@
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { usePulsoActivo } from '@/shared/hooks/useAnimaciones';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
 
 type IconoNombre = ComponentProps<typeof IconoLinea>['nombre'];
 
@@ -44,9 +45,19 @@ const PESTANAS: Pestana[] = [
   { clave: 'perfil', nombre: 'perfil', etiqueta: 'Perfil', ruta: 'perfil', nombreAccesible: 'Perfil' },
 ];
 
+function IconoPestana({ activa, nombre, color }: { activa: boolean; nombre: IconoNombre; color: string }) {
+  const estilo = usePulsoActivo(activa);
+  return (
+    <Animated.View style={estilo}>
+      <IconoLinea color={color} nombre={nombre} size={24} />
+    </Animated.View>
+  );
+}
+
 export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { oculta, altura, setAltura } = useBarraInferior();
+  const { tema, sombra } = useTema();
 
   if (oculta) return null;
 
@@ -62,21 +73,35 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
       <View
         accessibilityLabel="Navegación principal"
         accessibilityRole="tablist"
-        style={styles.barra}
+        style={[
+          styles.barra,
+          {
+            backgroundColor: tema.vidrio,
+            borderColor: tema.vidrioBorde,
+            shadowColor: tema.sombra,
+          },
+          sombra.alta,
+        ]}
       >
         {PESTANAS.map((pestana) => {
           const indiceRuta = pestana.ruta ? state.routes.findIndex((ruta) => ruta.name === pestana.ruta) : -1;
           const seleccionada = indiceRuta === state.index;
           const colorIcono = pestana.deshabilitada
-            ? colores.textoApagado
+            ? tema.textoApagado
             : seleccionada
-              ? colores.primario
-              : colores.textoSecundario;
+              ? tema.tabsActivo
+              : tema.tabsInactivo;
           const colorEtiqueta = pestana.deshabilitada
-            ? colores.textoSecundario
+            ? tema.textoSecundario
             : seleccionada
-              ? colores.primario
-              : colores.textoSecundario;
+              ? tema.tabsActivo
+              : tema.tabsInactivo;
+          // RF #52415: fondo base siempre presente para conservar el radio en Android.
+          const fondoPildora = pestana.deshabilitada
+            ? tema.superficie
+            : seleccionada
+              ? tema.acentoSuaveTab
+              : tema.superficie;
 
           return (
             <Pressable
@@ -92,17 +117,27 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
                   navigateToTab(state.routes[indiceRuta].key);
                 }
               }}
-              style={({ pressed }) => [styles.pestana, pressed && styles.pestanaPresionada]}
+              style={({ pressed }) => [
+                styles.pestana,
+                pressed && { backgroundColor: tema.superficieSecundaria, borderRadius: 22 },
+              ]}
             >
               <View
                 collapsable={false}
-                style={[styles.pildora, seleccionada && !pestana.deshabilitada && styles.pildoraActiva]}
+                style={[styles.pildora, { backgroundColor: fondoPildora }]}
               >
-                <IconoLinea color={colorIcono} nombre={pestana.nombre} size={24} />
+                <IconoPestana
+                  activa={seleccionada && !pestana.deshabilitada}
+                  color={colorIcono}
+                  nombre={pestana.nombre}
+                />
               </View>
               <Text
                 maxFontSizeMultiplier={1.4}
-                style={[styles.etiqueta, { color: colorEtiqueta, fontWeight: seleccionada ? '700' : '600' }]}
+                style={[
+                  styles.etiqueta,
+                  { color: colorEtiqueta, fontWeight: seleccionada ? '700' : '600' },
+                ]}
               >
                 {pestana.etiqueta}
               </Text>
@@ -112,7 +147,7 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
                   importantForAccessibility="no-hide-descendants"
                   maxFontSizeMultiplier={1.4}
                   numberOfLines={2}
-                  style={styles.auxiliar}
+                  style={[styles.auxiliar, { color: tema.textoSecundario }]}
                 >
                   Próximamente
                 </Text>
@@ -147,41 +182,28 @@ const styles = StyleSheet.create({
   },
   barra: {
     alignSelf: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 24,
+    borderRadius: 32,
     borderWidth: 1,
-    elevation: 6,
+    elevation: 8,
     flexDirection: 'row',
     maxWidth: 480,
-    minHeight: 68,
+    minHeight: 60,
     overflow: 'visible',
-    shadowColor: colores.verdeProfundo,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
     width: '100%',
   },
   pestana: {
     alignItems: 'center',
-    // RN Android #52415: fondo base para que el estado presionado conserve el radio.
-    backgroundColor: colores.superficie,
-    borderRadius: 16,
+    borderRadius: 22,
     flex: 1,
     justifyContent: 'flex-start',
-    minHeight: 68,
+    minHeight: 60,
     minWidth: 48,
-    paddingBottom: 8,
+    paddingBottom: 6,
     paddingHorizontal: 2,
     paddingTop: 6,
   },
-  pestanaPresionada: {
-    backgroundColor: colores.superficieSecundaria,
-  },
   pildora: {
     alignItems: 'center',
-    // RN Android #52415: el fondo debe existir desde el montaje para conservar el radio.
-    backgroundColor: colores.superficie,
     borderRadius: 14,
     height: 28,
     justifyContent: 'center',
@@ -189,16 +211,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     width: 40,
   },
-  pildoraActiva: {
-    backgroundColor: colores.mentaClaro,
-  },
   etiqueta: {
     fontSize: 12,
     lineHeight: 15,
     textAlign: 'center',
   },
   auxiliar: {
-    color: colores.textoSecundario,
     fontSize: 10,
     fontWeight: '500',
     lineHeight: 12,

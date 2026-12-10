@@ -1,8 +1,20 @@
 import { format, parseISO } from 'date-fns';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useMemo, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ESTADOS_VENTA } from '@/features/ventas/estadoVenta';
 import { HojaFiltrosVenta } from '@/features/ventas/components/HojaFiltrosVenta';
@@ -11,10 +23,17 @@ import {
   FILTROS_VENTAS,
   useListaVentasViewModel,
 } from '@/features/ventas/hooks/useListaVentasViewModel';
+import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import { formatearDinero } from '@/shared/dinero';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { colores } from '@/shared/theme/colores';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { Degradado } from '@/shared/components/ui/Degradado';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { inicialesNombre } from '@/shared/iniciales';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 const ESTADOS = ESTADOS_VENTA;
 
@@ -26,134 +45,334 @@ const fechaVisible = (fecha: string): string => {
   }
 };
 
+function useEstilosVentas() {
+  const { tema } = useTema();
+  return useMemo(() => crearEstilos(tema), [tema]);
+}
+
 export function ListaVentasScreen() {
   const vm = useListaVentasViewModel();
   const { altura } = useBarraInferior();
-  const [mostrarOpciones, setMostrarOpciones] = useState(false);
+  const { tema, sombra } = useTema();
+  const insets = useSafeAreaInsets();
+  const identidad = useIdentidadPanel();
+  const estilos = useEstilosVentas();
+  const [mostrarModalNueva, setMostrarModalNueva] = useState(false);
   const [mostrarFiltros, setMostrarFiltros] = useState(false);
-  // La barra inferior es absoluta: el botón se ancla por encima de su altura real.
-  const baseInferior = (altura || 92) + 16;
+  const [busquedaActiva, setBusquedaActiva] = useState(false);
+  const listaRef = useRef<ScrollViewInstance>(null);
+  const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
+  const abrirHistorial = () => router.push('/panel/historial' as never);
+
+  if (vm.cargando && vm.ventas.length === 0) {
+    return <CargaPantalla titulo="Cargando ventas" />;
+  }
+
+  const cambiarBusqueda = (texto: string) => {
+    vm.setBusqueda(texto);
+    listaRef.current?.scrollTo({ animated: false, y: 0 });
+  };
+
+  const activarBusqueda = () => {
+    setBusquedaActiva(true);
+    setMostrarModalNueva(false);
+    listaRef.current?.scrollTo({ animated: false, y: 0 });
+  };
+
+  const irANueva = (ruta: '/ventas/nueva' | '/ventas/nueva-contado') => {
+    setMostrarModalNueva(false);
+    router.push(ruta as never);
+  };
 
   return (
-    <SafeAreaView style={styles.segura}>
-      <View style={styles.cabecera}>
-        <View style={styles.tituloGrupo}>
-          <View style={styles.riel} />
-          <View style={styles.tituloTexto}>
-            <Text accessibilityRole="header" style={styles.titulo}>
+    <SafeAreaView style={estilos.segura}>
+      <Halos />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={[estilos.pantalla, { paddingBottom: busquedaActiva ? 8 : 0 }]}
+      >
+      {!busquedaActiva ? (
+      <View style={estilos.cabecera}>
+        <View style={estilos.accionesSuperiores}>
+          <Pressable
+            accessibilityLabel="Ver historial de movimientos"
+            accessibilityRole="button"
+            onPress={abrirHistorial}
+            style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
+          >
+            <IconoLinea color={tema.primario} nombre="campana" size={19} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Abrir perfil"
+            accessibilityRole="button"
+            onPress={() => router.push('/perfil' as never)}
+            style={({ pressed }) => [estilos.avatarPerfil, pressed && { opacity: 0.75 }]}
+          >
+            <Text style={estilos.avatarPerfilTexto}>{iniciales}</Text>
+          </Pressable>
+        </View>
+        <View style={estilos.tituloGrupo}>
+          <View style={[estilos.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
+            <IconoLinea color={tema.primario} nombre="venta" size={22} />
+          </View>
+          <View style={estilos.tituloTexto}>
+            <Text accessibilityRole="header" style={estilos.titulo}>
               Ventas
             </Text>
-            <Text style={styles.subtitulo}>Consulta tus ventas a crédito y al contado.</Text>
+            <Text style={estilos.subtitulo}>Consulta tus ventas a crédito y al contado.</Text>
           </View>
         </View>
       </View>
+      ) : null}
 
-      <View style={styles.buscadorContenedor}>
-        <TextInput
-          accessibilityLabel="Buscar ventas por cliente"
-          onChangeText={vm.setBusqueda}
-          placeholder="Buscar por cliente"
-          placeholderTextColor={colores.textoApagado}
-          style={styles.buscador}
-          value={vm.busqueda}
-        />
+      <View style={estilos.busquedaAccionContenedor}>
+        <View style={estilos.busquedaAccionFila}>
+        <View style={[estilos.buscadorCaja, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
+          <IconoLinea color={tema.textoSecundario} nombre="buscar" size={18} />
+          <TextInput
+            accessibilityLabel="Buscar ventas por cliente"
+            onBlur={() => setBusquedaActiva(false)}
+            onChangeText={cambiarBusqueda}
+            onFocus={activarBusqueda}
+            placeholder="Buscar por cliente"
+            placeholderTextColor={tema.textoPlaceholder}
+            style={[estilos.buscador, { color: tema.textoPrincipal }]}
+            value={vm.busqueda}
+          />
+        </View>
+        <Pressable
+          accessibilityLabel="Nueva venta"
+          accessibilityRole="button"
+          accessibilityState={{ expanded: mostrarModalNueva }}
+          onPress={() => setMostrarModalNueva(true)}
+          style={({ pressed }) => [
+            estilos.nuevo,
+            { backgroundColor: tema.primario, borderColor: tema.menta },
+            sombra.media,
+            pressed && { backgroundColor: tema.primarioFuerte },
+          ]}
+        >
+          <IconoLinea color={tema.heroTexto} nombre="mas" size={18} />
+          <Text style={estilos.nuevoTexto}>Nueva venta</Text>
+        </Pressable>
+        </View>
+        <Modal
+          animationType="slide"
+          onRequestClose={() => setMostrarModalNueva(false)}
+          statusBarTranslucent
+          transparent
+          visible={mostrarModalNueva}
+        >
+          <View style={[estilos.modalFondo, { paddingBottom: Math.max(insets.bottom, espaciado.lg) }]}>
+            <Pressable
+              accessibilityLabel="Cancelar selección de tipo de venta"
+              accessibilityRole="button"
+              onPress={() => setMostrarModalNueva(false)}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              accessibilityViewIsModal
+              style={[
+                estilos.modalTarjeta,
+                { backgroundColor: tema.heroInicio, borderColor: tema.heroBorde },
+                sombra.alta,
+              ]}
+            >
+              <Degradado fin={tema.heroFin} inicio={tema.heroInicio} medio={tema.primario} />
+              <View style={estilos.modalCabecera}>
+                <View style={[estilos.opcionIcono, { backgroundColor: tema.exitoFondo }]}>
+                  <IconoLinea color={tema.primario} nombre="venta" size={19} />
+                </View>
+                <View style={estilos.opcionTexto}>
+                  <Text accessibilityRole="header" style={[estilos.modalTitulo, { color: tema.heroTexto }]}>
+                    Nueva venta
+                  </Text>
+                  <Text style={[estilos.modalDescripcion, { color: tema.heroTextoSuave }]}>
+                    Elige el tipo de venta que deseas registrar.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={estilos.opciones}>
+                <Pressable
+                  accessibilityLabel="Registrar venta a crédito"
+                  accessibilityRole="button"
+                  onPress={() => irANueva('/ventas/nueva')}
+                  style={({ pressed }) => [
+                    estilos.opcion,
+                    { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+                    pressed && { backgroundColor: tema.superficieSecundaria },
+                  ]}
+                >
+                  <View style={[estilos.opcionIcono, { backgroundColor: tema.exitoFondo }]}>
+                    <IconoLinea color={tema.primario} nombre="venta" size={18} />
+                  </View>
+                  <View style={estilos.opcionTexto}>
+                    <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>A crédito</Text>
+                    <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
+                      Cuotas y pagos parciales
+                    </Text>
+                  </View>
+                  <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Registrar venta al contado"
+                  accessibilityRole="button"
+                  onPress={() => irANueva('/ventas/nueva-contado')}
+                  style={({ pressed }) => [
+                    estilos.opcion,
+                    { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+                    pressed && { backgroundColor: tema.superficieSecundaria },
+                  ]}
+                >
+                  <View style={[estilos.opcionIcono, { backgroundColor: tema.informacionFondo }]}>
+                    <IconoLinea color={tema.informacion} nombre="wallet" size={18} />
+                  </View>
+                  <View style={estilos.opcionTexto}>
+                    <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>Al contado</Text>
+                    <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
+                      Pago completo en el momento
+                    </Text>
+                  </View>
+                  <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
+                </Pressable>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setMostrarModalNueva(false)}
+                style={({ pressed }) => [
+                  estilos.cancelarVenta,
+                  { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+                  pressed && { backgroundColor: tema.superficieSecundaria },
+                ]}
+              >
+                <Text style={[estilos.cancelarVentaTexto, { color: tema.textoSecundario }]}>Cancelar</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
       </View>
 
-      <View style={styles.filtros}>
+      {!busquedaActiva ? (
+      <View style={estilos.filtros}>
         <ScrollView
-          contentContainerStyle={styles.filtrosContenido}
+          contentContainerStyle={estilos.filtrosContenido}
           horizontal
           showsHorizontalScrollIndicator={false}
         >
-          {FILTROS_VENTAS.map(({ clave, etiqueta }) => (
-            <Pressable
-              accessibilityLabel={`Filtrar ${etiqueta}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: vm.filtro === clave }}
-              key={clave}
-              onPress={() => vm.setFiltro(clave)}
-              style={({ pressed }) => [
-                styles.chip,
-                vm.filtro === clave && styles.chipActivo,
-                pressed && styles.chipPresionado,
-              ]}
-            >
-              <Text style={[styles.chipTexto, vm.filtro === clave && styles.chipTextoActivo]}>
-                {etiqueta}
-              </Text>
-            </Pressable>
-          ))}
+          {FILTROS_VENTAS.map(({ clave, etiqueta }) => {
+            const activo = vm.filtro === clave;
+            return (
+              <Pressable
+                accessibilityLabel={`Filtrar ${etiqueta}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected: activo }}
+                key={clave}
+                onPress={() => vm.setFiltro(clave)}
+                style={({ pressed }) => [
+                  estilos.chip,
+                  {
+                    backgroundColor: activo ? tema.primario : tema.vidrio,
+                    borderColor: activo ? 'transparent' : tema.vidrioBorde,
+                  },
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={[estilos.chipTexto, { color: activo ? '#FFFFFF' : tema.textoPrincipal }]}>
+                  {etiqueta}
+                </Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
       </View>
+      ) : null}
 
-      <View style={styles.filtrosDetalladosFila}>
+      {!busquedaActiva ? (
+      <View style={estilos.filtrosDetalladosFila}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: mostrarFiltros }}
           onPress={() => setMostrarFiltros(true)}
-          style={styles.filtrosBoton}
+          style={({ pressed }) => [
+            estilos.filtrosBoton,
+            { backgroundColor: tema.vidrio, borderColor: tema.vidrioBorde },
+            pressed && { opacity: 0.85 },
+          ]}
         >
-          <IconoLinea color={colores.primario} nombre="buscar" size={16} />
-          <Text style={styles.filtrosBotonTexto}>Filtros</Text>
+          <IconoLinea color={tema.primario} nombre="buscar" size={16} />
+          <Text style={[estilos.filtrosBotonTexto, { color: tema.primario }]}>Filtros</Text>
         </Pressable>
         {vm.filtrosActivos ? (
-          <View style={styles.resumenFila}>
-            <Text numberOfLines={2} style={styles.resumenTexto}>
+          <View style={estilos.resumenFila}>
+            <Text numberOfLines={2} style={[estilos.resumenTexto, { color: tema.textoSecundario }]}>
               {vm.resumenFiltros}
             </Text>
             <Pressable accessibilityRole="button" onPress={() => vm.limpiarFiltrosDetallados?.()}>
-              <Text style={styles.quitarFiltros}>Quitar filtros</Text>
+              <Text style={[estilos.quitarFiltros, { color: tema.error }]}>Quitar filtros</Text>
             </Pressable>
           </View>
         ) : null}
       </View>
+      ) : null}
 
-      {vm.sincronizando ? (
-        <Text accessibilityLiveRegion="polite" style={styles.syncFila}>
+      {!busquedaActiva && vm.sincronizando ? (
+        <Text accessibilityLiveRegion="polite" style={[estilos.syncFila, { color: tema.textoSecundario }]}>
           Sincronizando ventas…
         </Text>
-      ) : vm.errorSync ? (
+      ) : !busquedaActiva && vm.errorSync ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => void vm.sincronizar?.()}
-          style={styles.syncErrorFila}
+          style={estilos.syncErrorFila}
         >
-          <Text style={styles.syncError}>No pudimos sincronizar · Reintentar</Text>
+          <Text style={[estilos.syncError, { color: tema.error }]}>No pudimos sincronizar · Reintentar</Text>
         </Pressable>
       ) : null}
 
       <ScrollView
-        contentContainerStyle={[styles.contenido, { paddingBottom: altura + 110 }]}
+        contentContainerStyle={[
+          estilos.contenido,
+          { paddingBottom: busquedaActiva ? 16 : altura + 24 },
+        ]}
+        keyboardDismissMode="none"
+        keyboardShouldPersistTaps="handled"
+        ref={listaRef}
         refreshControl={
           <RefreshControl
-            refreshing={vm.cargando || !!vm.sincronizando}
             onRefresh={() => void (vm.sincronizar ? vm.sincronizar() : vm.cargar())}
+            refreshing={vm.cargando || !!vm.sincronizando}
+            tintColor={tema.primario}
           />
         }
+        showsVerticalScrollIndicator={false}
       >
         {vm.error ? (
-          <View style={styles.bloque}>
-            <Text accessibilityLiveRegion="assertive" style={styles.error}>
+          <View style={[estilos.bloque, { backgroundColor: tema.errorFondo, borderRadius: radios.lg }]}>
+            <Text accessibilityLiveRegion="assertive" style={[estilos.error, { color: tema.error }]}>
               No pudimos cargar las ventas.
             </Text>
-            <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={styles.reintentar}>
-              <Text style={styles.reintentarTexto}>Reintentar</Text>
+            <Pressable accessibilityRole="button" onPress={() => void vm.cargar()} style={estilos.reintentar}>
+              <Text style={[estilos.reintentarTexto, { color: tema.primario }]}>Reintentar</Text>
             </Pressable>
           </View>
         ) : null}
 
         {!vm.error && !vm.cargando && vm.visibles.length === 0 ? (
-          <View style={styles.bloque}>
-            <Text style={styles.vacio}>
-              {vm.ventas.length === 0
+          <EstadoVacio
+            descripcion="Registra una venta al contado o a crédito para verla aquí."
+            icono="venta"
+            titulo={
+              vm.ventas.length === 0
                 ? 'Todavía no hay ventas.'
                 : vm.busqueda.trim() !== ''
                   ? 'No encontramos ventas con ese cliente.'
                   : vm.filtro === 'contado'
                     ? 'Aún no hay ventas al contado.'
-                    : 'No hay ventas con este filtro.'}
-            </Text>
-          </View>
+                    : 'No hay ventas con este filtro.'
+            }
+          />
         ) : null}
 
         {vm.visibles.map((venta) => {
@@ -165,37 +384,56 @@ export function ListaVentasScreen() {
               accessibilityRole="button"
               key={venta.id}
               onPress={() => router.push(`/ventas/${venta.id}` as never)}
-              style={({ pressed }) => [styles.tarjeta, pressed && styles.tarjetaPresionada]}
+              style={({ pressed }) => [
+                estilos.tarjeta,
+                { backgroundColor: tema.superficieElevada, borderColor: tema.borde, shadowColor: tema.sombra },
+                sombra.suave,
+                pressed && { backgroundColor: tema.superficieSecundaria },
+              ]}
             >
-              <View style={styles.tarjetaContenido}>
-                <View style={styles.filaSuperior}>
-                  <View style={styles.columna}>
-                    <Text style={styles.nombre}>{venta.clienteNombre}</Text>
-                    <Text style={styles.fecha}>{fechaVisible(venta.fecha)}</Text>
+              <View style={estilos.tarjetaContenido}>
+                <View style={estilos.filaSuperior}>
+                  <View style={estilos.columna}>
+                    <Text style={[estilos.nombre, { color: tema.textoPrincipal }]}>{venta.clienteNombre}</Text>
+                    <Text style={[estilos.fecha, { color: tema.textoSecundario }]}>{fechaVisible(venta.fecha)}</Text>
                   </View>
-                  <View style={[styles.estadoChip, { backgroundColor: estado.fondo }]}>
-                    <Text style={[styles.estadoTexto, { color: estado.textoColor }]}>
+                  <View style={[estilos.estadoChip, { backgroundColor: estado.fondo }]}>
+                    <Text style={[estilos.estadoTexto, { color: estado.textoColor }]}>
                       {estado.texto}
                     </Text>
                   </View>
                 </View>
 
-                <View style={styles.filaInferior}>
-                  <View style={styles.modalidadChip}>
-                    <Text style={styles.modalidadTexto}>
+                <View style={estilos.filaInferior}>
+                  <View
+                    style={[
+                      estilos.modalidadChip,
+                      { backgroundColor: esCredito ? tema.exitoFondo : tema.informacionFondo },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        estilos.modalidadTexto,
+                        { color: esCredito ? tema.primario : tema.informacion },
+                      ]}
+                    >
                       {esCredito ? 'A crédito' : 'Al contado'}
                     </Text>
                   </View>
-                  <View style={styles.montos}>
+                  <View style={estilos.montos}>
                     {esCredito && venta.estado !== 'anulada' ? (
-                      <Text style={styles.saldo}>Saldo {formatearDinero(venta.saldo)}</Text>
+                      <Text style={[estilos.saldo, { color: tema.textoPrincipal }]}>
+                        Saldo {formatearDinero(venta.saldo)}
+                      </Text>
                     ) : null}
-                    <Text style={styles.total}>Total {formatearDinero(venta.total)}</Text>
+                    <Text style={[estilos.total, { color: tema.textoSecundario }]}>
+                      Total {formatearDinero(venta.total)}
+                    </Text>
                   </View>
                 </View>
 
                 {venta.estadoSync !== 'sincronizado' ? (
-                  <Text style={styles.sync}>
+                  <Text style={[estilos.sync, { color: tema.advertencia }]}>
                     {venta.estadoSync === 'pendiente'
                       ? 'Pendiente de sincronizar'
                       : 'No se pudo sincronizar'}
@@ -203,64 +441,11 @@ export function ListaVentasScreen() {
                 ) : null}
               </View>
 
-              <Text style={styles.chevron}>›</Text>
+              <IconoLinea color={tema.textoApagado} nombre="chevron" size={16} />
             </Pressable>
           );
         })}
       </ScrollView>
-
-      {mostrarOpciones ? (
-        <View style={[styles.opciones, { bottom: baseInferior + 60 }]}>
-          <Pressable
-            accessibilityLabel="Registrar venta a crédito"
-            accessibilityRole="button"
-            onPress={() => {
-              setMostrarOpciones(false);
-              router.push('/ventas/nueva' as never);
-            }}
-            style={({ pressed }) => [styles.opcion, pressed && styles.opcionPresionada]}
-          >
-            <View style={styles.opcionTexto}>
-              <Text style={styles.opcionTitulo}>A crédito</Text>
-              <Text style={styles.opcionDetalle}>Cuotas y pagos parciales</Text>
-            </View>
-            <Text style={styles.opcionChevron}>›</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Registrar venta al contado"
-            accessibilityRole="button"
-            onPress={() => {
-              setMostrarOpciones(false);
-              router.push('/ventas/nueva-contado' as never);
-            }}
-            style={({ pressed }) => [
-              styles.opcion,
-              styles.opcionDivisor,
-              pressed && styles.opcionPresionada,
-            ]}
-          >
-            <View style={styles.opcionTexto}>
-              <Text style={styles.opcionTitulo}>Al contado</Text>
-              <Text style={styles.opcionDetalle}>Pago completo en el momento</Text>
-            </View>
-            <Text style={styles.opcionChevron}>›</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      <Pressable
-        accessibilityLabel="Nueva venta"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: mostrarOpciones }}
-        onPress={() => setMostrarOpciones((valor) => !valor)}
-        style={({ pressed }) => [
-          styles.nuevo,
-          { bottom: baseInferior },
-          pressed && styles.nuevoPresionado,
-        ]}
-      >
-        <Text style={styles.nuevoTexto}>Nueva venta</Text>
-      </Pressable>
 
       {mostrarFiltros ? (
         <HojaFiltrosVenta
@@ -272,146 +457,191 @@ export function ListaVentasScreen() {
           valorInicial={vm.filtrosDetallados ?? FILTROS_DETALLADOS_INICIALES}
         />
       ) : null}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  cabecera: { paddingHorizontal: 22, paddingTop: 12 },
-  tituloGrupo: { alignItems: 'center', flexDirection: 'row' },
-  tituloTexto: { flex: 1 },
-  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 44, marginRight: 12, width: 5 },
-  titulo: { color: colores.verdeProfundo, fontSize: 28, fontWeight: '800' },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  buscadorContenedor: { paddingHorizontal: 22, paddingTop: 16 },
-  buscador: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    color: colores.textoPrincipal,
-    fontSize: 16,
-    minHeight: 52,
-    paddingHorizontal: 16,
-  },
-  filtros: { marginTop: 12 },
-  filtrosDetalladosFila: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 10,
-    paddingHorizontal: 22,
-  },
-  filtrosBoton: {
-    alignItems: 'center',
-    borderColor: colores.borde,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 6,
-    justifyContent: 'center',
-    minHeight: 40,
-    paddingHorizontal: 14,
-  },
-  filtrosBotonTexto: { color: colores.primario, fontSize: 13, fontWeight: '700' },
-  resumenFila: { flex: 1 },
-  resumenTexto: { color: colores.textoSecundario, fontSize: 12, fontWeight: '600' },
-  quitarFiltros: { color: colores.error, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  syncFila: { color: colores.textoSecundario, fontSize: 12, marginHorizontal: 22, marginTop: 8 },
-  syncErrorFila: { marginHorizontal: 22, marginTop: 8, minHeight: 24, justifyContent: 'center' },
-  syncError: { color: colores.error, fontSize: 12, fontWeight: '700' },
-  filtrosContenido: { gap: 8, paddingHorizontal: 22 },
-  chip: {
-    borderColor: colores.borde,
-    borderRadius: 999,
-    borderWidth: 1,
-    justifyContent: 'center',
-    minHeight: 44,
-    paddingHorizontal: 16,
-  },
-  chipActivo: { backgroundColor: colores.primario, borderColor: colores.primario },
-  chipPresionado: { backgroundColor: colores.superficieSecundaria },
-  chipTexto: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '600' },
-  chipTextoActivo: { color: colores.superficie },
-  contenido: { padding: 22, paddingTop: 16 },
-  bloque: { alignItems: 'center', paddingVertical: 32 },
-  error: { color: colores.error, fontWeight: '600' },
-  reintentar: { marginTop: 12, minHeight: 44, justifyContent: 'center' },
-  reintentarTexto: { color: colores.primario, fontWeight: '700' },
-  vacio: { color: colores.textoSecundario, textAlign: 'center' },
-  tarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderLeftColor: colores.esmeralda,
-    borderLeftWidth: 4,
-    borderRadius: 16,
-    borderWidth: 1,
-    elevation: 2,
-    marginBottom: 12,
-    shadowColor: colores.verdeProfundo,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-  },
-  tarjetaPresionada: { backgroundColor: colores.superficieSecundaria },
-  tarjetaContenido: { flex: 1, padding: 16, paddingRight: 26 },
-  filaSuperior: { alignItems: 'flex-start', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
-  columna: { flex: 1 },
-  nombre: { color: colores.verdeProfundo, fontSize: 17, fontWeight: '800' },
-  fecha: { color: colores.textoSecundario, fontSize: 13, marginTop: 3 },
-  estadoChip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  estadoTexto: { fontSize: 12, fontWeight: '700' },
-  filaInferior: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
-  modalidadChip: {
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  modalidadTexto: { color: colores.primario, fontSize: 12, fontWeight: '700' },
-  montos: { alignItems: 'flex-end' },
-  saldo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
-  total: { color: colores.textoSecundario, fontSize: 13, marginTop: 2 },
-  sync: { color: colores.advertencia, fontSize: 12, fontWeight: '600', marginTop: 10 },
-  chevron: { color: colores.textoApagado, fontSize: 22, position: 'absolute', right: 12, top: '45%' },
-  opciones: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    elevation: 4,
-    left: 22,
-    position: 'absolute',
-    right: 22,
-    shadowColor: colores.verdeProfundo,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    zIndex: 3,
-  },
-  opcion: { alignItems: 'center', flexDirection: 'row', minHeight: 56, paddingHorizontal: 16, paddingVertical: 10 },
-  opcionDivisor: { borderTopColor: colores.borde, borderTopWidth: 1 },
-  opcionPresionada: { backgroundColor: colores.superficieSecundaria },
-  opcionTexto: { flex: 1 },
-  opcionTitulo: { color: colores.verdeProfundo, fontSize: 16, fontWeight: '800' },
-  opcionDetalle: { color: colores.textoSecundario, fontSize: 13, marginTop: 2 },
-  opcionChevron: { color: colores.textoApagado, fontSize: 22 },
-  nuevo: {
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    elevation: 4,
-    left: 22,
-    minHeight: 52,
-    justifyContent: 'center',
-    position: 'absolute',
-    right: 22,
-    shadowColor: colores.verdeProfundo,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    zIndex: 2,
-  },
-  nuevoPresionado: { backgroundColor: colores.verdeProfundo },
-  nuevoTexto: { color: colores.superficie, fontWeight: '700', textAlign: 'center' },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    pantalla: { flex: 1 },
+    cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.md },
+    accionesSuperiores: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'flex-end',
+      marginBottom: espaciado.sm,
+    },
+    botonRedondo: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.md,
+      borderWidth: 1,
+      height: 40,
+      justifyContent: 'center',
+      width: 40,
+    },
+    avatarPerfil: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderColor: tema.primario,
+      borderRadius: radios.pill,
+      borderWidth: 2,
+      height: 40,
+      justifyContent: 'center',
+      width: 40,
+    },
+    avatarPerfilTexto: { color: tema.primario, fontSize: 12, fontWeight: '800' },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    iconoTitulo: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      height: 44,
+      justifyContent: 'center',
+      width: 44,
+    },
+    tituloTexto: { flex: 1 },
+    titulo: { color: tema.textoPrincipal, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    busquedaAccionContenedor: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.lg },
+    busquedaAccionFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm },
+    buscadorCaja: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      borderWidth: 1,
+      flex: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      minHeight: 52,
+      minWidth: 0,
+      paddingHorizontal: 14,
+    },
+    buscador: { flex: 1, ...tipografia.cuerpoGrande, paddingVertical: 12 },
+    filtros: { marginTop: espaciado.md },
+    filtrosDetalladosFila: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.md,
+      marginTop: 10,
+      paddingHorizontal: espaciado.xl,
+    },
+    filtrosBoton: {
+      alignItems: 'center',
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 6,
+      justifyContent: 'center',
+      minHeight: 40,
+      paddingHorizontal: 14,
+    },
+    filtrosBotonTexto: { ...tipografia.cuerpo, fontWeight: '700' },
+    resumenFila: { flex: 1 },
+    resumenTexto: { fontSize: 12, fontWeight: '600' },
+    quitarFiltros: { fontSize: 12, fontWeight: '700', marginTop: 2 },
+    syncFila: { fontSize: 12, marginHorizontal: espaciado.xl, marginTop: espaciado.sm },
+    syncErrorFila: { justifyContent: 'center', marginHorizontal: espaciado.xl, marginTop: espaciado.sm, minHeight: 24 },
+    syncError: { fontSize: 12, fontWeight: '700' },
+    filtrosContenido: { gap: espaciado.sm, paddingHorizontal: espaciado.xl },
+    chip: {
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 44,
+      paddingHorizontal: espaciado.lg,
+    },
+    chipTexto: { ...tipografia.cuerpo, fontWeight: '600' },
+    contenido: { padding: espaciado.xl, paddingTop: espaciado.lg },
+    bloque: { alignItems: 'center', marginBottom: espaciado.md, padding: espaciado.lg, paddingVertical: espaciado.xxl },
+    error: { fontWeight: '600' },
+    reintentar: { justifyContent: 'center', marginTop: espaciado.md, minHeight: 44 },
+    reintentarTexto: { fontWeight: '700' },
+    tarjeta: {
+      alignItems: 'center',
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      marginBottom: espaciado.sm,
+      padding: espaciado.md,
+    },
+    tarjetaContenido: { flex: 1 },
+    filaSuperior: { alignItems: 'flex-start', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
+    columna: { flex: 1 },
+    nombre: { ...tipografia.cuerpoGrande, fontWeight: '800' },
+    fecha: { ...tipografia.cuerpo, marginTop: 3 },
+    estadoChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    estadoTexto: { fontSize: 12, fontWeight: '700' },
+    filaInferior: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginTop: espaciado.sm },
+    modalidadChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    modalidadTexto: { fontSize: 12, fontWeight: '700' },
+    montos: { alignItems: 'flex-end' },
+    saldo: { ...tipografia.cuerpo, fontWeight: '700' },
+    total: { ...tipografia.cuerpo, marginTop: 2 },
+    sync: { fontSize: 12, fontWeight: '600', marginTop: 10 },
+    modalFondo: {
+      backgroundColor: tema.overlay,
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    modalTarjeta: {
+      borderColor: tema.borde,
+      borderTopLeftRadius: radios.lg,
+      borderTopRightRadius: radios.lg,
+      borderWidth: 1,
+      gap: espaciado.lg,
+      overflow: 'hidden',
+      paddingHorizontal: espaciado.xl,
+      paddingTop: espaciado.xl,
+      paddingBottom: espaciado.xxl,
+      position: 'relative',
+    },
+    modalCabecera: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    modalTitulo: { ...tipografia.subtitulo, fontWeight: '800' },
+    modalDescripcion: { ...tipografia.apoyo, marginTop: 2 },
+    opciones: { gap: espaciado.sm },
+    opcion: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.md,
+      minHeight: 68,
+      paddingHorizontal: espaciado.md,
+      paddingVertical: espaciado.sm,
+    },
+    opcionIcono: {
+      alignItems: 'center',
+      borderRadius: radios.sm,
+      height: 34,
+      justifyContent: 'center',
+      width: 34,
+    },
+    opcionTexto: { flex: 1 },
+    opcionTitulo: { ...tipografia.cuerpoGrande, fontWeight: '800' },
+    opcionDetalle: { ...tipografia.cuerpo, marginTop: 2 },
+    cancelarVenta: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 48,
+    },
+    cancelarVentaTexto: { ...tipografia.cuerpo, fontWeight: '700' },
+    nuevo: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      borderWidth: 1,
+      flexDirection: 'row',
+      flexShrink: 0,
+      gap: 6,
+      justifyContent: 'center',
+      minHeight: 52,
+      paddingHorizontal: 10,
+    },
+    nuevoTexto: { color: tema.heroTexto, fontSize: 12, fontWeight: '700' },
+  });
+}

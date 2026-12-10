@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -36,8 +37,11 @@ import {
 import { editarClienteOnline } from '@/services/clientes.service';
 import { ConfirmacionCliente } from '@/features/clientes/components/ConfirmacionCliente';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { Halos } from '@/shared/components/ui/Fondo';
 import { inicialesNombre } from '@/shared/iniciales';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 type Props =
@@ -46,11 +50,14 @@ type Props =
 type Errores = Partial<Record<keyof ClienteFormulario, string>>;
 type Mensaje = { tono: 'error' | 'advertencia' | 'exito'; titulo: string; detalle?: string };
 type Exito = 'creado' | 'editado' | null;
+type EstilosCliente = ReturnType<typeof crearEstilos>;
 
 const MAXIMOS = { nombre: 120, direccion: 300, notas: 1000 } as const;
 
 export function ClienteFormularioScreen(props: Props) {
   const editando = props.modo === 'editar';
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [pais, setPais] = useState<CountryCode>('EC');
   const [cargando, setCargando] = useState(editando);
   const [guardando, setGuardando] = useState(false);
@@ -170,6 +177,7 @@ export function ClienteFormularioScreen(props: Props) {
     setMensaje(null);
     try {
       const cliente = await crearClienteLocal(normalizados);
+      Keyboard.dismiss();
       if (props.modo === 'crear' && props.volverAVenta) {
         // H-1: volver al formulario de la modalidad desde la que se creó el cliente.
         const destino =
@@ -217,6 +225,7 @@ export function ClienteFormularioScreen(props: Props) {
       const resultado = await editarClienteOnline(clienteOriginal.id, cambios);
       setGuardando(false);
       if (resultado === 'exito') {
+        Keyboard.dismiss();
         setExito('editado');
         return;
       }
@@ -266,6 +275,7 @@ export function ClienteFormularioScreen(props: Props) {
         reconciliado.direccion === (borrador.direccion ?? null) &&
         reconciliado.notas === (borrador.notas ?? null);
       if (yaAplicado) {
+        Keyboard.dismiss();
         setExito('editado');
         return;
       }
@@ -292,14 +302,7 @@ export function ClienteFormularioScreen(props: Props) {
   }, []);
 
   if (cargando) {
-    return (
-      <SafeAreaView style={styles.segura}>
-        <View style={styles.centro}>
-          <ActivityIndicator color={colores.primario} />
-          <Text style={styles.tituloEstado}>Cargando cliente</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <CargaPantalla titulo="Cargando cliente" />;
   }
 
   const sinCambios = editando && !hayCambios && !pendienteReconciliar;
@@ -308,17 +311,25 @@ export function ClienteFormularioScreen(props: Props) {
 
   return (
     <SafeAreaView style={styles.segura}>
+      <Halos />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.segura}
       >
-        <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.cabecera}>
-            <Pressable accessibilityLabel="Volver a clientes" onPress={() => router.back()} style={styles.volver}>
-              <Text style={styles.volverTexto}>‹ Clientes</Text>
+            <Pressable
+              accessibilityLabel="Volver a clientes"
+              accessibilityRole="button"
+              onPress={() => router.back()}
+              style={({ pressed }) => [styles.volver, pressed && styles.volverPresionado]}
+            >
+              <View style={styles.volverIcono}>
+                <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+              </View>
+              <Text style={styles.volverTexto}>Clientes</Text>
             </Pressable>
             <View style={styles.tituloGrupo}>
-              <View style={styles.riel} />
               <View style={styles.tituloTexto}>
                 <Text accessibilityRole="header" style={styles.titulo}>
                   {editando ? 'Editar cliente' : 'Nuevo cliente'}
@@ -359,8 +370,8 @@ export function ClienteFormularioScreen(props: Props) {
 
             <Text style={styles.seccion}>Información de contacto</Text>
 
-            <Campo etiqueta="Nombre" error={errores.nombre} icono="usuario" maximo={MAXIMOS.nombre} valor={nombre}>
-              <Controller control={control} name="nombre" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Nombre" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('nombre', texto); }} placeholder="Ej. María González" placeholderTextColor={colores.textoApagado} style={styles.entradaTexto} value={value} />} />
+            <Campo etiqueta="Nombre" error={errores.nombre} estilos={styles} icono="usuario" maximo={MAXIMOS.nombre} valor={nombre}>
+              <Controller control={control} name="nombre" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Nombre" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('nombre', texto); }} placeholder="Ej. María González" placeholderTextColor={tema.textoPlaceholder} style={styles.entradaTexto} value={value} />} />
             </Campo>
 
             <View style={styles.grupo}>
@@ -369,7 +380,7 @@ export function ClienteFormularioScreen(props: Props) {
                 <CountryPicker
                   countryCode={pais}
                   onSelect={(country: Country) => { setPais(country.cca2); validarCampoTiempoReal('numeroNacional', numeroNacional, country.cca2 as PaisTelefono); requestAnimationFrame(() => telefonoRef.current?.focus()); }}
-                  theme={{ primaryColor: colores.primario, backgroundColor: colores.superficie, onBackgroundTextColor: colores.textoPrincipal, fontSize: 16 }}
+                  theme={{ primaryColor: tema.primario, backgroundColor: tema.superficie, onBackgroundTextColor: tema.textoPrincipal, fontSize: 16 }}
                   translation="spa"
                   withCallingCode
                   withCountryNameButton
@@ -377,20 +388,20 @@ export function ClienteFormularioScreen(props: Props) {
                   withFlag
                 />
                 <View style={[styles.entradaTelefonoContenedor, errores.numeroNacional && styles.entradaError]}>
-                  <IconoLinea color={errores.numeroNacional ? colores.error : colores.textoSecundario} nombre="telefono" size={18} />
-                  <Controller control={control} name="numeroNacional" render={({ field: { onChange, onBlur, value } }) => <TextInput ref={telefonoRef} accessibilityLabel="Número nacional" keyboardType="phone-pad" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('numeroNacional', texto); }} placeholder={ejemploNacional(pais)} placeholderTextColor={colores.textoApagado} style={styles.entradaTelefono} value={value} />} />
+                  <IconoLinea color={errores.numeroNacional ? tema.error : tema.textoSecundario} nombre="telefono" size={18} />
+                  <Controller control={control} name="numeroNacional" render={({ field: { onChange, onBlur, value } }) => <TextInput ref={telefonoRef} accessibilityLabel="Número nacional" keyboardType="phone-pad" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('numeroNacional', texto); }} placeholder={ejemploNacional(pais)} placeholderTextColor={tema.textoPlaceholder} style={styles.entradaTelefono} value={value} />} />
                 </View>
               </View>
               <Text style={styles.ayuda}>Elige el país y escribe el número sin prefijo. Teléfono completo: máximo 32 caracteres.</Text>
               {errores.numeroNacional ? <Text style={styles.error}>{errores.numeroNacional}</Text> : null}
             </View>
 
-            <Campo etiqueta="Dirección (opcional)" error={errores.direccion} icono="ubicacion" maximo={MAXIMOS.direccion} multiline valor={direccion}>
-              <Controller control={control} name="direccion" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Dirección (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('direccion', texto); }} placeholder="Ej. Av. Principal y Calle 10" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.area]} value={value} />} />
+            <Campo etiqueta="Dirección (opcional)" error={errores.direccion} estilos={styles} icono="ubicacion" maximo={MAXIMOS.direccion} multiline valor={direccion}>
+              <Controller control={control} name="direccion" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Dirección (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('direccion', texto); }} placeholder="Ej. Av. Principal y Calle 10" placeholderTextColor={tema.textoPlaceholder} style={[styles.entradaTexto, styles.area]} value={value} />} />
             </Campo>
 
-            <Campo etiqueta="Notas (opcional)" error={errores.notas} icono="nota" maximo={MAXIMOS.notas} multiline valor={notas}>
-              <Controller control={control} name="notas" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Notas (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('notas', texto); }} placeholder="Ej. Prefiere contacto por la tarde" placeholderTextColor={colores.textoApagado} style={[styles.entradaTexto, styles.areaGrande]} value={value} />} />
+            <Campo etiqueta="Notas (opcional)" error={errores.notas} estilos={styles} icono="nota" maximo={MAXIMOS.notas} multiline valor={notas}>
+              <Controller control={control} name="notas" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Notas (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('notas', texto); }} placeholder="Ej. Prefiere contacto por la tarde" placeholderTextColor={tema.textoPlaceholder} style={[styles.entradaTexto, styles.areaGrande]} value={value} />} />
             </Campo>
           </View>
         </ScrollView>
@@ -406,7 +417,7 @@ export function ClienteFormularioScreen(props: Props) {
           >
             {guardando ? (
               <>
-                <ActivityIndicator color={colores.superficie} />
+                <ActivityIndicator color="#FFFFFF" />
                 <Text style={styles.botonTexto}>{editando ? 'Guardando cambios' : 'Guardando cliente'}</Text>
               </>
             ) : (
@@ -440,164 +451,179 @@ function ejemploNacional(pais: CountryCode): string {
   return ejemplo ? ejemplo.formatNational().replace(/\s/g, '') : '';
 }
 
-function Campo({ children, error, etiqueta, icono, maximo, multiline = false, valor }: { children: React.ReactNode; error?: string; etiqueta: string; icono: 'usuario' | 'ubicacion' | 'nota'; maximo: number; multiline?: boolean; valor: string }) {
+function Campo({ children, error, etiqueta, icono, maximo, multiline = false, valor, estilos }: { children: React.ReactNode; error?: string; etiqueta: string; icono: 'usuario' | 'ubicacion' | 'nota'; maximo: number; multiline?: boolean; valor: string; estilos: EstilosCliente }) {
+  const { tema } = useTema();
   return (
-    <View style={styles.grupo}>
-      <View style={styles.filaEtiqueta}>
-        <Text style={styles.etiqueta}>{etiqueta}</Text>
-        <Text style={styles.contador}>{valor.length}/{maximo}</Text>
+    <View style={estilos.grupo}>
+      <View style={estilos.filaEtiqueta}>
+        <Text style={estilos.etiqueta}>{etiqueta}</Text>
+        <Text style={estilos.contador}>{valor.length}/{maximo}</Text>
       </View>
-      <View style={[styles.entradaContenedor, multiline && styles.entradaMultilinea, error && styles.entradaError]}>
-        <View style={[styles.iconoCaja, multiline && styles.iconoMultilinea]}>
-          <IconoLinea color={error ? colores.error : colores.textoSecundario} nombre={icono} size={18} />
+      <View style={[estilos.entradaContenedor, multiline && estilos.entradaMultilinea, error && estilos.entradaError]}>
+        <View style={[estilos.iconoCaja, multiline && estilos.iconoMultilinea]}>
+          <IconoLinea color={error ? tema.error : tema.textoSecundario} nombre={icono} size={18} />
         </View>
         {children}
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={estilos.error}>{error}</Text> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  segura: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { padding: 20, paddingBottom: 28, paddingTop: 8 },
-  cabecera: { marginBottom: 16 },
-  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-  volverTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
-  riel: { backgroundColor: colores.esmeralda, borderRadius: 3, height: 46, width: 5 },
-  tituloTexto: { flex: 1 },
-  titulo: { color: colores.verdeProfundo, fontSize: 27, fontWeight: '800' },
-  subtitulo: { color: colores.textoSecundario, fontSize: 14, marginTop: 2 },
-  tarjeta: {
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 16,
-  },
-  perfil: {
-    alignItems: 'center',
-    borderBottomColor: colores.borde,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 16,
-    paddingBottom: 16,
-  },
-  avatar: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    height: 54,
-    justifyContent: 'center',
-    width: 54,
-  },
-  avatarTexto: { color: colores.primario, fontSize: 18, fontWeight: '800' },
-  perfilDatos: { flex: 1 },
-  perfilNombre: { color: colores.verdeProfundo, fontSize: 18, fontWeight: '800' },
-  perfilMeta: { color: colores.textoSecundario, fontSize: 13, marginTop: 3 },
-  seccion: {
-    color: colores.textoSecundario,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    marginBottom: 14,
-    textTransform: 'uppercase',
-  },
-  grupo: { marginBottom: 16 },
-  filaEtiqueta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 },
-  etiqueta: { color: colores.textoPrincipal, fontSize: 14, fontWeight: '700' },
-  contador: { color: colores.textoSecundario, fontSize: 12 },
-  entradaContenedor: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: 'row',
-    minHeight: 54,
-    paddingLeft: 8,
-  },
-  entradaMultilinea: { alignItems: 'flex-start' },
-  iconoCaja: {
-    alignItems: 'center',
-    borderRadius: 10,
-    height: 36,
-    justifyContent: 'center',
-    width: 36,
-  },
-  iconoMultilinea: { marginTop: 8 },
-  entradaTexto: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 8 },
-  entradaError: { borderColor: colores.error },
-  area: { minHeight: 76, paddingTop: 14, textAlignVertical: 'top' },
-  areaGrande: { minHeight: 112, paddingTop: 14, textAlignVertical: 'top' },
-  telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  entradaTelefonoContenedor: {
-    alignItems: 'center',
-    backgroundColor: colores.fondo,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-    minHeight: 54,
-    paddingLeft: 10,
-  },
-  entradaTelefono: { color: colores.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 4 },
-  ayuda: { color: colores.textoSecundario, fontSize: 13, marginBottom: 6, marginTop: 6 },
-  error: { color: colores.error, fontSize: 13, marginTop: 6 },
-  pie: {
-    backgroundColor: colores.superficie,
-    borderTopColor: colores.borde,
-    borderTopWidth: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  boton: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 16,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    minHeight: 54,
-    paddingHorizontal: 20,
-  },
-  botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '800' },
-  deshabilitado: { opacity: 0.5 },
-  centro: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  tituloEstado: { color: colores.verdeProfundo, fontSize: 20, fontWeight: '700', marginTop: 10 },
-  mensaje: { borderRadius: 14, borderWidth: 1, marginBottom: 16, padding: 12 },
-  mensajeError: { backgroundColor: colores.errorFondo, borderColor: colores.error },
-  mensajeAdvertencia: { backgroundColor: colores.advertenciaFondo, borderColor: colores.advertencia },
-  mensajeExito: { backgroundColor: colores.exitoFondo, borderColor: colores.exito },
-  mensajeTitulo: { color: colores.textoPrincipal, fontWeight: '700' },
-  mensajeTexto: { color: colores.textoPrincipal, marginTop: 4 },
-  modalFondo: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(18, 53, 43, 0.45)',
-    bottom: 0,
-    justifyContent: 'center',
-    left: 0,
-    padding: 24,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-  },
-  modal: { backgroundColor: colores.superficie, borderRadius: 20, padding: 22, width: '100%' },
-  modalTitulo: { color: colores.verdeProfundo, fontSize: 21, fontWeight: '800' },
-  modalTexto: { color: colores.textoPrincipal, fontSize: 15, marginBottom: 18, marginTop: 8 },
-  botonSecundario: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 16,
-    justifyContent: 'center',
-    marginTop: 10,
-    minHeight: 52,
-    paddingHorizontal: 20,
-  },
-  botonSecundarioTexto: { color: colores.primario, fontSize: 16, fontWeight: '700' },
-  botonTextoPlano: { alignItems: 'center', justifyContent: 'center', marginTop: 4, minHeight: 48 },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxxl, paddingTop: espaciado.sm },
+    cabecera: { marginBottom: espaciado.lg },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.72 },
+    volverIcono: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
+    tituloTexto: { flex: 1 },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    tarjeta: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.vidrioBorde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      padding: espaciado.lg,
+    },
+    perfil: {
+      alignItems: 'center',
+      borderBottomColor: tema.bordeSuave,
+      borderBottomWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.md,
+      marginBottom: espaciado.lg,
+      paddingBottom: espaciado.lg,
+    },
+    avatar: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: 999,
+      height: 54,
+      justifyContent: 'center',
+      width: 54,
+    },
+    avatarTexto: { color: tema.primario, fontSize: 18, fontWeight: '800' },
+    perfilDatos: { flex: 1 },
+    perfilNombre: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '800' },
+    perfilMeta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 3 },
+    seccion: {
+      color: tema.textoSecundario,
+      fontSize: 12,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      marginBottom: 14,
+      textTransform: 'uppercase',
+    },
+    grupo: { marginBottom: espaciado.lg },
+    filaEtiqueta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 },
+    etiqueta: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '700' },
+    contador: { color: tema.textoSecundario, fontSize: 12 },
+    entradaContenedor: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      minHeight: 54,
+      paddingLeft: 8,
+    },
+    entradaMultilinea: { alignItems: 'flex-start' },
+    iconoCaja: {
+      alignItems: 'center',
+      borderRadius: 10,
+      height: 36,
+      justifyContent: 'center',
+      width: 36,
+    },
+    iconoMultilinea: { marginTop: 8 },
+    entradaTexto: { color: tema.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 8 },
+    entradaError: { borderColor: tema.error },
+    area: { minHeight: 76, paddingTop: 14, textAlignVertical: 'top' },
+    areaGrande: { minHeight: 112, paddingTop: 14, textAlignVertical: 'top' },
+    telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+    entradaTelefonoContenedor: {
+      alignItems: 'center',
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flex: 1,
+      flexDirection: 'row',
+      gap: 6,
+      minHeight: 54,
+      paddingLeft: 10,
+    },
+    entradaTelefono: { color: tema.textoPrincipal, flex: 1, fontSize: 16, minHeight: 52, paddingHorizontal: 4 },
+    ayuda: { color: tema.textoSecundario, ...tipografia.cuerpo, marginBottom: 6, marginTop: 6 },
+    error: { color: tema.error, ...tipografia.cuerpo, marginTop: 6 },
+    pie: {
+      backgroundColor: tema.superficie,
+      borderTopColor: tema.borde,
+      borderTopWidth: 1,
+      paddingHorizontal: espaciado.xl,
+      paddingVertical: espaciado.md,
+    },
+    boton: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'center',
+      minHeight: 54,
+      paddingHorizontal: espaciado.xl,
+    },
+    botonTexto: { color: '#FFFFFF', ...tipografia.cuerpoGrande, fontWeight: '800' },
+    deshabilitado: { opacity: 0.5 },
+    centro: { alignItems: 'center', flex: 1, justifyContent: 'center' },
+    tituloEstado: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '700', marginTop: 10 },
+    mensaje: { borderRadius: radios.lg, borderWidth: 1, marginBottom: espaciado.lg, padding: espaciado.md },
+    mensajeError: { backgroundColor: tema.errorFondo, borderColor: tema.error },
+    mensajeAdvertencia: { backgroundColor: tema.advertenciaFondo, borderColor: tema.advertencia },
+    mensajeExito: { backgroundColor: tema.exitoFondo, borderColor: tema.exito },
+    mensajeTitulo: { color: tema.textoPrincipal, fontWeight: '700' },
+    mensajeTexto: { color: tema.textoPrincipal, marginTop: 4 },
+    modalFondo: {
+      alignItems: 'center',
+      backgroundColor: tema.overlay,
+      bottom: 0,
+      justifyContent: 'center',
+      left: 0,
+      padding: espaciado.xxl,
+      position: 'absolute',
+      right: 0,
+      top: 0,
+    },
+    modal: { backgroundColor: tema.superficie, borderColor: tema.borde, borderRadius: radios.xl, borderWidth: 1, padding: espaciado.xxl, width: '100%' },
+    modalTitulo: { color: tema.textoPrincipal, fontSize: 21, fontWeight: '800' },
+    modalTexto: { color: tema.textoPrincipal, fontSize: 15, marginBottom: espaciado.xl, marginTop: 8 },
+    botonSecundario: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      marginTop: 10,
+      minHeight: 52,
+      paddingHorizontal: espaciado.xl,
+    },
+    botonSecundarioTexto: { color: tema.primario, fontSize: 16, fontWeight: '700' },
+    botonTextoPlano: { alignItems: 'center', justifyContent: 'center', marginTop: 4, minHeight: 48 },
+  });
+}

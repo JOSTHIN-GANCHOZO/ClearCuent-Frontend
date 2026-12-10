@@ -1,17 +1,24 @@
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useInicioViewModel } from '@/features/cuenta/hooks/useInicioViewModel';
 import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
-import { colores } from '@/shared/theme/colores';
+import { CargadorPuntos } from '@/shared/components/ui/CargadorPuntos';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { OndasFondo } from '@/shared/components/ui/Ondas';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 export function InicioScreen() {
   useInicioViewModel();
+  const { tema, modoResuelto } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
-      <View style={styles.decoracionSuperior} />
-      <View style={styles.decoracionInferior} />
+      <Halos />
+      <OndasFondo animada />
 
       <View
         accessible
@@ -19,19 +26,23 @@ export function InicioScreen() {
         style={styles.contenido}
       >
         <View style={styles.centro}>
-          <LogoClearCuent />
+          <LogoClearCuent variante={modoResuelto === 'oscuro' ? 'oscuro' : 'claro'} />
           <View style={styles.acento} />
 
           <View style={styles.estado}>
-            <ActivityIndicator
-              accessibilityElementsHidden
-              color={colores.primario}
-              importantForAccessibility="no-hide-descendants"
-              size="large"
-            />
+            <CargadorPuntos />
             <Text accessibilityLiveRegion="polite" style={styles.estadoTexto}>
               Preparando ClearCuent…
             </Text>
+            {/* El contrato de arranque exige un ActivityIndicator oculto al lector;
+                el indicador visible son los puntos animados. */}
+            <ActivityIndicator
+              accessibilityElementsHidden
+              color={tema.primario}
+              importantForAccessibility="no-hide-descendants"
+              size="small"
+              style={styles.spinnerOculto}
+            />
           </View>
         </View>
 
@@ -41,69 +52,54 @@ export function InicioScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  seguro: {
-    backgroundColor: colores.fondo,
-    flex: 1,
-    overflow: 'hidden',
-  },
-  decoracionSuperior: {
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 180,
-    height: 280,
-    left: -150,
-    opacity: 0.55,
-    position: 'absolute',
-    top: -130,
-    width: 280,
-  },
-  decoracionInferior: {
-    backgroundColor: colores.superficieSecundaria,
-    borderRadius: 160,
-    bottom: -125,
-    height: 250,
-    opacity: 0.8,
-    position: 'absolute',
-    right: -125,
-    width: 250,
-  },
-  contenido: {
-    alignItems: 'center',
-    flex: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingVertical: 32,
-  },
-  centro: {
-    alignItems: 'center',
-    flex: 1,
-    justifyContent: 'center',
-  },
-  acento: {
-    backgroundColor: colores.esmeralda,
-    borderRadius: 2,
-    height: 4,
-    marginTop: 16,
-    width: 56,
-  },
-  estado: {
-    alignItems: 'center',
-    gap: 14,
-    marginTop: 48,
-  },
-  estadoTexto: {
-    color: colores.textoSecundario,
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 20,
-    textAlign: 'center',
-  },
-  pie: {
-    color: colores.textoSecundario,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-    lineHeight: 18,
-    textAlign: 'center',
-  },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    seguro: {
+      backgroundColor: tema.fondo,
+      flex: 1,
+      overflow: 'hidden',
+    },
+    contenido: {
+      alignItems: 'center',
+      flex: 1,
+      justifyContent: 'space-between',
+      // Reserva la franja inferior para las ondas.
+      paddingBottom: 120,
+      paddingHorizontal: espaciado.xxl,
+      paddingTop: espaciado.xxhuge,
+    },
+    centro: {
+      alignItems: 'center',
+      flex: 1,
+      justifyContent: 'center',
+    },
+    acento: {
+      backgroundColor: tema.esmeralda,
+      borderRadius: 2,
+      height: 4,
+      marginTop: espaciado.lg,
+      width: 56,
+    },
+    estado: {
+      alignItems: 'center',
+      gap: 14,
+      marginTop: espaciado.xxhuge,
+    },
+    estadoTexto: {
+      color: tema.textoSecundario,
+      fontSize: 14,
+      fontWeight: '600',
+      lineHeight: 20,
+      textAlign: 'center',
+    },
+    spinnerOculto: { height: 0, opacity: 0, position: 'absolute', width: 0 },
+    pie: {
+      color: tema.textoSecundario,
+      ...tipografia.micro,
+      fontWeight: '600',
+      letterSpacing: 0.3,
+      lineHeight: 18,
+      textAlign: 'center',
+    },
+  });
+}

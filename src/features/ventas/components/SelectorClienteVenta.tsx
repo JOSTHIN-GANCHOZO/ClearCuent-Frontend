@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { ClienteLocal } from '@/db/clientes.repository';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { inicialesNombre } from '@/shared/iniciales';
-import { colores } from '@/shared/theme/colores';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type Props = {
   clientes: readonly ClienteLocal[];
@@ -32,22 +34,25 @@ export function SelectorClienteVenta({
   error = false,
   onReintentar,
 }: Props) {
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
+
   return (
     <>
       <View style={styles.buscadorCaja}>
-        <IconoLinea color={colores.textoSecundario} nombre="buscar" size={18} />
+        <IconoLinea color={tema.textoSecundario} nombre="buscar" size={18} />
         <TextInput
           accessibilityLabel="Buscar cliente"
           onChangeText={onBuscar}
           placeholder="Buscar por nombre"
-          placeholderTextColor={colores.textoApagado}
+          placeholderTextColor={tema.textoPlaceholder}
           style={styles.buscador}
           value={busqueda}
         />
       </View>
       {permitirCrear && onCrear ? (
         <Pressable accessibilityRole="button" onPress={onCrear} style={styles.secundario}>
-          <IconoLinea color={colores.primario} nombre="mas" size={18} />
+          <IconoLinea color={tema.primario} nombre="mas" size={18} />
           <Text style={styles.secundarioTexto}>Crear cliente</Text>
         </Pressable>
       ) : null}
@@ -109,81 +114,83 @@ export function SelectorClienteVenta({
   );
 }
 
-const styles = StyleSheet.create({
-  buscadorCaja: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 8,
-    minHeight: 52,
-    paddingHorizontal: 14,
-  },
-  buscador: { color: colores.textoPrincipal, flex: 1, fontSize: 16, paddingVertical: 12 },
-  secundario: {
-    alignItems: 'center',
-    borderColor: colores.primario,
-    borderRadius: 16,
-    borderStyle: 'dashed',
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    marginVertical: 12,
-    minHeight: 50,
-  },
-  secundarioTexto: { color: colores.primario, fontSize: 15, fontWeight: '700' },
-  estado: { color: colores.textoSecundario, fontSize: 13, marginBottom: 8 },
-  vacio: { alignItems: 'center', padding: 24 },
-  vacioTitulo: {
-    color: colores.verdeProfundo,
-    fontSize: 17,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  vacioTexto: { color: colores.textoSecundario, fontSize: 13, marginTop: 6, textAlign: 'center' },
-  error: { color: colores.error, fontWeight: '600', textAlign: 'center' },
-  reintentar: { justifyContent: 'center', marginTop: 12, minHeight: 44 },
-  reintentarTexto: { color: colores.primario, fontWeight: '700' },
-  cliente: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 8,
-    padding: 12,
-  },
-  clienteActivo: {
-    backgroundColor: colores.fondoSuave,
-    borderColor: colores.primario,
-    borderWidth: 2,
-  },
-  avatar: {
-    alignItems: 'center',
-    backgroundColor: colores.fondoSuave,
-    borderRadius: 999,
-    height: 44,
-    justifyContent: 'center',
-    width: 44,
-  },
-  avatarTexto: { color: colores.primario, fontSize: 14, fontWeight: '800' },
-  clienteDatos: { flex: 1 },
-  clienteNombre: { color: colores.textoPrincipal, fontSize: 16, fontWeight: '800' },
-  clienteMeta: { color: colores.textoSecundario, fontSize: 13, marginTop: 2 },
-  radio: {
-    alignItems: 'center',
-    borderColor: colores.borde,
-    borderRadius: 999,
-    borderWidth: 2,
-    height: 22,
-    justifyContent: 'center',
-    width: 22,
-  },
-  radioActivo: { borderColor: colores.primario },
-  radioPunto: { backgroundColor: colores.primario, borderRadius: 999, height: 11, width: 11 },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    buscadorCaja: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      minHeight: 52,
+      paddingHorizontal: 14,
+    },
+    buscador: { color: tema.textoPrincipal, flex: 1, fontSize: 16, paddingVertical: 12 },
+    secundario: {
+      alignItems: 'center',
+      borderColor: tema.primario,
+      borderRadius: radios.lg,
+      borderStyle: 'dashed',
+      borderWidth: 1.5,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'center',
+      marginVertical: espaciado.md,
+      minHeight: 50,
+    },
+    secundarioTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    estado: { color: tema.textoSecundario, ...tipografia.cuerpo, marginBottom: espaciado.sm },
+    vacio: { alignItems: 'center', padding: espaciado.xxl },
+    vacioTitulo: {
+      color: tema.textoPrincipal,
+      fontSize: 17,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    vacioTexto: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 6, textAlign: 'center' },
+    error: { color: tema.error, fontWeight: '600', textAlign: 'center' },
+    reintentar: { justifyContent: 'center', marginTop: espaciado.md, minHeight: 44 },
+    reintentarTexto: { color: tema.primario, fontWeight: '700' },
+    cliente: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.md,
+      marginBottom: espaciado.sm,
+      padding: espaciado.md,
+    },
+    clienteActivo: {
+      backgroundColor: tema.exitoFondo,
+      borderColor: tema.primario,
+      borderWidth: 2,
+    },
+    avatar: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: 999,
+      height: 44,
+      justifyContent: 'center',
+      width: 44,
+    },
+    avatarTexto: { color: tema.primario, fontSize: 14, fontWeight: '800' },
+    clienteDatos: { flex: 1 },
+    clienteNombre: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '800' },
+    clienteMeta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
+    radio: {
+      alignItems: 'center',
+      borderColor: tema.borde,
+      borderRadius: 999,
+      borderWidth: 2,
+      height: 22,
+      justifyContent: 'center',
+      width: 22,
+    },
+    radioActivo: { borderColor: tema.primario },
+    radioPunto: { backgroundColor: tema.primario, borderRadius: 999, height: 11, width: 11 },
+  });
+}

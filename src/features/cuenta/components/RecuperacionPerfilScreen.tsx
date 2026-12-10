@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Controller } from 'react-hook-form';
 import {
   AccessibilityInfo,
@@ -20,7 +20,9 @@ import {
 } from '@/features/cuenta/hooks/useRecuperacionPerfilViewModel';
 import { IconoCandado } from '@/shared/components/IconoCandado';
 import { IconoOjo } from '@/shared/components/IconoOjo';
-import { colores } from '@/shared/theme/colores';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type RecuperacionPerfilScreenProps = {
   onExito: () => void;
@@ -72,6 +74,8 @@ export function RecuperacionPerfilScreen({
     formState: { errors },
     mostrarContrasena,
   } = useRecuperacionPerfilViewModel({ onExito, onPerfilValido });
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const tituloRef = useRef<number | null | undefined>(null);
   const procesando = estado.tipo === 'comprobando' || estado.tipo === 'recuperando';
 
@@ -121,6 +125,7 @@ export function RecuperacionPerfilScreen({
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.seguro}>
+      <Halos />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
@@ -191,7 +196,7 @@ export function RecuperacionPerfilScreen({
 
               <Text style={styles.etiqueta}>Contraseña</Text>
               <View style={[styles.campo, errors.contrasena && styles.campoError]}>
-                <IconoCandado color={errors.contrasena ? colores.error : colores.textoSecundario} />
+                <IconoCandado color={errors.contrasena ? tema.error : tema.textoSecundario} />
                 <Controller
                   control={control}
                   name="contrasena"
@@ -210,7 +215,7 @@ export function RecuperacionPerfilScreen({
                       onBlur={onBlur}
                       onChangeText={onChange}
                       placeholder="Ingresa tu contraseña"
-                      placeholderTextColor={colores.textoSecundario}
+                      placeholderTextColor={tema.textoPlaceholder}
                       secureTextEntry={!mostrarContrasena}
                       style={styles.entrada}
                       value={value}
@@ -226,7 +231,7 @@ export function RecuperacionPerfilScreen({
                   style={styles.mostrar}
                 >
                   <IconoOjo
-                    color={envioBloqueado ? colores.textoApagado : colores.primario}
+                    color={envioBloqueado ? tema.textoApagado : tema.primario}
                     tachado={mostrarContrasena}
                   />
                 </Pressable>
@@ -261,73 +266,76 @@ export function RecuperacionPerfilScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  seguro: { backgroundColor: colores.fondo, flex: 1 },
-  contenido: { flexGrow: 1, paddingBottom: 32, paddingHorizontal: 22, paddingTop: 18 },
-  volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 48, paddingRight: 16 },
-  volverTexto: { color: colores.primario, fontSize: 16, fontWeight: '700' },
-  estadoCentrado: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 36 },
-  formulario: { flex: 1, paddingTop: 28 },
-  marcaEstatica: { backgroundColor: colores.primario, borderRadius: 6, height: 12, width: 12 },
-  titulo: {
-    color: colores.verdeProfundo,
-    fontSize: 28,
-    fontWeight: '800',
-    lineHeight: 35,
-    marginTop: 18,
-    textAlign: 'center',
-  },
-  detalle: {
-    color: colores.textoSecundario,
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 10,
-    textAlign: 'center',
-  },
-  aviso: {
-    backgroundColor: colores.advertenciaFondo,
-    borderColor: colores.advertencia,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginTop: 24,
-    padding: 14,
-  },
-  avisoTitulo: { color: colores.textoPrincipal, fontSize: 15, fontWeight: '700' },
-  avisoDetalle: { color: colores.textoSecundario, fontSize: 14, lineHeight: 20, marginTop: 4 },
-  etiqueta: {
-    color: colores.textoPrincipal,
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 8,
-    marginTop: 26,
-  },
-  campo: {
-    alignItems: 'center',
-    backgroundColor: colores.superficie,
-    borderColor: colores.borde,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    minHeight: 54,
-    paddingLeft: 14,
-  },
-  campoError: { borderColor: colores.error },
-  entrada: { color: colores.textoPrincipal, flex: 1, fontSize: 16, paddingHorizontal: 10 },
-  mostrar: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48 },
-  errorCampo: { color: colores.error, fontSize: 13, lineHeight: 18, marginTop: 6 },
-  ayuda: { color: colores.textoSecundario, fontSize: 14, marginTop: 9 },
-  boton: {
-    alignItems: 'center',
-    backgroundColor: colores.primario,
-    borderRadius: 14,
-    justifyContent: 'center',
-    marginTop: 26,
-    minHeight: 52,
-    paddingHorizontal: 18,
-  },
-  botonDeshabilitado: { backgroundColor: colores.superficieSecundaria },
-  botonPresionado: { backgroundColor: colores.verdeProfundo },
-  botonTexto: { color: colores.superficie, fontSize: 16, fontWeight: '800' },
-  botonTextoDeshabilitado: { color: colores.textoApagado },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    flex: { flex: 1 },
+    seguro: { backgroundColor: tema.fondo, flex: 1 },
+    contenido: { flexGrow: 1, paddingBottom: espaciado.xxhuge, paddingHorizontal: espaciado.xl, paddingTop: 18 },
+    volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 48, paddingRight: espaciado.lg },
+    volverTexto: { color: tema.primario, fontSize: 16, fontWeight: '700' },
+    estadoCentrado: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 36 },
+    formulario: { flex: 1, paddingTop: espaciado.xxxl },
+    marcaEstatica: { backgroundColor: tema.primario, borderRadius: 6, height: 12, width: 12 },
+    titulo: {
+      color: tema.textoPrincipal,
+      fontSize: 28,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+      lineHeight: 35,
+      marginTop: 18,
+      textAlign: 'center',
+    },
+    detalle: {
+      color: tema.textoSecundario,
+      fontSize: 16,
+      lineHeight: 24,
+      marginTop: 10,
+      textAlign: 'center',
+    },
+    aviso: {
+      backgroundColor: tema.advertenciaFondo,
+      borderColor: tema.advertencia,
+      borderRadius: radios.sm,
+      borderWidth: 1,
+      marginTop: espaciado.xxl,
+      padding: 14,
+    },
+    avisoTitulo: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    avisoDetalle: { color: tema.textoSecundario, fontSize: 14, lineHeight: 20, marginTop: 4 },
+    etiqueta: {
+      color: tema.textoPrincipal,
+      fontSize: 14,
+      fontWeight: '700',
+      marginBottom: 8,
+      marginTop: 26,
+    },
+    campo: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      minHeight: 54,
+      paddingLeft: 14,
+    },
+    campoError: { borderColor: tema.error },
+    entrada: { color: tema.textoPrincipal, flex: 1, fontSize: 16, paddingHorizontal: 10 },
+    mostrar: { alignItems: 'center', justifyContent: 'center', minHeight: 48, minWidth: 48 },
+    errorCampo: { color: tema.error, fontSize: 13, lineHeight: 18, marginTop: 6 },
+    ayuda: { color: tema.textoSecundario, fontSize: 14, marginTop: 9 },
+    boton: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.lg,
+      justifyContent: 'center',
+      marginTop: 26,
+      minHeight: 52,
+      paddingHorizontal: 18,
+    },
+    botonDeshabilitado: { backgroundColor: tema.superficieSecundaria },
+    botonPresionado: { backgroundColor: tema.primarioFuerte },
+    botonTexto: { color: '#FFFFFF', ...tipografia.cuerpoGrande, fontWeight: '800' },
+    botonTextoDeshabilitado: { color: tema.textoApagado },
+  });
+}
