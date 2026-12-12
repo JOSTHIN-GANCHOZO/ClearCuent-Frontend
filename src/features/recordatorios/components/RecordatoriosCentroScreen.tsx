@@ -1,0 +1,340 @@
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import type { CuotaAtencion } from '@/db/panel.repository';
+import { HojaRecordatorioCuota } from '@/features/recordatorios/components/HojaRecordatorioCuota';
+import { useRecordatoriosCentroViewModel } from '@/features/recordatorios/hooks/useRecordatoriosCentroViewModel';
+import { IconoLinea } from '@/shared/components/IconoLinea';
+import { Boton } from '@/shared/components/ui/Boton';
+import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { Halos } from '@/shared/components/ui/Fondo';
+import { Segmentado } from '@/shared/components/ui/Segmentado';
+import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
+import { formatearDinero } from '@/shared/dinero';
+import { formatearFechaVisible } from '@/shared/fechas';
+import { useTema } from '@/shared/theme/TemaContext';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+
+type PestanaCentro = 'pendientes' | 'historial';
+
+const PESTAÑAS: { clave: PestanaCentro; etiqueta: string }[] = [
+  { clave: 'pendientes', etiqueta: 'Por cobrar' },
+  { clave: 'historial', etiqueta: 'Historial enviado' },
+];
+
+const ETIQUETA_ESTADO_REC = {
+  pendiente: 'Pendiente',
+  enviado: 'Enviado',
+  iniciado: 'Iniciado',
+  cancelado: 'Cancelado',
+} as const;
+
+// RF-34 / RF-42 / RF-43: centro de recordatorios accesible desde la campanita.
+export function RecordatoriosCentroScreen() {
+  const vm = useRecordatoriosCentroViewModel();
+  const { tema, sombra } = useTema();
+  const s = useMemo(() => crearEstilos(tema), [tema]);
+  const [pestana, setPestana] = useState<PestanaCentro>('pendientes');
+  const [cuotaSeleccionada, setCuotaSeleccionada] = useState<CuotaAtencion | null>(null);
+
+  if (vm.cargando && vm.historial.length === 0) {
+    return <CargaPantalla titulo="Cargando recordatorios" />;
+  }
+
+  const totalPendientes =
+    vm.cuotas.vencidas.length + vm.cuotas.hoy.length + vm.cuotas.proximas.length;
+
+  const grupos: {
+    titulo: string;
+    items: CuotaAtencion[];
+    color: string;
+    fondo: string;
+    etiqueta: string;
+  }[] = [
+    {
+      titulo: 'Vencidas',
+      items: vm.cuotas.vencidas,
+      color: tema.error,
+      fondo: tema.errorFondo,
+      etiqueta: 'Vencida',
+    },
+    {
+      titulo: 'Vencen hoy',
+      items: vm.cuotas.hoy,
+      color: tema.advertencia,
+      fondo: tema.advertenciaFondo,
+      etiqueta: 'Hoy',
+    },
+    {
+      titulo: `Próximas (${vm.diasAntes} ${vm.diasAntes === 1 ? 'día' : 'días'})`,
+      items: vm.cuotas.proximas,
+      color: tema.informacion,
+      fondo: tema.informacionFondo,
+      etiqueta: 'Próxima',
+    },
+  ];
+
+  return (
+    <SafeAreaView style={s.segura}>
+      <Halos />
+      <View style={s.cabecera}>
+        <View style={s.filaCabecera}>
+          <Pressable
+            accessibilityLabel="Volver"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={({ pressed }) => [s.volver, pressed && s.volverPresionado]}
+          >
+            <View style={s.volverIcono}>
+              <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+            </View>
+            <Text style={s.volverTexto}>Volver</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Configurar recordatorios"
+            accessibilityRole="button"
+            onPress={() => router.push('/cuenta/recordatorios' as never)}
+            style={({ pressed }) => [s.ajustesBoton, pressed && { opacity: 0.75 }]}
+          >
+            <IconoLinea color={tema.primario} nombre="reloj" size={17} />
+            <Text style={s.ajustesTexto}>Configurar</Text>
+          </Pressable>
+        </View>
+        <Text accessibilityRole="header" style={s.titulo}>
+          Recordatorios
+        </Text>
+        <Text style={s.subtitulo}>Cuotas por cobrar y avisos enviados a tus clientes.</Text>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={s.contenido}
+        refreshControl={
+          <RefreshControl
+            onRefresh={() => void vm.sincronizar()}
+            refreshing={vm.sincronizando}
+            tintColor={tema.primario}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        <TarjetaHero estilo={s.hero}>
+          <Text style={s.heroEtiqueta}>Cuotas que requieren atención</Text>
+          <Text style={s.heroNumero}>{totalPendientes}</Text>
+          <Text style={s.heroMeta}>
+            {vm.cuotas.vencidas.length} vencidas · {vm.cuotas.hoy.length} hoy ·{' '}
+            {vm.cuotas.proximas.length} próximas
+          </Text>
+        </TarjetaHero>
+
+        <View style={s.segmento}>
+          <Segmentado
+            activo={pestana}
+            onCambiar={(clave) => setPestana(clave as PestanaCentro)}
+            opciones={PESTAÑAS}
+          />
+        </View>
+
+        {pestana === 'pendientes' ? (
+          totalPendientes === 0 ? (
+            <EstadoVacio
+              descripcion="No tienes cuotas vencidas ni por vencer en los próximos días."
+              icono="campana"
+              titulo="Todo al día"
+            />
+          ) : (
+            grupos
+              .filter((g) => g.items.length > 0)
+              .map((grupo) => (
+                <View key={grupo.titulo} style={s.grupo}>
+                  <Text style={s.seccion}>{grupo.titulo}</Text>
+                  {grupo.items.map((cuota) => (
+                    <View
+                      key={cuota.id}
+                      style={[
+                        s.tarjeta,
+                        {
+                          backgroundColor: tema.superficieElevada,
+                          borderColor: tema.borde,
+                          shadowColor: tema.sombra,
+                        },
+                        sombra.suave,
+                      ]}
+                    >
+                      <View style={s.tarjetaTop}>
+                        <View style={s.tarjetaTexto}>
+                          <Text numberOfLines={1} style={s.cliente}>
+                            {cuota.clienteNombre}
+                          </Text>
+                          <Text style={s.meta}>
+                            Cuota #{cuota.numero} · Vence {formatearFechaVisible(cuota.fechaVencimiento)}
+                          </Text>
+                        </View>
+                        <View style={s.tarjetaDerecha}>
+                          <Text style={s.saldo}>{formatearDinero(cuota.saldo)}</Text>
+                          <View style={[s.chip, { backgroundColor: grupo.fondo }]}>
+                            <Text style={[s.chipTexto, { color: grupo.color }]}>{grupo.etiqueta}</Text>
+                          </View>
+                        </View>
+                      </View>
+                      <View style={s.acciones}>
+                        <Boton
+                          compacto
+                          estilo={s.flex}
+                          onPress={() => setCuotaSeleccionada(cuota)}
+                          titulo="Recordar"
+                          variante="secundario"
+                        />
+                        <Boton
+                          compacto
+                          estilo={s.flex}
+                          onPress={() => router.push(`/abonos/${cuota.ventaId}/registrar` as never)}
+                          titulo="Registrar abono"
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ))
+          )
+        ) : vm.historial.length === 0 ? (
+          <EstadoVacio
+            descripcion="Aquí aparecerán los recordatorios enviados por push o iniciados por WhatsApp."
+            icono="reloj"
+            titulo="Sin recordatorios registrados"
+          />
+        ) : (
+          <View style={s.grupo}>
+            {vm.historial.map((rec) => {
+              const esWhatsapp = rec.canal === 'whatsapp';
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  key={rec.id}
+                  onPress={() => router.push(`/abonos/${rec.ventaId}` as never)}
+                  style={({ pressed }) => [
+                    s.tarjeta,
+                    {
+                      backgroundColor: tema.superficieElevada,
+                      borderColor: tema.borde,
+                      shadowColor: tema.sombra,
+                    },
+                    sombra.suave,
+                    pressed && { backgroundColor: tema.superficieSecundaria },
+                  ]}
+                >
+                  <View style={s.tarjetaTop}>
+                    <View style={s.tarjetaTexto}>
+                      <Text numberOfLines={1} style={s.cliente}>
+                        {rec.clienteNombre}
+                      </Text>
+                      <Text style={s.meta}>
+                        Cuota #{rec.numeroCuota} · {formatearFechaVisible(rec.fechaEnvio.slice(0, 10))}
+                      </Text>
+                    </View>
+                    <View style={s.tarjetaDerecha}>
+                      <View
+                        style={[
+                          s.chip,
+                          {
+                            backgroundColor: esWhatsapp ? tema.exitoFondo : tema.informacionFondo,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.chipTexto,
+                            { color: esWhatsapp ? tema.primario : tema.informacion },
+                          ]}
+                        >
+                          {esWhatsapp ? 'WhatsApp' : 'Push'} · {ETIQUETA_ESTADO_REC[rec.estado]}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+
+      <HojaRecordatorioCuota
+        clienteNombre={cuotaSeleccionada?.clienteNombre ?? 'Cliente'}
+        cuotaId={cuotaSeleccionada?.id ?? null}
+        onCerrar={() => {
+          setCuotaSeleccionada(null);
+          void vm.cargar();
+        }}
+        visible={cuotaSeleccionada !== null}
+      />
+    </SafeAreaView>
+  );
+}
+
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    segura: { backgroundColor: tema.fondo, flex: 1 },
+    cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm, paddingBottom: espaciado.sm },
+    filaCabecera: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: espaciado.sm,
+    },
+    volver: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.72 },
+    volverIcono: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    ajustesBoton: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.pill,
+      flexDirection: 'row',
+      gap: 6,
+      minHeight: 40,
+      paddingHorizontal: 12,
+    },
+    ajustesTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    titulo: { color: tema.textoPrincipal, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
+    contenido: { padding: espaciado.xl, paddingTop: espaciado.sm, paddingBottom: espaciado.xxhuge },
+    hero: { marginBottom: espaciado.lg, padding: espaciado.lg },
+    heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700' },
+    heroNumero: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 4 },
+    heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 4 },
+    segmento: { marginBottom: espaciado.lg },
+    grupo: { gap: espaciado.sm, marginBottom: espaciado.lg },
+    seccion: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800', marginBottom: 4 },
+    tarjeta: { borderRadius: radios.lg, borderWidth: 1, gap: espaciado.md, padding: espaciado.lg },
+    tarjetaTop: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm },
+    tarjetaTexto: { flex: 1 },
+    cliente: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '800' },
+    meta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 3 },
+    tarjetaDerecha: { alignItems: 'flex-end', gap: 4 },
+    saldo: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '800' },
+    chip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 3 },
+    chipTexto: { fontSize: 11, fontWeight: '700' },
+    acciones: { flexDirection: 'row', gap: espaciado.sm },
+    flex: { flex: 1 },
+  });
+}

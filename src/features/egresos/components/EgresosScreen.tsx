@@ -58,7 +58,7 @@ export function EgresosScreen() {
   const [mostrarHasta, setMostrarHasta] = useState(false);
 
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
-  const abrirRecordatorios = () => router.push('/panel/historial' as never);
+  const abrirRecordatorios = () => router.push('/recordatorios' as never);
 
   if (vm.cargando && vm.egresos.length === 0) {
     return <CargaPantalla titulo="Cargando egresos" />;

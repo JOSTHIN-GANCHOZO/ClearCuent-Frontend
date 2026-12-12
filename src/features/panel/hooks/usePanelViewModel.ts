@@ -10,12 +10,18 @@ import {
   type IndicadoresPanel,
 } from '@/db/panel.repository';
 import {
+  CONFIG_RECORDATORIOS_DEFECTO,
+  obtenerConfigRecordatoriosLocal,
+} from '@/db/recordatorios.repository';
+import {
   rangoDePeriodo,
   rangoValido,
   type PeriodoPanel,
   type RangoFechas,
 } from '@/features/panel/periodos';
 import { hayConexion, observarConexion } from '@/services/conexion.service';
+import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
+import { registrarTokenPushActual } from '@/services/recordatorios.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
@@ -78,6 +84,7 @@ export function usePanelViewModel(): PanelViewModel {
   const personalizadoTocadoRef = useRef(false);
   const tokenCargaRef = useRef(0);
   const sincronizandoRef = useRef(false);
+  const pushRegistradoRef = useRef(false);
   const [indicadores, setIndicadores] = useState<IndicadoresPanel>(INDICADORES_VACIOS);
   const [cuotas, setCuotas] = useState<CuotasAtencion>(CUOTAS_VACIAS);
   const [cargando, setCargando] = useState(true);
@@ -102,13 +109,17 @@ export function usePanelViewModel(): PanelViewModel {
     setCargando(true);
     setError(false);
     try {
+      const configRecordatorios = await obtenerConfigRecordatoriosLocal().catch(
+        () => CONFIG_RECORDATORIOS_DEFECTO,
+      );
       const [nuevosIndicadores, nuevasCuotas] = await Promise.all([
         obtenerIndicadoresPanel(rangoActual.desde, rangoActual.hasta),
-        listarCuotasAtencion(hoy),
+        listarCuotasAtencion(hoy, configRecordatorios.diasAntes),
       ]);
       if (token !== tokenCargaRef.current) return;
       setIndicadores(nuevosIndicadores);
       setCuotas(nuevasCuotas);
+      void reconciliarNotificacionesLocales();
     } catch {
       if (token === tokenCargaRef.current) setError(true);
     } finally {
@@ -123,6 +134,10 @@ export function usePanelViewModel(): PanelViewModel {
     setErrorSync(false);
     try {
       if (!(await hayConexion())) return;
+      if (!pushRegistradoRef.current) {
+        pushRegistradoRef.current = true;
+        void registrarTokenPushActual();
+      }
       // RF-32/RF-49: una sola llamada al coordinador (encadena clientes y ventas).
       const resultado = await sincronizarCuenta();
       if (resultado.estado !== 'ok' && resultado.estado !== 'parcial') setErrorSync(true);

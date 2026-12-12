@@ -62,7 +62,7 @@ export function ListaVentasScreen() {
   const [busquedaActiva, setBusquedaActiva] = useState(false);
   const listaRef = useRef<ScrollViewInstance>(null);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
-  const abrirHistorial = () => router.push('/panel/historial' as never);
+  const abrirRecordatorios = () => router.push('/recordatorios' as never);
 
   if (vm.cargando && vm.ventas.length === 0) {
     return <CargaPantalla titulo="Cargando ventas" />;
@@ -95,9 +95,9 @@ export function ListaVentasScreen() {
       <View style={estilos.cabecera}>
         <View style={estilos.accionesSuperiores}>
           <Pressable
-            accessibilityLabel="Ver historial de movimientos"
+            accessibilityLabel="Abrir recordatorios"
             accessibilityRole="button"
-            onPress={abrirHistorial}
+            onPress={abrirRecordatorios}
             style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
           >
             <IconoLinea color={tema.primario} nombre="campana" size={19} />

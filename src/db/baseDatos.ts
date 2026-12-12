@@ -131,6 +131,30 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
     );
     CREATE INDEX IF NOT EXISTS egresos_usuario_fecha_idx ON egresos(usuario_id, fecha DESC, creado_en DESC);
+    CREATE TABLE IF NOT EXISTS config_recordatorios (
+      id TEXT PRIMARY KEY,
+      usuario_id TEXT NOT NULL UNIQUE,
+      dias_antes INTEGER NOT NULL DEFAULT 3 CHECK(dias_antes BETWEEN 1 AND 7),
+      aviso_dia_vencimiento INTEGER NOT NULL DEFAULT 1 CHECK(aviso_dia_vencimiento IN (0,1)),
+      frecuencia_mora INTEGER NOT NULL DEFAULT 3 CHECK(frecuencia_mora BETWEEN 1 AND 7),
+      max_recordatorios INTEGER NOT NULL DEFAULT 5 CHECK(max_recordatorios BETWEEN 1 AND 10),
+      hora_envio TEXT NOT NULL DEFAULT '09:00',
+      plantilla_mensaje TEXT NOT NULL CHECK(length(trim(plantilla_mensaje)) BETWEEN 1 AND 2000),
+      creado_en TEXT NOT NULL,
+      actualizado_en TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recordatorios (
+      id TEXT PRIMARY KEY,
+      usuario_id TEXT NOT NULL,
+      cuota_id TEXT NOT NULL,
+      fecha_envio TEXT NOT NULL,
+      canal TEXT NOT NULL CHECK(canal IN ('push','whatsapp')),
+      estado TEXT NOT NULL CHECK(estado IN ('pendiente','enviado','iniciado','cancelado')),
+      creado_en TEXT NOT NULL,
+      actualizado_en TEXT NOT NULL,
+      FOREIGN KEY(cuota_id) REFERENCES cuotas(id) ON UPDATE RESTRICT ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS recordatorios_cuota_idx ON recordatorios(usuario_id, cuota_id, fecha_envio DESC);
   `);
   } catch (error) {
     await db.closeAsync();

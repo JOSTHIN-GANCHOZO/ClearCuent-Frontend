@@ -1,5 +1,6 @@
 import { obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { hayConexion } from '@/services/conexion.service';
+import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
 import type { ResultadoSincronizacionClientes } from '@/sync/clientesSync.service';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
 import {
@@ -41,6 +42,7 @@ async function intentarSincronizar(): Promise<Intento> {
 }
 
 function mapearExito(resultado: ResultadoSincronizacionClientes): ResultadoSync {
+  void reconciliarNotificacionesLocales();
   return {
     estado: resultado.descarga === 'fallida' ? 'parcial' : 'ok',
     envio: resultado.envio,
