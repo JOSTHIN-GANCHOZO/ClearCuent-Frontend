@@ -393,6 +393,24 @@ export function guardarPerfilRecuperadoSeguro(perfil: DatosPerfilSeguro): Promis
   });
 }
 
+// Actualiza sesion.perfil en SecureStore tras editar el perfil en el servidor.
+export function actualizarPerfilSeguro(perfil: DatosPerfilSeguro): Promise<void> {
+  return serializarOperacion(async () => {
+    const validacion = perfilSchema.safeParse(perfil);
+    if (!validacion.success) throw new Error('perfil_no_persistido');
+
+    const clavesSesion = await leerClavesSinCola();
+    if (Object.values(clavesSesion).some((valor) => valor === null)) {
+      throw new Error('sesion_no_disponible');
+    }
+
+    const perfilSerializado = JSON.stringify(validacion.data);
+    await SecureStore.setItemAsync(CLAVE_PERFIL, perfilSerializado);
+    const perfilVerificado = await SecureStore.getItemAsync(CLAVE_PERFIL);
+    if (perfilVerificado !== perfilSerializado) throw new Error('perfil_no_persistido');
+  });
+}
+
 export function actualizarAccesoSeguro(
   tokenAcceso: string,
   accesoExpiraEn: string,

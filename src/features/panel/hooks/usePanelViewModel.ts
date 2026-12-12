@@ -25,6 +25,7 @@ import { registrarTokenPushActual } from '@/services/recordatorios.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import { obtenerEstadoOffline, type EstadoOffline } from '@/sync/estadoOffline.service';
 
 const INDICADORES_VACIOS: IndicadoresPanel = {
   ventas: 0,
@@ -67,6 +68,7 @@ export type PanelViewModel = {
   error: boolean;
   sincronizando: boolean;
   errorSync: boolean;
+  estadoOffline?: EstadoOffline;
   cargar: () => Promise<void>;
   sincronizar: () => Promise<void>;
 };
@@ -91,6 +93,10 @@ export function usePanelViewModel(): PanelViewModel {
   const [error, setError] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
   const [errorSync, setErrorSync] = useState(false);
+  const [estadoOffline, setEstadoOffline] = useState<EstadoOffline>({
+    nivel: 'normal',
+    diasSinSincronizar: 0,
+  });
 
   const rango = useMemo(
     () => rangoDePeriodo(periodo, hoy, personalizado),
@@ -112,13 +118,15 @@ export function usePanelViewModel(): PanelViewModel {
       const configRecordatorios = await obtenerConfigRecordatoriosLocal().catch(
         () => CONFIG_RECORDATORIOS_DEFECTO,
       );
-      const [nuevosIndicadores, nuevasCuotas] = await Promise.all([
+      const [nuevosIndicadores, nuevasCuotas, estadoOff] = await Promise.all([
         obtenerIndicadoresPanel(rangoActual.desde, rangoActual.hasta),
         listarCuotasAtencion(hoy, configRecordatorios.diasAntes),
+        obtenerEstadoOffline(),
       ]);
       if (token !== tokenCargaRef.current) return;
       setIndicadores(nuevosIndicadores);
       setCuotas(nuevasCuotas);
+      setEstadoOffline(estadoOff);
       void reconciliarNotificacionesLocales();
     } catch {
       if (token === tokenCargaRef.current) setError(true);
@@ -237,6 +245,7 @@ export function usePanelViewModel(): PanelViewModel {
     error,
     sincronizando,
     errorSync,
+    estadoOffline,
     cargar,
     sincronizar,
   };

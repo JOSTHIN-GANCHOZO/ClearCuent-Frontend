@@ -1,12 +1,19 @@
+import * as Notifications from 'expo-notifications';
 import { isAxiosError } from 'axios';
 import { z } from 'zod';
 
+import { cerrarYEliminarBaseCuenta } from '@/db/baseDatos';
 import { authService } from '@/services/auth.service';
 import { crearClienteApi } from '@/services/api/clienteApi';
+import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
 import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
+import { emitirRequiereLogin } from '@/services/api/eventosSesion';
+import { hayConexion } from '@/services/conexion.service';
 import {
   actualizarAccesoSeguro,
+  actualizarPerfilSeguro,
   guardarPerfilRecuperadoSeguro,
+  limpiarSesionSeguraVerificada,
   obtenerPerfilSeguro,
   obtenerSesionSegura,
   type DatosPerfilSeguro,
@@ -235,4 +242,76 @@ export function recuperarPerfilSesion(contrasena: string): Promise<ResultadoRecu
     });
   }
   return recuperacionEnCurso;
+}
+
+export type ResultadoEditarPerfil =
+  | { tipo: 'exito'; perfil: DatosPerfilSeguro }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'error' };
+
+// Actualiza nombre, negocio y zona horaria en servidor y en SecureStore.
+export async function actualizarPerfilOnline(cambios: {
+  nombre?: string;
+  negocio?: string;
+  zonaHoraria?: string;
+}): Promise<ResultadoEditarPerfil> {
+  if (!(await hayConexion())) return { tipo: 'sinConexion' };
+  try {
+    const api = crearClienteAutenticado();
+    const respuesta = await api.patch(
+      '/api/v1/auth/perfil',
+      {
+        ...(cambios.nombre !== undefined ? { nombre: cambios.nombre.trim() } : {}),
+        ...(cambios.negocio !== undefined ? { negocio: cambios.negocio.trim() } : {}),
+        ...(cambios.zonaHoraria !== undefined ? { zona_horaria: cambios.zonaHoraria } : {}),
+      },
+      { reintentoSesionAutorizado: true },
+    );
+    const { datos } = respuestaPerfilSchema.parse(respuesta.data);
+    await actualizarPerfilSeguro(datos.usuario);
+    return { tipo: 'exito', perfil: datos.usuario };
+  } catch (error) {
+    if (isAxiosError(error) && !error.response) return { tipo: 'sinConexion' };
+    return { tipo: 'error' };
+  }
+}
+
+export type ResultadoEliminarCuenta =
+  | { tipo: 'exito' }
+  | { tipo: 'sinConexion' }
+  | { tipo: 'credencialesIncorrectas' }
+  | { tipo: 'error' };
+
+// RF-55 CA1-CA7: elimina cuenta en servidor y limpia base cifrada, notificaciones y tokens locales.
+export async function eliminarCuentaOnline(
+  contrasena: string,
+): Promise<ResultadoEliminarCuenta> {
+  if (!(await hayConexion())) return { tipo: 'sinConexion' };
+  const perfil = await obtenerPerfilSeguro();
+  const usuarioId = perfil.tipo === 'perfil' ? perfil.perfil.id : null;
+
+  try {
+    const api = crearClienteAutenticado();
+    await api.delete('/api/v1/auth/cuenta', {
+      data: { contrasena },
+      reintentoSesionAutorizado: true,
+    });
+  } catch (error) {
+    if (isAxiosError(error)) {
+      if (!error.response) return { tipo: 'sinConexion' };
+      const parsed = respuestaErrorSchema.safeParse(error.response.data);
+      if (error.response.status === 401 && parsed.success && parsed.data.error.codigo === 'credenciales_invalidas') {
+        return { tipo: 'credencialesIncorrectas' };
+      }
+    }
+    return { tipo: 'error' };
+  }
+
+  await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
+  if (usuarioId) {
+    await cerrarYEliminarBaseCuenta(usuarioId);
+  }
+  await limpiarSesionSeguraVerificada();
+  emitirRequiereLogin(true);
+  return { tipo: 'exito' };
 }

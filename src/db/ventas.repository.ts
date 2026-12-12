@@ -3,6 +3,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
+import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
+import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 import { calcularTotalSeguro, ventaCreditoSchema, type VentaCreditoFormulario } from '@/features/ventas/schemas/ventaCredito.schema';
 import { ventaContadoSchema, type VentaContadoFormulario } from '@/features/ventas/schemas/ventaContado.schema';
 import { calcularCronograma } from '@/features/ventas/utils/cronogramaCuotas';
@@ -131,7 +133,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
   const datosValidos = validacion.data;
   const total = calcularTotalSeguro(datosValidos.items);
   if (total === null) throw new Error('total_venta_fuera_de_rango');
-
+  await exigirRegistroOfflinePermitido();
   const usuarioId = await obtenerUsuarioIdActivo();
   const ventaId = randomUUID();
   const idOperacion = randomUUID();
@@ -154,7 +156,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
     const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
-
+  void reconciliarNotificacionesLocales();
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
 }
 
@@ -168,7 +170,7 @@ export async function crearVentaContadoLocal(
   const datosValidos = validacion.data;
   const total = calcularTotalSeguro(datosValidos.items);
   if (total === null) throw new Error('total_venta_fuera_de_rango');
-
+  await exigirRegistroOfflinePermitido();
   const usuarioId = await obtenerUsuarioIdActivo();
   const ventaId = randomUUID();
   const pagoId = randomUUID();
@@ -206,7 +208,7 @@ export async function crearVentaContadoLocal(
     };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
-
+  void reconciliarNotificacionesLocales();
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
 }
 
@@ -475,6 +477,6 @@ export async function anularVentaLocal(
     );
   });
 
-
+  void reconciliarNotificacionesLocales();
   return { idOperacion };
 }

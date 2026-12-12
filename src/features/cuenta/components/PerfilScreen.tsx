@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -17,20 +17,30 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePerfilViewModel } from '@/features/cuenta/hooks/usePerfilViewModel';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { Boton } from '@/shared/components/ui/Boton';
+import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
+import { HojaInferior } from '@/shared/components/ui/HojaInferior';
+import { Tarjeta, TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { useTema } from '@/shared/theme/TemaContext';
-import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
 type PerfilScreenProps = { onRecuperar: () => void };
-
 type EstilosPerfil = ReturnType<typeof crearEstilos>;
 
+const ZONAS_COMUNES = [
+  { clave: 'America/Guayaquil', etiqueta: 'Ecuador (UTC-5)' },
+  { clave: 'America/Bogota', etiqueta: 'Colombia (UTC-5)' },
+  { clave: 'America/Lima', etiqueta: 'Perú (UTC-5)' },
+  { clave: 'America/Mexico_City', etiqueta: 'México (UTC-6)' },
+  { clave: 'America/Caracas', etiqueta: 'Venezuela (UTC-4)' },
+  { clave: 'America/Argentina/Buenos_Aires', etiqueta: 'Argentina (UTC-3)' },
+  { clave: 'Europe/Madrid', etiqueta: 'España' },
+];
+
 function obtenerIniciales(nombre: string): string | null {
-  const palabras = nombre
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  const palabras = nombre.trim().split(/\s+/).filter(Boolean);
   if (palabras.length === 0) return null;
   const primera = Array.from(palabras[0])[0];
   const ultima = palabras.length > 1 ? Array.from(palabras[palabras.length - 1])[0] : undefined;
@@ -40,33 +50,22 @@ function obtenerIniciales(nombre: string): string | null {
 
 function EncabezadoSeccion({
   titulo,
-  conDivisor = false,
+  peligro = false,
   estilos,
 }: {
   titulo: string;
-  conDivisor?: boolean;
+  peligro?: boolean;
   estilos: EstilosPerfil;
 }) {
-  if (conDivisor) {
-    return (
-      <View style={estilos.seccionRiesgo}>
-        <View accessibilityElementsHidden style={estilos.divisorRiesgo} />
-        <Text accessibilityRole="header" style={estilos.riesgoTitulo}>
-          {titulo}
-        </Text>
-      </View>
-    );
-  }
-
   return (
     <View style={estilos.seccionTitulo}>
       <View
         accessibilityElementsHidden
         accessible={false}
         importantForAccessibility="no-hide-descendants"
-        style={estilos.acento}
+        style={[estilos.acento, peligro && estilos.acentoPeligro]}
       />
-      <Text accessibilityRole="header" style={estilos.subtitulo}>
+      <Text accessibilityRole="header" style={[estilos.subtitulo, peligro && estilos.subtituloPeligro]}>
         {titulo}
       </Text>
     </View>
@@ -77,13 +76,13 @@ function FilaAjuste({
   icono,
   titulo,
   detalle,
-  deshabilitada = true,
+  deshabilitada = false,
   onPress,
   procesando = false,
   tituloError = false,
   estilos,
 }: {
-  icono: 'privacidad' | 'logout' | 'wallet' | 'panel';
+  icono: 'privacidad' | 'logout' | 'wallet' | 'panel' | 'reloj' | 'usuario';
   titulo: string;
   detalle: string;
   deshabilitada?: boolean;
@@ -101,11 +100,21 @@ function FilaAjuste({
       onPress={onPress}
       style={({ pressed }) => [estilos.filaAjuste, pressed && estilos.filaAjustePresionada]}
     >
-      <View accessibilityElementsHidden style={estilos.contenedorIconoAjuste}>
+      <View
+        accessibilityElementsHidden
+        style={[
+          estilos.contenedorIconoAjuste,
+          tituloError && { backgroundColor: tema.errorFondo },
+        ]}
+      >
         {procesando ? (
           <ActivityIndicator color={tema.primario} size="small" />
         ) : (
-          <IconoLinea color={tema.textoSecundario} nombre={icono} size={20} />
+          <IconoLinea
+            color={tituloError ? tema.error : tema.primario}
+            nombre={icono}
+            size={19}
+          />
         )}
       </View>
       <View style={estilos.textoAjuste}>
@@ -127,13 +136,28 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const { tema } = useTema();
   const estilos = useMemo(() => crearEstilos(tema), [tema]);
   const { estado, reintentar } = perfilViewModel;
-  // Compatibilidad defensiva para restauraciones/tests de una versión anterior del ViewModel.
   const cerrarSesion = perfilViewModel.cerrarSesion ?? (async () => undefined);
   const estadoLogout = perfilViewModel.estadoLogout ?? { tipo: 'inactivo' as const };
+  const online = perfilViewModel.online ?? true;
+  const estadoOffline = perfilViewModel.estadoOffline ?? { nivel: 'normal', diasSinSincronizar: 0 };
+  const pendientesSync = perfilViewModel.pendientesSync ?? 0;
+
   const { altura, setOculta } = useBarraInferior();
   const tituloRef = useRef<number | null | undefined>(null);
   const recuperable = estado.tipo === 'recuperable';
   const cerrandoSesion = estadoLogout.tipo === 'procesando';
+
+  const [modalEditar, setModalEditar] = useState(false);
+  const [nombreEdit, setNombreEdit] = useState('');
+  const [negocioEdit, setNegocioEdit] = useState('');
+  const [zonaEdit, setZonaEdit] = useState('America/Guayaquil');
+  const [errorEdit, setErrorEdit] = useState<string | null>(null);
+
+  const [modalPrivacidad, setModalPrivacidad] = useState(false);
+
+  const [modalEliminar, setModalEliminar] = useState(false);
+  const [contrasenaEliminar, setContrasenaEliminar] = useState('');
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
 
   useEffect(() => {
     setOculta(recuperable || cerrandoSesion);
@@ -177,7 +201,10 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           };
 
     return (
-      <SafeAreaView edges={estado.tipo === 'recuperable' ? ['top', 'bottom'] : ['top']} style={estilos.seguro}>
+      <SafeAreaView
+        edges={estado.tipo === 'recuperable' ? ['top', 'bottom'] : ['top']}
+        style={estilos.seguro}
+      >
         <Halos />
         <ScrollView
           contentContainerStyle={[
@@ -191,29 +218,17 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
               accessibilityLiveRegion="polite"
               accessibilityRole="header"
               ref={(elemento) => {
-              tituloRef.current = findNodeHandle(elemento);
-            }}
+                tituloRef.current = findNodeHandle(elemento);
+              }}
               style={estilos.estadoTitulo}
             >
               {contenido.titulo}
             </Text>
             <Text style={estilos.estadoDetalle}>{contenido.detalle}</Text>
             {estado.tipo === 'recuperable' ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRecuperar}
-                style={({ pressed }) => [estilos.botonPrincipal, pressed && estilos.botonPresionado]}
-              >
-                <Text style={estilos.botonPrincipalTexto}>Recuperar perfil</Text>
-              </Pressable>
+              <Boton onPress={onRecuperar} titulo="Recuperar perfil" />
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void reintentar()}
-                style={({ pressed }) => [estilos.botonPrincipal, pressed && estilos.botonPresionado]}
-              >
-                <Text style={estilos.botonPrincipalTexto}>Reintentar</Text>
-              </Pressable>
+              <Boton onPress={() => void reintentar()} titulo="Reintentar" />
             )}
           </View>
         </ScrollView>
@@ -244,7 +259,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
       : estadoLogout.tipo === 'procesando'
         ? 'Cerrando sesión de forma segura…'
         : estadoLogout.tipo === 'pendientes'
-          ? `Tienes ${estadoLogout.pendientes} ${estadoLogout.pendientes === 1 ? 'cambio que no pudo sincronizarse' : 'cambios que no pudieron sincronizarse'}. Revisa tus clientes antes de cerrar sesión.`
+          ? `Tienes ${estadoLogout.pendientes} ${estadoLogout.pendientes === 1 ? 'cambio pendiente' : 'cambios pendientes'}. Sincroniza antes de cerrar sesión.`
           : mensajesLogout[estadoLogout.tipo];
 
   const confirmarCierre = () => {
@@ -258,6 +273,61 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     );
   };
 
+  const abrirEdicion = () => {
+    setNombreEdit(estado.perfil.nombre);
+    setNegocioEdit(estado.perfil.negocio);
+    setZonaEdit(estado.perfil.zonaHoraria);
+    setErrorEdit(null);
+    setModalEditar(true);
+  };
+
+  const guardarEdicion = async () => {
+    if (!online) {
+      setErrorEdit('Necesitas conexión a internet para editar tu perfil.');
+      return;
+    }
+    if (!nombreEdit.trim() || !negocioEdit.trim()) {
+      setErrorEdit('Nombre y negocio son obligatorios.');
+      return;
+    }
+    setErrorEdit(null);
+    const res = await perfilViewModel.editarPerfil({
+      nombre: nombreEdit,
+      negocio: negocioEdit,
+      zonaHoraria: zonaEdit,
+    });
+    if (res.tipo === 'exito') {
+      setModalEditar(false);
+    } else if (res.tipo === 'sinConexion') {
+      setErrorEdit('Sin conexión a internet.');
+    } else {
+      setErrorEdit('No pudimos guardar los cambios.');
+    }
+  };
+
+  const confirmarEliminacion = async () => {
+    if (!online) {
+      setErrorEliminar('Necesitas conexión a internet para eliminar tu cuenta.');
+      return;
+    }
+    if (contrasenaEliminar.length < 10) {
+      setErrorEliminar('Ingresa tu contraseña actual.');
+      return;
+    }
+    setErrorEliminar(null);
+    const res = await perfilViewModel.eliminarCuenta(contrasenaEliminar);
+    if (res.tipo === 'exito') {
+      setModalEliminar(false);
+      setContrasenaEliminar('');
+    } else if (res.tipo === 'credencialesIncorrectas') {
+      setErrorEliminar('Contraseña incorrecta.');
+    } else if (res.tipo === 'sinConexion') {
+      setErrorEliminar('Sin conexión a internet.');
+    } else {
+      setErrorEliminar('No pudimos eliminar la cuenta. Intenta más tarde.');
+    }
+  };
+
   return (
     <SafeAreaView edges={['top']} style={estilos.seguro}>
       <Halos />
@@ -265,36 +335,101 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
         contentContainerStyle={[estilos.contenido, { paddingBottom: paddingInferior }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text accessibilityRole="header" ref={(elemento) => {
+        <View style={estilos.cabeceraFila}>
+          <Text
+            accessibilityRole="header"
+            ref={(elemento) => {
               tituloRef.current = findNodeHandle(elemento);
-            }} style={estilos.titulo}>
-          Perfil
-        </Text>
-
-        <View style={[estilos.tarjetaIdentidad, sombras(tema).media]}>
-          <View
-            accessibilityElementsHidden
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-            style={estilos.avatar}
+            }}
+            style={estilos.titulo}
           >
-            {iniciales ? (
-              <Text style={estilos.iniciales}>{iniciales}</Text>
-            ) : (
-              <IconoLinea color={tema.primario} nombre="perfil" size={24} />
-            )}
-          </View>
-          <View style={estilos.identidadTexto}>
-            <Text style={estilos.nombreIdentidad}>{estado.perfil.nombre}</Text>
-            <Text style={estilos.negocioIdentidad}>{estado.perfil.negocio}</Text>
-            <View style={estilos.chipComerciante}>
-              <Text style={estilos.chipComercianteTexto}>Comerciante</Text>
-            </View>
+            Perfil
+          </Text>
+          <View
+            style={[
+              estilos.estadoRedChip,
+              { backgroundColor: online ? tema.exitoFondo : tema.advertenciaFondo },
+            ]}
+          >
+            <Text
+              style={[
+                estilos.estadoRedTexto,
+                { color: online ? tema.exito : tema.advertencia },
+              ]}
+            >
+              {online ? 'En línea' : 'Sin conexión'}
+            </Text>
           </View>
         </View>
 
+        <TarjetaHero estilo={estilos.heroIdentidad}>
+          <View style={estilos.heroFila}>
+            <View
+              accessibilityElementsHidden
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+              style={estilos.avatar}
+            >
+              {iniciales ? (
+                <Text style={estilos.iniciales}>{iniciales}</Text>
+              ) : (
+                <IconoLinea color={tema.heroTexto} nombre="perfil" size={24} />
+              )}
+            </View>
+            <View style={estilos.identidadTexto}>
+              <Text numberOfLines={1} style={estilos.nombreIdentidad}>
+                {estado.perfil.nombre}
+              </Text>
+              <Text numberOfLines={1} style={estilos.negocioIdentidad}>
+                {estado.perfil.negocio}
+              </Text>
+              <View style={estilos.chipComerciante}>
+                <Text style={estilos.chipComercianteTexto}>Comerciante</Text>
+              </View>
+            </View>
+            <Pressable
+              accessibilityLabel="Editar perfil"
+              accessibilityRole="button"
+              onPress={abrirEdicion}
+              style={({ pressed }) => [estilos.botonEditarHero, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={estilos.botonEditarHeroTexto}>Editar</Text>
+            </Pressable>
+          </View>
+        </TarjetaHero>
+
+        {estadoOffline.nivel !== 'normal' ? (
+          <View
+            style={[
+              estilos.avisoOffline,
+              {
+                backgroundColor:
+                  estadoOffline.nivel === 'bloqueado' ? tema.errorFondo : tema.advertenciaFondo,
+                borderLeftColor:
+                  estadoOffline.nivel === 'bloqueado' ? tema.error : tema.advertencia,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                estilos.avisoOfflineTitulo,
+                {
+                  color: estadoOffline.nivel === 'bloqueado' ? tema.error : tema.advertencia,
+                },
+              ]}
+            >
+              {estadoOffline.nivel === 'bloqueado'
+                ? `Registro bloqueado (${estadoOffline.diasSinSincronizar} días sin sincronizar)`
+                : `Aviso: ${estadoOffline.diasSinSincronizar} días sin sincronizar`}
+            </Text>
+            <Text style={estilos.avisoOfflineTexto}>
+              Sincroniza tus datos con internet para mantener tu cuenta activa (límite 7 días).
+            </Text>
+          </View>
+        ) : null}
+
         <EncabezadoSeccion estilos={estilos} titulo="Datos de la cuenta" />
-        <View style={estilos.superficie}>
+        <Tarjeta sinRelleno>
           {datos.map((dato, indice) => (
             <View
               accessibilityLabel={`${dato.etiqueta}: ${dato.valor}`}
@@ -306,12 +441,11 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
               <Text style={estilos.valorDato}>{dato.valor}</Text>
             </View>
           ))}
-        </View>
+        </Tarjeta>
 
         <EncabezadoSeccion estilos={estilos} titulo="Ajustes" />
-        <View style={estilos.superficie}>
+        <Tarjeta sinRelleno>
           <FilaAjuste
-            deshabilitada={false}
             estilos={estilos}
             icono="wallet"
             titulo="Datos de cobro"
@@ -320,7 +454,14 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           />
           <View style={estilos.divisor} />
           <FilaAjuste
-            deshabilitada={false}
+            estilos={estilos}
+            icono="reloj"
+            titulo="Recordatorios"
+            detalle="Días de aviso, horario y plantilla"
+            onPress={() => router.push('/cuenta/recordatorios' as never)}
+          />
+          <View style={estilos.divisor} />
+          <FilaAjuste
             estilos={estilos}
             icono="panel"
             titulo="Apariencia"
@@ -328,7 +469,13 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             onPress={() => router.push('/cuenta/tema' as never)}
           />
           <View style={estilos.divisor} />
-          <FilaAjuste estilos={estilos} icono="privacidad" titulo="Privacidad y términos" detalle="Próximamente" />
+          <FilaAjuste
+            estilos={estilos}
+            icono="privacidad"
+            titulo="Privacidad y términos"
+            detalle="Datos guardados y uso de tu información"
+            onPress={() => setModalPrivacidad(true)}
+          />
           <View style={estilos.divisor} />
           <FilaAjuste
             deshabilitada={cerrandoSesion}
@@ -340,18 +487,166 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             procesando={cerrandoSesion}
             tituloError={estadoLogout.tipo !== 'inactivo' && estadoLogout.tipo !== 'procesando'}
           />
-        </View>
+        </Tarjeta>
 
-        <EncabezadoSeccion conDivisor estilos={estilos} titulo="Zona de riesgo" />
-        <View style={estilos.superficie}>
-          <View accessible accessibilityState={{ disabled: true }} style={estilos.filaRiesgo}>
-            <Text style={estilos.eliminarTitulo}>Eliminar cuenta</Text>
-            <Text style={estilos.detalleAjuste}>
-              Disponible cuando la eliminación segura esté habilitada.
+        <EncabezadoSeccion estilos={estilos} peligro titulo="Zona de riesgo" />
+        <Tarjeta sinRelleno>
+          <FilaAjuste
+            estilos={estilos}
+            icono="usuario"
+            titulo="Eliminar cuenta y datos"
+            detalle="Borra definitivamente tu cuenta y registros del servidor y este dispositivo."
+            onPress={() => {
+              setContrasenaEliminar('');
+              setErrorEliminar(null);
+              setModalEliminar(true);
+            }}
+            tituloError
+          />
+        </Tarjeta>
+      </ScrollView>
+
+      <HojaInferior
+        onCerrar={() => setModalEditar(false)}
+        pie={
+          <Boton
+            cargando={perfilViewModel.editandoPerfil}
+            deshabilitado={!online}
+            onPress={() => void guardarEdicion()}
+            titulo="Guardar cambios"
+          />
+        }
+        titulo="Editar perfil"
+        visible={modalEditar}
+      >
+        {!online ? (
+          <Text style={[estilos.avisoModal, { color: tema.informacion }]}>
+            Necesitas conexión a internet para editar tu perfil.
+          </Text>
+        ) : null}
+        <View style={estilos.modalCampos}>
+          <Campo
+            editable={online}
+            etiqueta="Nombre"
+            maxLength={120}
+            onChangeText={setNombreEdit}
+            value={nombreEdit}
+          />
+          <Campo
+            editable={online}
+            etiqueta="Negocio"
+            maxLength={160}
+            onChangeText={setNegocioEdit}
+            value={negocioEdit}
+          />
+          <Text style={estilos.etiquetaZona}>Zona horaria de la cuenta</Text>
+          <View style={estilos.listaZonas}>
+            {ZONAS_COMUNES.map((zona) => {
+              const activa = zonaEdit === zona.clave;
+              return (
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: activa }}
+                  key={zona.clave}
+                  onPress={() => setZonaEdit(zona.clave)}
+                  style={[
+                    estilos.zonaFila,
+                    {
+                      backgroundColor: activa ? tema.exitoFondo : tema.superficieSecundaria,
+                      borderColor: activa ? tema.primario : tema.borde,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      estilos.zonaTexto,
+                      { color: activa ? tema.primario : tema.textoPrincipal },
+                    ]}
+                  >
+                    {zona.etiqueta}
+                  </Text>
+                  <View
+                    style={[
+                      estilos.zonaRadio,
+                      {
+                        borderColor: activa ? tema.primario : tema.textoApagado,
+                        backgroundColor: activa ? tema.primario : 'transparent',
+                      },
+                    ]}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          {errorEdit ? <Text style={estilos.errorModal}>{errorEdit}</Text> : null}
+        </View>
+      </HojaInferior>
+
+      <HojaInferior
+        onCerrar={() => setModalPrivacidad(false)}
+        titulo="Privacidad y términos"
+        visible={modalPrivacidad}
+      >
+        <Text style={estilos.textoPrivacidad}>
+          ClearCuent almacena tus datos de cuenta, clientes, ventas, abonos, egresos, cuentas de
+          cobro y configuración de recordatorios en la base local cifrada de tu dispositivo y en el
+          servidor para respaldo y sincronización.
+        </Text>
+        <Text style={[estilos.textoPrivacidad, { marginTop: espaciado.sm }]}>
+          Puedes eliminar tu cuenta y todos tus datos en cualquier momento desde Perfil → Zona de
+          riesgo.
+        </Text>
+      </HojaInferior>
+
+      <HojaInferior
+        onCerrar={() => setModalEliminar(false)}
+        pie={
+          <Boton
+            cargando={perfilViewModel.eliminandoCuenta}
+            deshabilitado={!online}
+            onPress={() => void confirmarEliminacion()}
+            titulo="Eliminar cuenta definitivamente"
+            variante="peligro"
+          />
+        }
+        titulo="Eliminar cuenta"
+        visible={modalEliminar}
+      >
+        <Text style={estilos.textoPrivacidad}>
+          Esta acción es definitiva y no tiene periodo de gracia. Se borrarán todos tus clientes,
+          ventas, cuotas, abonos, egresos y sesiones del servidor y de este dispositivo.
+        </Text>
+        {pendientesSync > 0 ? (
+          <View
+            style={[
+              estilos.avisoOffline,
+              {
+                backgroundColor: tema.advertenciaFondo,
+                borderLeftColor: tema.advertencia,
+                marginTop: espaciado.sm,
+              },
+            ]}
+          >
+            <Text style={[estilos.avisoOfflineTitulo, { color: tema.advertencia }]}>
+              Tienes {pendientesSync} operaciones sin sincronizar
+            </Text>
+            <Text style={estilos.avisoOfflineTexto}>
+              Si continúas sin sincronizar, esos cambios se perderán definitivamente.
             </Text>
           </View>
+        ) : null}
+        <View style={[estilos.modalCampos, { marginTop: espaciado.md }]}>
+          <Campo
+            accessibilityLabel="Contraseña actual para confirmar"
+            etiqueta="Confirma con tu contraseña"
+            onChangeText={setContrasenaEliminar}
+            placeholder="Mínimo 10 caracteres"
+            secureTextEntry
+            value={contrasenaEliminar}
+          />
+          {errorEliminar ? <Text style={estilos.errorModal}>{errorEliminar}</Text> : null}
         </View>
-      </ScrollView>
+      </HojaInferior>
     </SafeAreaView>
   );
 }
@@ -359,152 +654,134 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
 function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     seguro: { backgroundColor: tema.fondo, flex: 1 },
-    contenido: { paddingHorizontal: espaciado.xl, paddingTop: 18 },
-    contenidoEstado: { flexGrow: 1, paddingHorizontal: espaciado.xl, paddingTop: 18 },
+    contenido: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.md },
+    contenidoEstado: { flexGrow: 1, justifyContent: 'center', padding: espaciado.xxl },
+    estadoCentro: { alignItems: 'center', gap: espaciado.md, paddingHorizontal: espaciado.sm },
+    estadoTitulo: {
+      color: tema.textoPrincipal,
+      ...tipografia.titulo,
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    estadoDetalle: {
+      color: tema.textoSecundario,
+      ...tipografia.cuerpoGrande,
+      lineHeight: 23,
+      textAlign: 'center',
+    },
+    cabeceraFila: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: espaciado.lg,
+    },
     titulo: {
       color: tema.textoPrincipal,
       ...tipografia.tituloGrande,
       fontWeight: '800',
       letterSpacing: -0.6,
     },
-    cargaDetalle: { color: tema.textoSecundario, ...tipografia.cuerpoGrande, lineHeight: 24, marginTop: 8 },
-    tarjetaIdentidad: {
-      alignItems: 'center',
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.vidrioBorde,
-      borderRadius: radios.xl,
-      borderWidth: 1,
-      flexDirection: 'row',
-      marginTop: espaciado.xl,
-      padding: 18,
-    },
+    estadoRedChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    estadoRedTexto: { fontSize: 12, fontWeight: '700' },
+    heroIdentidad: { marginBottom: espaciado.xl, padding: espaciado.lg },
+    heroFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
     avatar: {
       alignItems: 'center',
-      backgroundColor: tema.exitoFondo,
+      backgroundColor: 'rgba(255, 255, 255, 0.22)',
+      borderColor: 'rgba(255, 255, 255, 0.35)',
       borderRadius: 28,
+      borderWidth: 1,
       height: 56,
       justifyContent: 'center',
       width: 56,
     },
-    avatarCarga: {
-      backgroundColor: tema.superficieSecundaria,
-      borderRadius: 28,
-      height: 56,
-      width: 56,
-    },
-    iniciales: { color: tema.primario, fontSize: 20, fontWeight: '800' },
-    identidadTexto: { flex: 1, marginLeft: 14 },
-    identidadTextoCarga: { flex: 1, justifyContent: 'center', marginLeft: 14 },
-    nombreIdentidad: {
-      color: tema.textoPrincipal,
-      fontSize: 20,
-      fontWeight: '800',
-      lineHeight: 26,
-    },
-    negocioIdentidad: { color: tema.textoSecundario, fontSize: 15, lineHeight: 21, marginTop: 2 },
+    iniciales: { color: tema.heroTexto, fontSize: 20, fontWeight: '800' },
+    identidadTexto: { flex: 1 },
+    nombreIdentidad: { color: tema.heroTexto, fontSize: 18, fontWeight: '800' },
+    negocioIdentidad: { color: tema.heroTextoSuave, fontSize: 14, marginTop: 2 },
     chipComerciante: {
       alignSelf: 'flex-start',
-      backgroundColor: tema.exitoFondo,
+      backgroundColor: 'rgba(255, 255, 255, 0.18)',
       borderRadius: radios.pill,
-      marginTop: 8,
+      marginTop: 6,
       paddingHorizontal: 10,
-      paddingVertical: 4,
+      paddingVertical: 3,
     },
-    chipComercianteTexto: { color: tema.primario, fontSize: 12, fontWeight: '700' },
-    lineaCargaLarga: {
-      backgroundColor: tema.esqueleto,
-      borderRadius: 5,
-      height: 16,
-      width: '72%',
-    },
-    lineaCargaMedia: {
-      backgroundColor: tema.esqueleto,
-      borderRadius: 5,
-      height: 14,
-      marginTop: 8,
-      width: '54%',
-    },
-    chipCarga: {
-      backgroundColor: tema.esqueleto,
-      borderRadius: 999,
-      height: 24,
-      marginTop: 10,
-      width: 96,
-    },
-    seccionTitulo: { alignItems: 'center', flexDirection: 'row', marginBottom: 12, marginTop: espaciado.xxl },
-    acento: { backgroundColor: tema.esmeralda, borderRadius: 3, height: 24, width: 5 },
-    subtitulo: { color: tema.textoPrincipal, fontSize: 20, fontWeight: '800', marginLeft: 11 },
-    superficie: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.lg,
+    chipComercianteTexto: { color: tema.heroTexto, fontSize: 11, fontWeight: '700' },
+    botonEditarHero: {
+      backgroundColor: 'rgba(255, 255, 255, 0.2)',
+      borderColor: 'rgba(255, 255, 255, 0.35)',
+      borderRadius: radios.pill,
       borderWidth: 1,
-      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
     },
-    filaAjustePresionada: { backgroundColor: tema.superficieSecundaria },
-    filaDato: { paddingHorizontal: espaciado.lg, paddingVertical: 14 },
-    divisor: { borderBottomColor: tema.bordeSuave, borderBottomWidth: 1 },
-    etiquetaDato: { color: tema.textoSecundario, fontSize: 14, fontWeight: '600' },
-    valorDato: { color: tema.textoPrincipal, fontSize: 16, lineHeight: 23, marginTop: 4 },
-    valorCarga: {
-      backgroundColor: tema.esqueleto,
-      borderRadius: 5,
-      height: 18,
-      marginTop: 7,
-      width: '72%',
+    botonEditarHeroTexto: { color: tema.heroTexto, fontSize: 13, fontWeight: '800' },
+    avisoOffline: {
+      borderLeftWidth: 4,
+      borderRadius: radios.md,
+      marginBottom: espaciado.lg,
+      padding: espaciado.md,
     },
+    avisoOfflineTitulo: { fontWeight: '800' },
+    avisoOfflineTexto: { color: tema.textoPrincipal, marginTop: 3, ...tipografia.cuerpo },
+    seccionTitulo: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      marginBottom: espaciado.sm,
+      marginTop: espaciado.md,
+    },
+    acento: { backgroundColor: tema.esmeralda, borderRadius: 3, height: 20, width: 4 },
+    acentoPeligro: { backgroundColor: tema.error },
+    subtitulo: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '800', marginLeft: 10 },
+    subtituloPeligro: { color: tema.error },
+    divisor: { backgroundColor: tema.bordeSuave, height: 1 },
+    filaDato: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: espaciado.lg,
+      paddingVertical: 14,
+    },
+    etiquetaDato: { color: tema.textoSecundario, ...tipografia.cuerpo, fontWeight: '600' },
+    valorDato: { color: tema.textoPrincipal, ...tipografia.cuerpoGrande, fontWeight: '700' },
     filaAjuste: {
       alignItems: 'center',
       flexDirection: 'row',
-      minHeight: 64,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
+      minHeight: 62,
+      paddingHorizontal: espaciado.lg,
+      paddingVertical: 12,
     },
+    filaAjustePresionada: { backgroundColor: tema.superficieSecundaria },
     contenedorIconoAjuste: {
       alignItems: 'center',
-      backgroundColor: tema.superficieSecundaria,
-      borderRadius: radios.sm,
-      height: 36,
+      backgroundColor: tema.exitoFondo,
+      borderRadius: radios.md,
+      height: 38,
       justifyContent: 'center',
-      marginRight: 12,
-      width: 36,
+      marginRight: 14,
+      width: 38,
     },
-    textoAjuste: { flex: 1 },
-    tituloAjuste: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '600' },
-    tituloAjusteError: { color: tema.error, fontWeight: '700' },
-    detalleAjuste: { color: tema.textoSecundario, fontSize: 14, lineHeight: 20, marginTop: 4 },
-    seccionRiesgo: { marginTop: espaciado.xxl },
-    divisorRiesgo: { backgroundColor: tema.borde, height: 1, marginBottom: 22 },
-    riesgoTitulo: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '700', marginBottom: 12 },
-    filaRiesgo: { minHeight: 64, paddingHorizontal: 14, paddingVertical: 14 },
-    eliminarTitulo: { color: tema.error, fontSize: 16, fontWeight: '700' },
-    estadoCentro: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingVertical: 36 },
-    estadoTitulo: {
-      color: tema.textoPrincipal,
-      fontSize: 24,
-      fontWeight: '800',
-      lineHeight: 31,
-      marginTop: 20,
-      textAlign: 'center',
-    },
-    estadoDetalle: {
-      color: tema.textoSecundario,
-      fontSize: 16,
-      lineHeight: 24,
-      marginTop: 10,
-      textAlign: 'center',
-    },
-    botonPrincipal: {
+    textoAjuste: { flex: 1, marginRight: 10 },
+    tituloAjuste: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    tituloAjusteError: { color: tema.error },
+    detalleAjuste: { color: tema.textoSecundario, fontSize: 13, lineHeight: 18, marginTop: 2 },
+    modalCampos: { gap: espaciado.md, paddingBottom: espaciado.sm },
+    etiquetaZona: { color: tema.textoSecundario, ...tipografia.cuerpo, fontWeight: '600' },
+    listaZonas: { gap: espaciado.xs },
+    zonaFila: {
       alignItems: 'center',
-      alignSelf: 'stretch',
-      backgroundColor: tema.primario,
-      borderRadius: radios.lg,
-      justifyContent: 'center',
-      marginTop: 26,
-      minHeight: 50,
-      paddingHorizontal: 18,
+      borderRadius: radios.md,
+      borderWidth: 1,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      minHeight: 44,
+      paddingHorizontal: espaciado.md,
     },
-    botonPresionado: { backgroundColor: tema.primarioFuerte },
-    botonPrincipalTexto: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+    zonaTexto: { ...tipografia.cuerpo, fontWeight: '600' },
+    zonaRadio: { borderRadius: 999, borderWidth: 2, height: 18, width: 18 },
+    avisoModal: { fontWeight: '600', marginBottom: espaciado.sm },
+    errorModal: { color: tema.error, fontWeight: '700' },
+    textoPrivacidad: { color: tema.textoSecundario, ...tipografia.cuerpo, lineHeight: 21 },
   });
 }

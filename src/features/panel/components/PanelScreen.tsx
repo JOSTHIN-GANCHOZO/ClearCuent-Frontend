@@ -8,6 +8,7 @@ import {
   findNodeHandle,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -307,6 +308,13 @@ export function PanelScreen() {
 
       <ScrollView
         contentContainerStyle={[estilos.contenido, { paddingBottom: Math.max(28, altura + 24) }]}
+        refreshControl={
+          <RefreshControl
+            onRefresh={() => void vm.sincronizar()}
+            refreshing={vm.sincronizando}
+            tintColor={tema.primario}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
         {vm.periodo !== 'hoy' && !vm.errorRango ? (
@@ -366,6 +374,34 @@ export function PanelScreen() {
           <View style={estilos.avisoRango}>
             <Text style={estilos.avisoRangoTexto}>
               La fecha inicial no puede ser posterior a la final.
+            </Text>
+          </View>
+        ) : null}
+
+        {vm.estadoOffline && vm.estadoOffline.nivel !== 'normal' ? (
+          <View
+            style={[
+              estilos.avisoRango,
+              {
+                backgroundColor:
+                  vm.estadoOffline.nivel === 'bloqueado' ? tema.errorFondo : tema.advertenciaFondo,
+                borderLeftColor:
+                  vm.estadoOffline.nivel === 'bloqueado' ? tema.error : tema.advertencia,
+                borderLeftWidth: 4,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                estilos.avisoRangoTexto,
+                {
+                  color: vm.estadoOffline.nivel === 'bloqueado' ? tema.error : tema.advertencia,
+                },
+              ]}
+            >
+              {vm.estadoOffline.nivel === 'bloqueado'
+                ? `Llevas ${vm.estadoOffline.diasSinSincronizar} días sin sincronizar. Sincroniza para registrar nuevas operaciones.`
+                : `Llevas ${vm.estadoOffline.diasSinSincronizar} días sin sincronizar. Conéctate pronto para evitar el bloqueo al día 7.`}
             </Text>
           </View>
         ) : null}

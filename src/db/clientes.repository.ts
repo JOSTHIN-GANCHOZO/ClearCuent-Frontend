@@ -6,6 +6,7 @@ import {
   obtenerBaseDatosLocal,
   obtenerUsuarioIdActivo,
 } from '@/db/baseDatos';
+import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 
 export type EstadoSyncCliente = 'pendiente' | 'sincronizado' | 'error';
 
@@ -419,6 +420,7 @@ export async function buscarClientePorTelefono(telefono: string): Promise<Client
 
 // RF-09 CA4/RF-48: cliente y operación de cola se guardan en una sola transacción.
 export async function crearClienteLocal(datos: DatosCliente): Promise<ClienteLocal> {
+  await exigirRegistroOfflinePermitido();
   const usuarioId = await obtenerUsuarioIdActivo();
   const id = randomUUID();
   const idOperacion = randomUUID();

@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -323,6 +324,13 @@ export function ClientesScreen() {
             keyboardDismissMode="none"
             keyboardShouldPersistTaps="handled"
             keyExtractor={(item) => item.id}
+            refreshControl={
+              <RefreshControl
+                onRefresh={() => void sincronizar()}
+                refreshing={estado.sincronizando}
+                tintColor={tema.primario}
+              />
+            }
             ListEmptyComponent={
               <EstadoVacio
                 descripcion={
