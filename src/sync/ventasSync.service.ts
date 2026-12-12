@@ -25,7 +25,7 @@ type Api = ReturnType<typeof crearClienteAutenticado>;
 const mapaTabla: Record<string, string> = { ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas', egresos: 'egresos' };
 // RF-48: la entidad local asociada a una operación de negocio de este servicio.
 const tablaEntidad = (tipo: string): string =>
-  tipo === 'abono.crear'
+  tipo === 'abono.crear' || tipo === 'abono.anular'
     ? 'abonos'
     : tipo === 'egreso.crear' || tipo === 'egreso.anular'
       ? 'egresos'
@@ -100,13 +100,23 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
   return db.getAllAsync<Cola>(
     `SELECT c.id_operacion,c.tipo,c.entidad_id,c.datos,c.creado_en,c.intentos
      FROM cola_operaciones c
-     WHERE c.estado='pendiente' AND c.tipo IN ('venta.crear','abono.crear','egreso.crear','egreso.anular')
+     WHERE c.estado='pendiente' AND c.tipo IN ('venta.crear','abono.crear','egreso.crear','egreso.anular','venta.anular','abono.anular')
        AND (json_valid(c.datos)=0 OR (
          c.tipo='egreso.crear'
          OR
          (c.tipo='egreso.anular' AND EXISTS (
             SELECT 1 FROM egresos e WHERE e.id=c.entidad_id
             AND e.usuario_id=? AND e.estado_sync='sincronizado'
+         ))
+         OR
+         (c.tipo='venta.anular' AND EXISTS (
+            SELECT 1 FROM ventas v WHERE v.id=c.entidad_id
+            AND v.usuario_id=? AND v.estado_sync='sincronizado'
+         ))
+         OR
+         (c.tipo='abono.anular' AND EXISTS (
+            SELECT 1 FROM abonos a WHERE a.id=c.entidad_id
+            AND a.usuario_id=? AND a.estado_sync='sincronizado'
          ))
          OR
          (c.tipo='venta.crear' AND (
@@ -122,6 +132,8 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
        )
        )
      ORDER BY c.orden_local ASC LIMIT 100`,
+    usuarioId,
+    usuarioId,
     usuarioId,
     usuarioId,
     usuarioId,
@@ -214,6 +226,9 @@ export async function sincronizarVentas(): Promise<void> {
       const aceptada = item.resultado === 'aceptada' || (item.resultado === 'duplicada' && item.resultado_original === 'aceptada');
       if (aceptada && (operacion?.tipo === 'venta.crear' || operacion?.tipo === 'egreso.crear')) ventaAceptada = true;
       if (aceptada && item.registros) await conTransaccionLocal(async (tx) => {
+        if (operacion?.tipo === 'abono.anular' && item.registros!.venta) {
+          await tx.runAsync('DELETE FROM abonos_cuotas WHERE venta_id=? AND usuario_id=?', String(item.registros!.venta.id), usuarioId);
+        }
         if (item.registros!.venta) await aplicarFila(tx, 'ventas', item.registros!.venta, usuarioId);
         for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas' && clave !== 'egresos')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
         if (item.registros!.abono) await aplicarFila(tx, 'abonos', item.registros!.abono, usuarioId);

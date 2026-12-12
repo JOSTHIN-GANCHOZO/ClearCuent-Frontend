@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { calcularTotalSeguro, ventaCreditoSchema, type VentaCreditoFormulario } from '@/features/ventas/schemas/ventaCredito.schema';
@@ -130,6 +131,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
   const datosValidos = validacion.data;
   const total = calcularTotalSeguro(datosValidos.items);
   if (total === null) throw new Error('total_venta_fuera_de_rango');
+
   const usuarioId = await obtenerUsuarioIdActivo();
   const ventaId = randomUUID();
   const idOperacion = randomUUID();
@@ -152,6 +154,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
     const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
+
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
 }
 
@@ -165,6 +168,7 @@ export async function crearVentaContadoLocal(
   const datosValidos = validacion.data;
   const total = calcularTotalSeguro(datosValidos.items);
   if (total === null) throw new Error('total_venta_fuera_de_rango');
+
   const usuarioId = await obtenerUsuarioIdActivo();
   const ventaId = randomUUID();
   const pagoId = randomUUID();
@@ -202,6 +206,7 @@ export async function crearVentaContadoLocal(
     };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
+
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
 }
 
@@ -408,4 +413,68 @@ export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
     saldo,
     motivoSync: motivoSync?.motivo_error ?? null,
   };
+}
+
+// RF-21 CA1-CA5 / RF-44 CA3: anulación offline de venta, sus abonos vigentes y cancelación de recordatorios.
+export async function anularVentaLocal(
+  ventaId: string,
+  motivo: string,
+): Promise<{ idOperacion: string }> {
+  const motivoValido = z.string().trim().min(1).max(500).parse(motivo);
+  const usuarioId = await obtenerUsuarioIdActivo();
+  const idOperacion = randomUUID();
+  const ahora = new Date().toISOString();
+
+  await conTransaccionLocal(async (db) => {
+    const venta = await db.getFirstAsync<{ estado: string }>(
+      `SELECT estado FROM ventas WHERE id = ? AND usuario_id = ?`,
+      ventaId,
+      usuarioId,
+    );
+    if (!venta) throw new Error('venta_no_encontrada');
+    if (venta.estado === 'anulada') throw new Error('venta_ya_anulada');
+
+    await db.runAsync(
+      `UPDATE ventas
+       SET estado = 'anulada', motivo_anulacion = ?, actualizado_en = ?, estado_sync = 'pendiente'
+       WHERE id = ? AND usuario_id = ?`,
+      motivoValido,
+      ahora,
+      ventaId,
+      usuarioId,
+    );
+
+    await db.runAsync(
+      `UPDATE abonos
+       SET estado = 'anulado', motivo_anulacion = ?, actualizado_en = ?, estado_sync = 'pendiente'
+       WHERE venta_id = ? AND usuario_id = ? AND estado = 'vigente'`,
+      motivoValido,
+      ahora,
+      ventaId,
+      usuarioId,
+    );
+
+    await db.runAsync(
+      `UPDATE recordatorios
+       SET estado = 'cancelado', actualizado_en = ?
+       WHERE usuario_id = ? AND estado = 'pendiente'
+         AND cuota_id IN (SELECT id FROM cuotas WHERE venta_id = ? AND usuario_id = ?)`,
+      ahora,
+      usuarioId,
+      ventaId,
+      usuarioId,
+    );
+
+    await db.runAsync(
+      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado)
+       VALUES(?, 'venta.anular', ?, ?, ?, 'pendiente')`,
+      idOperacion,
+      ventaId,
+      JSON.stringify({ motivo: motivoValido }),
+      ahora,
+    );
+  });
+
+
+  return { idOperacion };
 }

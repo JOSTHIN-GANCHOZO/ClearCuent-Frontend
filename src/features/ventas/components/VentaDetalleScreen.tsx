@@ -13,8 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ESTADOS_CUOTA, ESTADOS_VENTA, TEXTO_SYNC, TIPOS_PAGO } from '@/features/ventas/estadoVenta';
 import { useVentaDetalleViewModel } from '@/features/ventas/hooks/useVentaDetalleViewModel';
+import { Boton } from '@/shared/components/ui/Boton';
+import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
+import { HojaInferior } from '@/shared/components/ui/HojaInferior';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
@@ -42,6 +45,8 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
   const { tema, sombra } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoDetalle>('datos');
+  const [modalAnular, setModalAnular] = useState(false);
+  const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const detalle = vm.detalle;
 
   // RF-19 CA3: volver conserva los filtros de la lista (misma instancia de la pantalla).
@@ -344,7 +349,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
               >
                 <Text style={styles.secundarioTexto}>Ver comprobante</Text>
               </Pressable>
-              {esCredito ? (
+              {esCredito && detalle.estado !== 'anulada' ? (
                 <>
                   <Pressable
                     accessibilityRole="button"
@@ -366,10 +371,55 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                   </Pressable>
                 </>
               ) : null}
+              {detalle.estado !== 'anulada' ? (
+                <Boton
+                  onPress={() => {
+                    vm.setErrorAnular(null);
+                    setModalAnular(true);
+                  }}
+                  titulo="Anular venta"
+                  variante="peligro"
+                />
+              ) : null}
             </View>
           ) : null}
         </ScrollView>
       </View>
+
+      <HojaInferior
+        onCerrar={() => setModalAnular(false)}
+        titulo="Anular venta"
+        visible={modalAnular}
+      >
+        <Text style={{ color: tema.textoSecundario, marginBottom: espaciado.md }}>
+          La venta quedará como anulada, se anularán sus abonos vigentes y se cancelarán sus recordatorios pendientes.
+        </Text>
+        <Campo
+          accessibilityLabel="Motivo de anulación de la venta"
+          error={vm.errorAnular ?? undefined}
+          etiqueta="Motivo obligatorio"
+          maxLength={500}
+          multiline
+          onChangeText={setMotivoAnulacion}
+          placeholder="Ej. Venta duplicada o error en el registro"
+          value={motivoAnulacion}
+        />
+        <View style={{ marginTop: espaciado.md }}>
+          <Boton
+            cargando={vm.anulando}
+            onPress={() => {
+              void vm.anularVenta(motivoAnulacion).then((ok) => {
+                if (ok) {
+                  setModalAnular(false);
+                  setMotivoAnulacion('');
+                }
+              });
+            }}
+            titulo="Confirmar anulación"
+            variante="peligro"
+          />
+        </View>
+      </HojaInferior>
     </SafeAreaView>
   );
 }

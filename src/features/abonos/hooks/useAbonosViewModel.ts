@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { listarCreditos, obtenerCredito, type CreditoDetalle } from '@/db/abonos.repository';
+import { anularAbonoLocal, listarCreditos, obtenerCredito, type CreditoDetalle } from '@/db/abonos.repository';
 import { consumirAbonoRegistrado } from '@/features/abonos/estadoAbono';
 import { esErrorSinConexion, observarConexion } from '@/services/conexion.service';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
@@ -22,6 +22,9 @@ export function useAbonoViewModel(ventaId: string) {
   const [errorSync,setErrorSync]=useState(false);
   const [sincronizado,setSincronizado]=useState(false);
   const [avisoAbono,setAvisoAbono]=useState(false);
+  const [anulando,setAnulando]=useState(false);
+  const [errorAnular,setErrorAnular]=useState<string|null>(null);
+  const enAnulacion=useRef(false);
   const enCurso=useRef(false);
   const montado=useRef(true);
 
@@ -84,5 +87,25 @@ export function useAbonoViewModel(ventaId: string) {
     if(online) void sincronizar();
   },[cargar,online,sincronizar]));
 
-  return {credito,cargando,errorCarga,online,sincronizando,errorSync,sincronizado,avisoAbono,cargar,sincronizar};
+  const anularAbono=useCallback(async(abonoId:string,motivo:string):Promise<boolean>=>{
+    const limpio=motivo.trim();
+    if(!limpio){setErrorAnular('Ingresa el motivo de anulación.');return false;}
+    if(enAnulacion.current) return false;
+    enAnulacion.current=true;
+    if(montado.current){setAnulando(true);setErrorAnular(null);}
+    try{
+      await anularAbonoLocal(abonoId,limpio);
+      await cargar();
+      if(online) void sincronizar();
+      return true;
+    }catch{
+      if(montado.current) setErrorAnular('No pudimos anular el abono.');
+      return false;
+    }finally{
+      enAnulacion.current=false;
+      if(montado.current) setAnulando(false);
+    }
+  },[cargar,online,sincronizar]);
+
+  return {credito,cargando,errorCarga,online,sincronizando,errorSync,sincronizado,avisoAbono,anulando,errorAnular,setErrorAnular,cargar,sincronizar,anularAbono};
 }

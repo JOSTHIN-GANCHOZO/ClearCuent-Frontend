@@ -1,13 +1,16 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { CuotaDetalle } from '@/db/abonos.repository';
 import { useAbonoViewModel } from '@/features/abonos/hooks/useAbonosViewModel';
+import { Boton } from '@/shared/components/ui/Boton';
+import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { Halos } from '@/shared/components/ui/Fondo';
+import { HojaInferior } from '@/shared/components/ui/HojaInferior';
 import { formatearDinero } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
@@ -40,6 +43,8 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
   const vm = useAbonoViewModel(ventaId);
   const { tema } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
+  const [abonoAAnularId, setAbonoAAnularId] = useState<string | null>(null);
+  const [motivoAnulacion, setMotivoAnulacion] = useState('');
 
   if (!vm.credito) {
     if (!vm.errorCarga || vm.cargando) {
@@ -175,17 +180,42 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
         {c.historial.length === 0 ? (
           <Text style={s.meta}>Todavía no hay abonos.</Text>
         ) : (
-          c.historial.map((a) => (
-            <View key={a.id} style={s.item}>
-              <View style={s.itemDatos}>
-                <Text style={s.itemTitulo}>
-                  {a.fecha} · {a.metodoPago}
-                </Text>
-                <Text style={s.meta}>{etiquetaSync(a.estadoSync)}</Text>
+          c.historial.map((a) => {
+            const anulado = a.estado === 'anulado';
+            const puedeAnular = a.tipo === 'abono' && !anulado && c.estado !== 'anulada';
+            return (
+              <View key={a.id} style={s.item}>
+                <View style={s.itemDatos}>
+                  <Text style={s.itemTitulo}>
+                    {a.fecha} · {a.metodoPago}
+                  </Text>
+                  <Text style={s.meta}>
+                    {anulado
+                      ? `Anulado${a.motivoAnulacion ? ` · ${a.motivoAnulacion}` : ''}`
+                      : etiquetaSync(a.estadoSync)}
+                  </Text>
+                </View>
+                <View style={s.itemDerecha}>
+                  <Text style={[s.itemMonto, anulado && { color: tema.textoSecundario, textDecorationLine: 'line-through' }]}>
+                    {formatearDinero(a.monto)}
+                  </Text>
+                  {puedeAnular ? (
+                    <Pressable
+                      accessibilityLabel={`Anular abono de ${formatearDinero(a.monto)}`}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        vm.setErrorAnular(null);
+                        setAbonoAAnularId(a.id);
+                      }}
+                      style={[s.anularChip, { backgroundColor: tema.errorFondo }]}
+                    >
+                      <Text style={[s.anularChipTexto, { color: tema.error }]}>Anular</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
-              <Text style={s.itemMonto}>{formatearDinero(a.monto)}</Text>
-            </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
 
@@ -203,6 +233,44 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
           <Text style={s.principalTexto}>{saldado ? 'Crédito pagado' : 'Registrar abono'}</Text>
         </Pressable>
       </View>
+
+      <HojaInferior
+        onCerrar={() => setAbonoAAnularId(null)}
+        titulo="Anular abono"
+        visible={abonoAAnularId !== null}
+      >
+        <Text style={s.meta}>
+          El abono se conservará como anulado y se recalcularán el saldo y las cuotas.
+        </Text>
+        <View style={{ marginTop: espaciado.md }}>
+          <Campo
+            accessibilityLabel="Motivo de anulación del abono"
+            error={vm.errorAnular ?? undefined}
+            etiqueta="Motivo obligatorio"
+            maxLength={500}
+            multiline
+            onChangeText={setMotivoAnulacion}
+            placeholder="Ej. Monto equivocado o pago revertido"
+            value={motivoAnulacion}
+          />
+        </View>
+        <View style={{ marginTop: espaciado.md }}>
+          <Boton
+            cargando={vm.anulando}
+            onPress={() => {
+              if (!abonoAAnularId) return;
+              void vm.anularAbono(abonoAAnularId, motivoAnulacion).then((ok) => {
+                if (ok) {
+                  setAbonoAAnularId(null);
+                  setMotivoAnulacion('');
+                }
+              });
+            }}
+            titulo="Confirmar anulación"
+            variante="peligro"
+          />
+        </View>
+      </HojaInferior>
     </SafeAreaView>
   );
 }
@@ -301,8 +369,11 @@ function crearEstilos(tema: PaletaTema) {
       padding: 14,
     },
     itemDatos: { flex: 1 },
+    itemDerecha: { alignItems: 'flex-end', gap: 6 },
     itemTitulo: { color: tema.textoPrincipal, fontWeight: '700', textTransform: 'capitalize' },
     itemMonto: { color: tema.textoPrincipal, fontWeight: '800' },
+    anularChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    anularChipTexto: { fontSize: 12, fontWeight: '700' },
     pie: {
       backgroundColor: tema.fondo,
       borderTopColor: tema.borde,
