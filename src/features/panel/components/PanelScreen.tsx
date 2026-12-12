@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { CuotaAtencion } from '@/db/panel.repository';
 import { usePanelViewModel } from '@/features/panel/hooks/usePanelViewModel';
+import { HojaRecordatorioCuota } from '@/features/recordatorios/components/HojaRecordatorioCuota';
 import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import {
   formatearRangoVisible,
@@ -111,10 +112,12 @@ function FilaCuota({
   cuota,
   tono,
   estilos,
+  onRecordar,
 }: {
   cuota: CuotaAtencion;
   tono: GrupoCuotasPanel;
   estilos: ReturnType<typeof crearEstilos>;
+  onRecordar: (cuota: CuotaAtencion) => void;
 }) {
   const { tema } = useTema();
   const etiqueta = tono === 'vencidas' ? 'Vencida' : tono === 'hoy' ? 'Vence hoy' : 'Próxima';
@@ -154,6 +157,14 @@ function FilaCuota({
           <Text style={[estilos.cuotaEstadoTexto, { color }]}>{etiqueta}</Text>
         </View>
       </View>
+      <Pressable
+        accessibilityLabel={`Recordar cuota ${cuota.numero} a ${cuota.clienteNombre} por WhatsApp`}
+        accessibilityRole="button"
+        onPress={() => onRecordar(cuota)}
+        style={[estilos.botonRecordar, { backgroundColor: tema.exitoFondo }]}
+      >
+        <IconoLinea color={tema.primario} nombre="reloj" size={16} />
+      </Pressable>
       <IconoLinea color={tema.textoApagado} nombre="chevron" size={16} />
     </Pressable>
   );
@@ -175,6 +186,7 @@ export function PanelScreen() {
   const { altura } = useBarraInferior();
   const [mostrarDesde, setMostrarDesde] = useState(false);
   const [mostrarHasta, setMostrarHasta] = useState(false);
+  const [cuotaRecordatorio, setCuotaRecordatorio] = useState<CuotaAtencion | null>(null);
   const [grupoCuotas, setGrupoCuotas] = useState<GrupoCuotasPanel>('hoy');
   const [grupoTocado, setGrupoTocado] = useState(false);
   const tituloRef = useRef<number | null | undefined>(null);
@@ -202,6 +214,7 @@ export function PanelScreen() {
     totalCuotas === 0;
 
   const abrirHistorial = () => router.push('/panel/historial' as never);
+  const abrirRecordatorios = () => router.push('/recordatorios' as never);
   const nombre = primerNombre(identidad?.nombre);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 
@@ -225,9 +238,9 @@ export function PanelScreen() {
           </Text>
           <View style={estilos.accionesSuperiores}>
             <Pressable
-              accessibilityLabel="Ver historial de movimientos"
+              accessibilityLabel="Abrir recordatorios"
               accessibilityRole="button"
-              onPress={abrirHistorial}
+              onPress={abrirRecordatorios}
               style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
             >
               <IconoLinea color={tema.primario} nombre="campana" size={19} />
@@ -529,7 +542,13 @@ export function PanelScreen() {
             {totalCuotas === 0 ? null : (
               <View style={estilos.grupo}>
                 {vm.cuotas[grupoActivo].map((cuota) => (
-                  <FilaCuota cuota={cuota} estilos={estilos} key={cuota.id} tono={grupoActivo} />
+                  <FilaCuota
+                    cuota={cuota}
+                    estilos={estilos}
+                    key={cuota.id}
+                    onRecordar={setCuotaRecordatorio}
+                    tono={grupoActivo}
+                  />
                 ))}
               </View>
             )}
@@ -543,6 +562,12 @@ export function PanelScreen() {
           </Animated.View>
         )}
       </ScrollView>
+      <HojaRecordatorioCuota
+        clienteNombre={cuotaRecordatorio?.clienteNombre ?? 'Cliente'}
+        cuotaId={cuotaRecordatorio?.id ?? null}
+        onCerrar={() => setCuotaRecordatorio(null)}
+        visible={cuotaRecordatorio !== null}
+      />
     </SafeAreaView>
   );
 }
@@ -782,5 +807,12 @@ function crearEstilos(tema: PaletaTema) {
     cuotaSaldo: { color: tema.textoPrincipal, ...tipografia.cuerpo, fontWeight: '800' },
     cuotaEstado: { borderRadius: radios.pill, paddingHorizontal: 8, paddingVertical: 2 },
     cuotaEstadoTexto: { fontSize: 9.5, fontWeight: '700' },
+    botonRecordar: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      height: 36,
+      justifyContent: 'center',
+      width: 36,
+    },
   });
 }

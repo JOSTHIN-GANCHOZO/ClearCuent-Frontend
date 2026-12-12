@@ -1,9 +1,11 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ProveedorSesion } from '@/features/cuenta/components/ProveedorSesion';
 import { ProveedorRecuperacionContrasena } from '@/features/cuenta/components/ProveedorRecuperacionContrasena';
+import { configurarManejadorNotificaciones } from '@/services/notificacionesLocales.service';
 import { ProveedorTema, useTema } from '@/shared/theme/TemaContext';
 
 function Navegacion() {
@@ -39,6 +41,10 @@ function Navegacion() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    configurarManejadorNotificaciones();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <ProveedorTema>

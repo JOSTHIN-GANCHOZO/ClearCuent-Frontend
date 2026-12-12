@@ -3,15 +3,20 @@ import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { aplicarClienteServidor } from '@/db/clientes.repository';
+import {
+  aplicarCambiosRecordatorios,
+  type ConfigRecordatoriosServidor,
+  type RecordatorioServidor,
+} from '@/db/recordatorios.repository';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
 import { clasificarErrorSync } from '@/sync/erroresSync';
 import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
 
 const fila = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), creado_en: z.string(), actualizado_en: z.string() }).passthrough();
-const registros = z.object({ venta: fila.optional(), items: z.array(fila).default([]), cuotas: z.array(fila).default([]), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila).default([]), egreso: fila.optional() });
+const registros = z.object({ venta: fila.optional(), items: z.array(fila).default([]), cuotas: z.array(fila).default([]), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila).default([]), egreso: fila.optional(), recordatorios: z.array(fila).default([]) });
 const resultado = z.object({ id_operacion: z.string().uuid(), resultado: z.enum(['aceptada','duplicada','rechazada','reintentar']), resultado_original: z.enum(['aceptada','rechazada']).nullable(), codigo: z.string().nullable(), motivo: z.string().nullable(), registros: registros.nullable(), diferencias: z.array(z.object({ entidad: z.string(), entidad_id: z.string().uuid(), campos: z.array(z.object({ campo: z.string(), valor_local: z.union([z.string(),z.number(),z.boolean(),z.null()]), valor_servidor: z.union([z.string(),z.number(),z.boolean(),z.null()]) })) })) }).passthrough();
 const clienteCambio = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(), direccion: z.string().nullable(), notas: z.string().nullable(), recordatorios_activos: z.boolean(), creado_en: z.string(), actualizado_en: z.string() }).strict();
-const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila), egresos: z.array(fila).default([]) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
+const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila), egresos: z.array(fila).default([]), recordatorios: z.array(fila).default([]), configuracion_recordatorios: z.array(fila).default([]) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
 type Objeto = Record<string, unknown>;
 type Cola = { id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string; intentos: number };
 type DB = Awaited<ReturnType<typeof obtenerBaseDatosLocal>>;
@@ -137,7 +142,15 @@ async function descargarCambios(api: Api, db: DB, usuarioId: string, cursorInici
     const respuesta = await api.get('/api/v1/sync/cambios', { params: { version_contrato: 1, limite: 500, ...(cursor ? { desde: cursor } : {}) } });
     const pagina = cambios.parse(respuesta.data);
     for (const cliente of pagina.cambios.clientes) await aplicarClienteServidor(cliente, { protegerPendientes });
-    await conTransaccionLocal(async (tx) => { for (const [clave, tabla] of Object.entries(mapaTabla)) for (const registro of pagina.cambios[clave as keyof typeof pagina.cambios] as Objeto[]) await aplicarFila(tx, tabla, registro, usuarioId, { protegerPendientes }); });
+    await conTransaccionLocal(async (tx) => {
+      for (const [clave, tabla] of Object.entries(mapaTabla)) for (const registro of pagina.cambios[clave as keyof typeof pagina.cambios] as Objeto[]) await aplicarFila(tx, tabla, registro, usuarioId, { protegerPendientes });
+      await aplicarCambiosRecordatorios(
+        tx,
+        usuarioId,
+        pagina.cambios.configuracion_recordatorios as unknown as ConfigRecordatoriosServidor[],
+        pagina.cambios.recordatorios as unknown as RecordatorioServidor[],
+      );
+    });
     cursor = pagina.siguiente_cursor; hayMas = pagina.hay_mas;
   }
   return cursor;
@@ -205,6 +218,9 @@ export async function sincronizarVentas(): Promise<void> {
         for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas' && clave !== 'egresos')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
         if (item.registros!.abono) await aplicarFila(tx, 'abonos', item.registros!.abono, usuarioId);
         if (item.registros!.egreso) await aplicarFila(tx, 'egresos', item.registros!.egreso, usuarioId);
+        if (item.registros!.recordatorios.length > 0) {
+          await aplicarCambiosRecordatorios(tx, usuarioId, [], item.registros!.recordatorios as unknown as RecordatorioServidor[]);
+        }
         for (const diferencia of item.diferencias) await tx.runAsync(`INSERT INTO diferencias_sync(id,id_operacion,entidad,entidad_id,campos,creado_en,estado) VALUES(?,?,?,?,?,?,'pendiente_revision')`, randomUUID(), item.id_operacion, diferencia.entidad, diferencia.entidad_id, JSON.stringify(diferencia.campos), new Date().toISOString());
         await tx.runAsync('DELETE FROM cola_operaciones WHERE id_operacion=?', item.id_operacion);
       });

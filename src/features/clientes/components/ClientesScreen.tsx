@@ -76,7 +76,7 @@ export function ClientesScreen() {
   };
 
   const irANuevo = () => router.push('/clientes/nuevo');
-  const abrirHistorial = () => router.push('/panel/historial' as never);
+  const abrirRecordatorios = () => router.push('/recordatorios' as never);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 
   if (estado.tipo === 'cargando') {
@@ -95,9 +95,9 @@ export function ClientesScreen() {
             <>
               <View style={estilos.accionesSuperiores}>
                 <Pressable
-                  accessibilityLabel="Ver historial de movimientos"
+                  accessibilityLabel="Abrir recordatorios"
                   accessibilityRole="button"
-                  onPress={abrirHistorial}
+                  onPress={abrirRecordatorios}
                   style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
                 >
                   <IconoLinea color={tema.primario} nombre="campana" size={19} />
