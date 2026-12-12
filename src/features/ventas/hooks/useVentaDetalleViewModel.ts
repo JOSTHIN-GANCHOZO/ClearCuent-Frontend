@@ -1,8 +1,9 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { obtenerVenta, type VentaDetalle } from '@/db/ventas.repository';
+import { anularVentaLocal, obtenerVenta, type VentaDetalle } from '@/db/ventas.repository';
 import { observarConexion } from '@/services/conexion.service';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 // RF-19 CA3/RF-49: detalle local que se recarga al recuperar el foco para reflejar abonos/sync.
 export function useVentaDetalleViewModel(ventaId: string) {
@@ -11,6 +12,9 @@ export function useVentaDetalleViewModel(ventaId: string) {
   const [error, setError] = useState(false);
   const [noEncontrado, setNoEncontrado] = useState(false);
   const [online, setOnline] = useState(true);
+  const [anulando, setAnulando] = useState(false);
+  const [errorAnular, setErrorAnular] = useState<string | null>(null);
+  const enAnulacion = useRef(false);
   const montado = useRef(true);
 
   useEffect(() => {
@@ -43,5 +47,43 @@ export function useVentaDetalleViewModel(ventaId: string) {
 
   useEffect(() => observarConexion((estado) => setOnline(estado !== 'desconectado')), []);
 
-  return { detalle, cargando, error, noEncontrado, online, cargar };
+  const anularVenta = useCallback(
+    async (motivo: string): Promise<boolean> => {
+      const limpio = motivo.trim();
+      if (!limpio) {
+        setErrorAnular('Ingresa el motivo de anulación.');
+        return false;
+      }
+      if (enAnulacion.current) return false;
+      enAnulacion.current = true;
+      setAnulando(true);
+      setErrorAnular(null);
+      try {
+        await anularVentaLocal(ventaId, limpio);
+        await cargar();
+        if (online) void sincronizarCuenta();
+        return true;
+      } catch {
+        if (montado.current) setErrorAnular('No pudimos anular la venta.');
+        return false;
+      } finally {
+        enAnulacion.current = false;
+        if (montado.current) setAnulando(false);
+      }
+    },
+    [cargar, online, ventaId],
+  );
+
+  return {
+    detalle,
+    cargando,
+    error,
+    noEncontrado,
+    online,
+    anulando,
+    errorAnular,
+    setErrorAnular,
+    cargar,
+    anularVenta,
+  };
 }
