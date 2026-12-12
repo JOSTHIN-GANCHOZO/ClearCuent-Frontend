@@ -103,6 +103,21 @@ const abonoCrearSchema = z
   })
   .strict();
 
+const egresoCrearSchema = z
+  .object({
+    tipo: z.enum(['gasto', 'inversion']),
+    concepto: z.string().trim().min(1).max(160),
+    monto: enteroPositivo,
+    fecha: fechaNegocio,
+  })
+  .strict();
+
+const egresoAnularSchema = z
+  .object({
+    motivo: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
 const ventaCrearSchema = z.discriminatedUnion('modalidad', [ventaCreditoSchema, ventaContadoSchema]);
 
 function esquemaPorTipo(tipo: string): z.ZodTypeAny | null {
@@ -113,6 +128,10 @@ function esquemaPorTipo(tipo: string): z.ZodTypeAny | null {
       return ventaCrearSchema;
     case 'abono.crear':
       return abonoCrearSchema;
+    case 'egreso.crear':
+      return egresoCrearSchema;
+    case 'egreso.anular':
+      return egresoAnularSchema;
     default:
       return null;
   }

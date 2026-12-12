@@ -117,6 +117,20 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     CREATE TABLE IF NOT EXISTS cuentas_cobro_estado (
       usuario_id TEXT PRIMARY KEY, actualizado_en TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS egresos (
+      id TEXT PRIMARY KEY,
+      usuario_id TEXT NOT NULL,
+      tipo TEXT NOT NULL CHECK(tipo IN ('gasto','inversion')),
+      concepto TEXT NOT NULL CHECK(length(trim(concepto)) BETWEEN 1 AND 160),
+      monto INTEGER NOT NULL CHECK(monto > 0),
+      fecha TEXT NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'vigente' CHECK(estado IN ('vigente','anulado')),
+      motivo_anulacion TEXT NULL,
+      creado_en TEXT NOT NULL,
+      actualizado_en TEXT NOT NULL,
+      estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
+    );
+    CREATE INDEX IF NOT EXISTS egresos_usuario_fecha_idx ON egresos(usuario_id, fecha DESC, creado_en DESC);
   `);
   } catch (error) {
     await db.closeAsync();
