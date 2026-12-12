@@ -1,6 +1,17 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconoLinea } from '@/shared/components/IconoLinea';
@@ -11,11 +22,13 @@ export function HojaInferior({
   visible,
   onCerrar,
   titulo,
+  pie,
   children,
 }: {
   visible: boolean;
   onCerrar: () => void;
   titulo?: string;
+  pie?: ReactNode;
   children: ReactNode;
 }) {
   const { tema, sombra } = useTema();
@@ -51,8 +64,13 @@ export function HojaInferior({
 
   return (
     <Modal animationType="none" onRequestClose={cerrar} statusBarTranslucent transparent visible>
-      <View style={styles.raiz}>
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: tema.overlay, opacity: progreso }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.raiz}
+      >
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: tema.overlay, opacity: progreso }]}
+        >
           <Pressable accessibilityLabel="Cerrar" onPress={cerrar} style={StyleSheet.absoluteFill} />
         </Animated.View>
         <Animated.View
@@ -61,7 +79,7 @@ export function HojaInferior({
             {
               backgroundColor: tema.superficie,
               borderColor: tema.bordeSuave,
-              paddingBottom: insets.bottom + espaciado.xl,
+              paddingBottom: insets.bottom + espaciado.lg,
               shadowColor: tema.sombra,
               transform: [
                 {
@@ -91,9 +109,17 @@ export function HojaInferior({
               </Pressable>
             </View>
           ) : null}
-          {children}
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={styles.cuerpoScroll}
+          >
+            {children}
+          </ScrollView>
+          {pie ? <View style={[styles.pie, { borderTopColor: tema.bordeSuave }]}>{pie}</View> : null}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -125,4 +151,6 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '45deg' }],
     width: 32,
   },
+  cuerpoScroll: { flexGrow: 0 },
+  pie: { borderTopWidth: 1, marginTop: espaciado.md, paddingTop: espaciado.md },
 });

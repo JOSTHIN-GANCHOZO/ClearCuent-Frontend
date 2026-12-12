@@ -8,6 +8,7 @@ import {
   type EgresoFormulario,
   type TipoEgreso,
 } from '@/features/egresos/schemas/egreso.schema';
+import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 
 export type EgresoItem = {
   id: string;
@@ -126,6 +127,7 @@ export async function obtenerEgreso(id: string): Promise<EgresoItem | null> {
 export async function crearEgresoLocal(
   datos: EgresoFormulario,
 ): Promise<{ id: string; idOperacion: string }> {
+  await exigirRegistroOfflinePermitido();
   const valido = egresoSchema.parse(datos);
   const usuarioId = await obtenerUsuarioIdActivo();
   const egresoId = randomUUID();

@@ -1,6 +1,6 @@
 import { getRandomBytesAsync } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+import { deleteDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
 import { obtenerDispositivoIdLogin } from '@/services/dispositivo.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
@@ -221,4 +221,20 @@ export async function conTransaccionLocal<T>(
     liberar();
     if (turnosTransaccion.get(usuarioId) === propio) turnosTransaccion.delete(usuarioId);
   }
+}
+
+// RF-55 CA3: cierra la conexión y borra la base SQLCipher y su clave de SecureStore.
+export async function cerrarYEliminarBaseCuenta(usuarioId: string): Promise<void> {
+  const conexionPromesa = conexiones.get(usuarioId);
+  if (conexionPromesa) {
+    conexiones.delete(usuarioId);
+    try {
+      const db = await conexionPromesa;
+      await db.closeAsync();
+    } catch {
+      // Si ya estaba cerrada o corrupta se continúa con el borrado del archivo.
+    }
+  }
+  await deleteDatabaseAsync(`clearcuent-${usuarioId}.db`).catch(() => undefined);
+  await SecureStore.deleteItemAsync(`db.clave.${usuarioId}`).catch(() => undefined);
 }

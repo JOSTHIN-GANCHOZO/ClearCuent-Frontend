@@ -1,16 +1,25 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
+import { observarConexion } from '@/services/conexion.service';
 import {
   iniciarLogoutTemporal,
   reanudarLogoutTemporal,
   type ResultadoLogoutTemporal,
 } from '@/services/logout.service';
 import {
+  actualizarPerfilOnline,
+  eliminarCuentaOnline,
+  type ResultadoEditarPerfil,
+  type ResultadoEliminarCuenta,
+} from '@/services/perfil-sesion.service';
+import {
   obtenerEstadoPreparacionLogout,
   obtenerPerfilSeguro,
   type DatosPerfilSeguro,
 } from '@/services/sesion.service';
+import { obtenerEstadoOffline, type EstadoOffline } from '@/sync/estadoOffline.service';
+import { comprobarPendientesLogout } from '@/sync/precondicionesLogout.service';
 
 type EstadoPerfil =
   | { tipo: 'cargando' }
@@ -36,26 +45,50 @@ function convertirResultado(
 export function usePerfilViewModel() {
   const [estado, setEstado] = useState<EstadoPerfil>({ tipo: 'cargando' });
   const [estadoLogout, setEstadoLogout] = useState<EstadoLogoutPerfil>({ tipo: 'inactivo' });
+  const [online, setOnline] = useState(true);
+  const [estadoOffline, setEstadoOffline] = useState<EstadoOffline>({
+    nivel: 'normal',
+    diasSinSincronizar: 0,
+  });
+  const [pendientesSync, setPendientesSync] = useState(0);
+  const [editandoPerfil, setEditandoPerfil] = useState(false);
+  const [eliminandoCuenta, setEliminandoCuenta] = useState(false);
   const logoutEnCursoRef = useRef(false);
   const reanudarRef = useRef(false);
-  const reintentar = useCallback(async () => {
-    setEstado({ tipo: 'cargando' });
-    setEstado(convertirResultado(await obtenerPerfilSeguro()));
+
+  useEffect(() => observarConexion((e) => setOnline(e !== 'desconectado')), []);
+
+  const cargar = useCallback(async () => {
+    const [resultadoPerfil, off, pendientes] = await Promise.all([
+      obtenerPerfilSeguro(),
+      obtenerEstadoOffline(),
+      comprobarPendientesLogout().catch(() => ({ tipo: 'errorLectura' as const })),
+    ]);
+    setEstado(convertirResultado(resultadoPerfil));
+    setEstadoOffline(off);
+    setPendientesSync(pendientes.tipo === 'pendientes' ? pendientes.pendientes : 0);
   }, []);
 
-  useFocusEffect(useCallback(() => {
-    let activo = true;
-    const inicio = setTimeout(() => {
-      setEstado({ tipo: 'cargando' });
-      void obtenerPerfilSeguro().then((resultado) => {
-        if (activo) setEstado(convertirResultado(resultado));
-      });
-    }, 0);
-    return () => {
-      clearTimeout(inicio);
-      activo = false;
-    };
-  }, []));
+  const reintentar = useCallback(async () => {
+    setEstado({ tipo: 'cargando' });
+    await cargar();
+  }, [cargar]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let activo = true;
+      const inicio = setTimeout(() => {
+        setEstado({ tipo: 'cargando' });
+        void cargar().catch(() => {
+          if (activo) setEstado({ tipo: 'error' });
+        });
+      }, 0);
+      return () => {
+        clearTimeout(inicio);
+        activo = false;
+      };
+    }, [cargar]),
+  );
 
   const cerrarSesion = useCallback(async () => {
     if (logoutEnCursoRef.current) return;
@@ -78,5 +111,46 @@ export function usePerfilViewModel() {
     setEstadoLogout(resultado);
   }, []);
 
-  return { cerrarSesion, estado, estadoLogout, reintentar };
+  const editarPerfil = useCallback(
+    async (cambios: {
+      nombre: string;
+      negocio: string;
+      zonaHoraria: string;
+    }): Promise<ResultadoEditarPerfil> => {
+      setEditandoPerfil(true);
+      try {
+        const res = await actualizarPerfilOnline(cambios);
+        if (res.tipo === 'exito') {
+          setEstado({ tipo: 'listo', perfil: res.perfil });
+        }
+        return res;
+      } finally {
+        setEditandoPerfil(false);
+      }
+    },
+    [],
+  );
+
+  const eliminarCuenta = useCallback(async (contrasena: string): Promise<ResultadoEliminarCuenta> => {
+    setEliminandoCuenta(true);
+    try {
+      return await eliminarCuentaOnline(contrasena);
+    } finally {
+      setEliminandoCuenta(false);
+    }
+  }, []);
+
+  return {
+    cerrarSesion,
+    editarPerfil,
+    editandoPerfil,
+    eliminarCuenta,
+    eliminandoCuenta,
+    estado,
+    estadoLogout,
+    estadoOffline,
+    online,
+    pendientesSync,
+    reintentar,
+  };
 }

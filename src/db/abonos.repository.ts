@@ -4,8 +4,10 @@ import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { abonoSchema, type AbonoFormulario } from '@/features/abonos/schemas/abono.schema';
+import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
+import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 
 async function obtenerHoyCuenta(): Promise<string> {
   try {
@@ -62,6 +64,7 @@ export async function obtenerCredito(id: string): Promise<CreditoDetalle | null>
 }
 
 export async function crearAbonoLocal(datos: AbonoFormulario) {
+  await exigirRegistroOfflinePermitido();
   const valido = abonoSchema.parse(datos); const usuarioId = await obtenerUsuarioIdActivo();
   const abonoId=randomUUID(), idOperacion=randomUUID(), ahora=new Date().toISOString();
   await conTransaccionLocal(async (db) => {
@@ -90,7 +93,7 @@ export async function crearAbonoLocal(datos: AbonoFormulario) {
     const nuevoSaldo=saldo-valido.monto; const vencida=await db.getFirstAsync<{n:number}>(`SELECT COUNT(*) n FROM cuotas WHERE venta_id=? AND estado='vencida'`,valido.ventaId); const estado=nuevoSaldo===0?'pagada':(vencida?.n??0)>0?'vencida':'abonada'; await db.runAsync(`UPDATE ventas SET estado=?,actualizado_en=?,estado_sync='pendiente' WHERE id=?`,estado,ahora,valido.ventaId);
     const operacion={venta_id:valido.ventaId,monto:valido.monto,fecha:valido.fecha,metodo_pago:valido.metodoPago,...(valido.referencia?{referencia:valido.referencia}:{})}; await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'abono.crear',?,?,?,'pendiente')`,idOperacion,abonoId,JSON.stringify(operacion),ahora);
   });
-
+  void reconciliarNotificacionesLocales();
   return {id:abonoId,idOperacion};
 }
 
@@ -222,6 +225,6 @@ export async function anularAbonoLocal(
     );
   });
 
-
+  void reconciliarNotificacionesLocales();
   return { idOperacion };
 }
