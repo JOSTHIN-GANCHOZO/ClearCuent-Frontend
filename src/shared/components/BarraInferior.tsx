@@ -39,8 +39,8 @@ const PESTANAS: Pestana[] = [
     clave: 'egresos',
     nombre: 'egreso',
     etiqueta: 'Egresos',
-    deshabilitada: true,
-    nombreAccesible: 'Egresos, próximamente, no disponible',
+    ruta: 'egresos',
+    nombreAccesible: 'Egresos',
   },
   { clave: 'perfil', nombre: 'perfil', etiqueta: 'Perfil', ruta: 'perfil', nombreAccesible: 'Perfil' },
 ];

@@ -8,18 +8,23 @@ import { clasificarErrorSync } from '@/sync/erroresSync';
 import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
 
 const fila = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), creado_en: z.string(), actualizado_en: z.string() }).passthrough();
-const registros = z.object({ venta: fila, items: z.array(fila).default([]), cuotas: z.array(fila), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila) });
+const registros = z.object({ venta: fila.optional(), items: z.array(fila).default([]), cuotas: z.array(fila).default([]), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila).default([]), egreso: fila.optional() });
 const resultado = z.object({ id_operacion: z.string().uuid(), resultado: z.enum(['aceptada','duplicada','rechazada','reintentar']), resultado_original: z.enum(['aceptada','rechazada']).nullable(), codigo: z.string().nullable(), motivo: z.string().nullable(), registros: registros.nullable(), diferencias: z.array(z.object({ entidad: z.string(), entidad_id: z.string().uuid(), campos: z.array(z.object({ campo: z.string(), valor_local: z.union([z.string(),z.number(),z.boolean(),z.null()]), valor_servidor: z.union([z.string(),z.number(),z.boolean(),z.null()]) })) })) }).passthrough();
 const clienteCambio = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(), direccion: z.string().nullable(), notas: z.string().nullable(), recordatorios_activos: z.boolean(), creado_en: z.string(), actualizado_en: z.string() }).strict();
-const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
+const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila), egresos: z.array(fila).default([]) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
 type Objeto = Record<string, unknown>;
 type Cola = { id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string; intentos: number };
 type DB = Awaited<ReturnType<typeof obtenerBaseDatosLocal>>;
 type Api = ReturnType<typeof crearClienteAutenticado>;
 
-const mapaTabla: Record<string, string> = { ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas' };
+const mapaTabla: Record<string, string> = { ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas', egresos: 'egresos' };
 // RF-48: la entidad local asociada a una operación de negocio de este servicio.
-const tablaEntidad = (tipo: string): string => (tipo === 'abono.crear' ? 'abonos' : 'ventas');
+const tablaEntidad = (tipo: string): string =>
+  tipo === 'abono.crear'
+    ? 'abonos'
+    : tipo === 'egreso.crear' || tipo === 'egreso.anular'
+      ? 'egresos'
+      : 'ventas';
 
 async function aplicarFila(
   db: DB,
@@ -90,8 +95,15 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
   return db.getAllAsync<Cola>(
     `SELECT c.id_operacion,c.tipo,c.entidad_id,c.datos,c.creado_en,c.intentos
      FROM cola_operaciones c
-     WHERE c.estado='pendiente' AND c.tipo IN ('venta.crear','abono.crear')
+     WHERE c.estado='pendiente' AND c.tipo IN ('venta.crear','abono.crear','egreso.crear','egreso.anular')
        AND (json_valid(c.datos)=0 OR (
+         c.tipo='egreso.crear'
+         OR
+         (c.tipo='egreso.anular' AND EXISTS (
+            SELECT 1 FROM egresos e WHERE e.id=c.entidad_id
+            AND e.usuario_id=? AND e.estado_sync='sincronizado'
+         ))
+         OR
          (c.tipo='venta.crear' AND (
             json_extract(c.datos,'$.cliente_id') IS NULL
             OR NOT EXISTS (SELECT 1 FROM clientes cl WHERE cl.id=json_extract(c.datos,'$.cliente_id')
@@ -105,6 +117,7 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
        )
        )
      ORDER BY c.orden_local ASC LIMIT 100`,
+    usuarioId,
     usuarioId,
     usuarioId,
   );
@@ -186,11 +199,12 @@ export async function sincronizarVentas(): Promise<void> {
     for (const item of resultados) {
       const operacion = validas.find(({ id_operacion }) => id_operacion === item.id_operacion);
       const aceptada = item.resultado === 'aceptada' || (item.resultado === 'duplicada' && item.resultado_original === 'aceptada');
-      if (aceptada && operacion?.tipo === 'venta.crear') ventaAceptada = true;
+      if (aceptada && (operacion?.tipo === 'venta.crear' || operacion?.tipo === 'egreso.crear')) ventaAceptada = true;
       if (aceptada && item.registros) await conTransaccionLocal(async (tx) => {
-        await aplicarFila(tx, 'ventas', item.registros!.venta, usuarioId);
-        for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
+        if (item.registros!.venta) await aplicarFila(tx, 'ventas', item.registros!.venta, usuarioId);
+        for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas' && clave !== 'egresos')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
         if (item.registros!.abono) await aplicarFila(tx, 'abonos', item.registros!.abono, usuarioId);
+        if (item.registros!.egreso) await aplicarFila(tx, 'egresos', item.registros!.egreso, usuarioId);
         for (const diferencia of item.diferencias) await tx.runAsync(`INSERT INTO diferencias_sync(id,id_operacion,entidad,entidad_id,campos,creado_en,estado) VALUES(?,?,?,?,?,?,'pendiente_revision')`, randomUUID(), item.id_operacion, diferencia.entidad, diferencia.entidad_id, JSON.stringify(diferencia.campos), new Date().toISOString());
         await tx.runAsync('DELETE FROM cola_operaciones WHERE id_operacion=?', item.id_operacion);
       });

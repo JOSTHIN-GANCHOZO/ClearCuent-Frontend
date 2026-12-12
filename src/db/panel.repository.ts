@@ -12,6 +12,8 @@ export type IndicadoresPanel = {
   deuda: number;
   efectivo: number;
   transferencia: number;
+  gastos?: number;
+  inversiones?: number;
 };
 
 const numeroSeguro = (valor: number | null | undefined): number => {
@@ -84,12 +86,28 @@ export async function obtenerIndicadoresPanel(
   const deudaAbonos = numeroSeguro(filaDeuda?.deuda);
   if (!Number.isFinite(deudaAbonos)) throw new Error('panel_inconsistente');
 
+  const filasEgresos = await db.getAllAsync<{ tipo: string; total: number | null }>(
+    `SELECT tipo, COALESCE(SUM(monto), 0) AS total
+     FROM egresos
+     WHERE usuario_id = ? AND fecha BETWEEN ? AND ? AND estado = 'vigente'
+     GROUP BY tipo`,
+    usuarioId,
+    desde,
+    hasta,
+  );
+  const gastos = numeroSeguro(filasEgresos.find((fila) => fila.tipo === 'gasto')?.total);
+  const inversiones = numeroSeguro(
+    filasEgresos.find((fila) => fila.tipo === 'inversion')?.total,
+  );
+
   return {
     ventas: numeroSeguro(filaVentas?.total),
     cobrado: efectivo + transferencia,
     deuda: Math.max(0, deudaAbonos),
     efectivo,
     transferencia,
+    gastos,
+    inversiones,
   };
 }
 

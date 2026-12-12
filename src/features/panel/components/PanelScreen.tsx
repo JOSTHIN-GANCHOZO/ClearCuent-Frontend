@@ -446,8 +446,18 @@ export function PanelScreen() {
                 titulo="Por cobrar"
                 valor={vm.indicadores.deuda}
               />
-              <TarjetaIndicador icono="egreso" noDisponible titulo="Gastos" valor={0} />
-              <TarjetaIndicador icono="wallet" noDisponible titulo="Inversiones" valor={0} />
+              <TarjetaIndicador
+                detalle={vm.periodo === 'hoy' ? 'Hoy' : 'En el periodo'}
+                icono="egreso"
+                titulo="Gastos"
+                valor={vm.indicadores.gastos ?? 0}
+              />
+              <TarjetaIndicador
+                detalle={vm.periodo === 'hoy' ? 'Hoy' : 'En el periodo'}
+                icono="wallet"
+                titulo="Inversiones"
+                valor={vm.indicadores.inversiones ?? 0}
+              />
             </View>
 
             <View style={estilos.seccionFila}>

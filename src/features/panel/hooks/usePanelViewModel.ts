@@ -26,6 +26,8 @@ const INDICADORES_VACIOS: IndicadoresPanel = {
   deuda: 0,
   efectivo: 0,
   transferencia: 0,
+  gastos: 0,
+  inversiones: 0,
 };
 
 const CUOTAS_VACIAS: CuotasAtencion = { hoy: [], proximas: [], vencidas: [] };
