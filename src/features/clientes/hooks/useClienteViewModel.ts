@@ -12,6 +12,7 @@ import {
   type EventoHistorialCliente,
   type ResumenCliente,
 } from '@/db/clientes.repository';
+import { obtenerConfigRecordatoriosLocal } from '@/db/recordatorios.repository';
 import {
   clasificarEstadoCliente,
   type ClasificacionCliente,
@@ -51,6 +52,7 @@ function clasificarCredito(
   hoy: string,
   creditosDisponibles = true,
   saldoPendiente = 0,
+  diasAnticipacion: number | null = null,
 ): ClasificacionCliente {
   if (!creditosDisponibles) {
     // Sin créditos legibles solo se puede afirmar «Al día» si no hay saldo.
@@ -86,8 +88,7 @@ function clasificarCredito(
       (credito) => credito.proximaCuota && credito.proximaCuota.fechaVencimiento < hoy,
     ),
     datosIncompletos: creditos.some((credito) => credito.datosIncompletos),
-    // RF-40 no existe: sin días de aviso configurados.
-    diasAnticipacion: null,
+    diasAnticipacion,
   });
 }
 
@@ -109,12 +110,13 @@ export function useClienteViewModel(id: string) {
     try {
       const hoy = await obtenerHoyNegocio();
       hoyRef.current = hoy;
-      const [cliente, resumen, creditosCargados, historialCargado, online] = await Promise.all([
+      const [cliente, resumen, creditosCargados, historialCargado, online, configRecordatorios] = await Promise.all([
         obtenerCliente(id),
         intentarLectura(() => obtenerResumenCliente(id)),
         intentarLectura(() => obtenerCreditosActivosCliente(id)),
         intentarLectura(() => listarHistorialCliente(id)),
         hayConexion(),
+        intentarLectura(() => obtenerConfigRecordatoriosLocal()),
       ]);
       const creditos = creditosCargados ?? [];
       const historial = historialCargado ?? [];
@@ -129,6 +131,7 @@ export function useClienteViewModel(id: string) {
           hoy,
           creditosCargados !== null,
           resumen?.saldoPendiente ?? 0,
+          configRecordatorios?.diasAntes ?? null,
         ),
         online,
         guardandoRecordatorios: false,

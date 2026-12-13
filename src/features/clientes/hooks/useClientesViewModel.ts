@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { listarClientes, type ClienteResumen } from '@/db/clientes.repository';
+import { obtenerConfigRecordatoriosLocal } from '@/db/recordatorios.repository';
 import { hayConexion } from '@/services/clientes.service';
 import { observarConexion } from '@/services/conexion.service';
 import {
@@ -59,12 +60,12 @@ export function useClientesViewModel(): {
   const [hoy, setHoy] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const hoyRef = useRef(hoy);
   const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
-  // RF-40 no existe: no hay días de aviso configurados, así que RF-13 clasifica
-  // sin ventana (hoy/mañana por vencer, 2–7 días por confirmar).
-  const diasAnticipacion: number | null = null;
+  // RF-40/RF-13: días de aviso configurados en Ajustes → Recordatorios.
+  const diasAnticipacionRef = useRef<number | null>(null);
+  const [diasAnticipacion, setDiasAnticipacion] = useState<number | null>(null);
 
   const clasificarLista = useCallback(
-    (clientes: ClienteResumen[], dia: string): ClienteListado[] =>
+    (clientes: ClienteResumen[], dia: string, dias: number | null = diasAnticipacionRef.current): ClienteListado[] =>
       clientes.map((cliente) => ({
         ...cliente,
         clasificacion: clasificarEstadoCliente({
@@ -72,13 +73,17 @@ export function useClientesViewModel(): {
           proximaCuota: cliente.proximaCuota ?? null,
           tieneCuotaVencida: cliente.tieneCuotaVencida ?? false,
           datosIncompletos: cliente.datosIncompletos ?? false,
-          diasAnticipacion,
+          diasAnticipacion: dias,
         }),
       })),
-    [diasAnticipacion],
+    [],
   );
 
   const cargarListas = useCallback(async () => {
+    const config = await obtenerConfigRecordatoriosLocal().catch(() => null);
+    const dias = config?.diasAntes ?? null;
+    diasAnticipacionRef.current = dias;
+    setDiasAnticipacion(dias);
     // La búsqueda filtra por nombre o teléfono; el resumen siempre usa la lista completa.
     const [clientes, todos] = await Promise.all([
       listarClientes(busquedaRef.current, hoyRef.current),
