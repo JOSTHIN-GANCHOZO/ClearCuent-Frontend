@@ -18,6 +18,8 @@ type Props = {
   cargando?: boolean;
   error?: boolean;
   onReintentar?: () => void;
+  onFocusBusqueda?: () => void;
+  onBlurBusqueda?: () => void;
 };
 
 // RF-16 CA2: selector real de clientes existentes compartido por contado y crédito.
@@ -33,17 +35,21 @@ export function SelectorClienteVenta({
   cargando = false,
   error = false,
   onReintentar,
+  onFocusBusqueda,
+  onBlurBusqueda,
 }: Props) {
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
 
   return (
     <>
-      <View style={styles.buscadorCaja}>
+      <View style={[styles.buscadorCaja, (!permitirCrear || !onCrear) && styles.buscadorCajaSinCrear]}>
         <IconoLinea color={tema.textoSecundario} nombre="buscar" size={18} />
         <TextInput
           accessibilityLabel="Buscar cliente"
+          onBlur={onBlurBusqueda}
           onChangeText={onBuscar}
+          onFocus={onFocusBusqueda}
           placeholder="Buscar por nombre"
           placeholderTextColor={tema.textoPlaceholder}
           style={styles.buscador}
@@ -127,6 +133,7 @@ function crearEstilos(tema: PaletaTema) {
       minHeight: 52,
       paddingHorizontal: 14,
     },
+    buscadorCajaSinCrear: { marginBottom: espaciado.md },
     buscador: { color: tema.textoPrincipal, flex: 1, fontSize: 16, paddingVertical: 12 },
     secundario: {
       alignItems: 'center',

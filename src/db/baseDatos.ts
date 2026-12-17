@@ -154,6 +154,19 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       actualizado_en TEXT NOT NULL,
       FOREIGN KEY(cuota_id) REFERENCES cuotas(id) ON UPDATE RESTRICT ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS productos (
+      id TEXT PRIMARY KEY,
+      usuario_id TEXT NOT NULL,
+      nombre TEXT NOT NULL CHECK(length(trim(nombre)) BETWEEN 1 AND 120),
+      precio INTEGER NOT NULL CHECK(precio > 0),
+      categoria TEXT NULL,
+      activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)),
+      imagen_url TEXT NULL,
+      creado_en TEXT NOT NULL,
+      actualizado_en TEXT NOT NULL,
+      estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
+    );
+    CREATE INDEX IF NOT EXISTS productos_usuario_activo_nombre_idx ON productos(usuario_id, activo, nombre COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS recordatorios_cuota_idx ON recordatorios(usuario_id, cuota_id, fecha_envio DESC);
   `);
   } catch (error) {

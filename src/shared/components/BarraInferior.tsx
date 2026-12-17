@@ -151,7 +151,7 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
                 >
                   Próximamente
                 </Text>
-              ) : (
+              ) : PESTANAS.some((p) => p.deshabilitada) ? (
                 <Text
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
@@ -161,7 +161,7 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
                 >
                   {' '}
                 </Text>
-              )}
+              ) : null}
             </Pressable>
           );
         })}
@@ -195,12 +195,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 22,
     flex: 1,
-    justifyContent: 'flex-start',
-    minHeight: 60,
+    justifyContent: 'center',
+    minHeight: 62,
     minWidth: 48,
-    paddingBottom: 6,
     paddingHorizontal: 2,
-    paddingTop: 6,
+    paddingVertical: 8,
   },
   pildora: {
     alignItems: 'center',

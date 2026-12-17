@@ -25,7 +25,6 @@ import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
-import { Segmentado } from '@/shared/components/ui/Segmentado';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
@@ -68,33 +67,35 @@ export function EgresosScreen() {
     <SafeAreaView style={s.segura}>
       <Halos />
       <View style={s.cabecera}>
-        <View style={s.accionesSuperiores}>
-          <Pressable
-            accessibilityLabel="Abrir recordatorios"
-            accessibilityRole="button"
-            onPress={abrirRecordatorios}
-            style={({ pressed }) => [s.botonRedondo, pressed && { opacity: 0.7 }]}
-          >
-            <IconoLinea color={tema.primario} nombre="campana" size={19} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Abrir perfil"
-            accessibilityRole="button"
-            onPress={() => router.push('/perfil' as never)}
-            style={({ pressed }) => [s.avatarPerfil, pressed && { opacity: 0.75 }]}
-          >
-            <Text style={s.avatarPerfilTexto}>{iniciales}</Text>
-          </Pressable>
-        </View>
-        <View style={s.encabezado}>
-          <View style={[s.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
-            <IconoLinea color={tema.primario} nombre="egreso" size={22} />
+        <View style={s.encabezadoFila}>
+          <View style={s.encabezado}>
+            <View style={[s.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
+              <IconoLinea color={tema.primario} nombre="egreso" size={22} />
+            </View>
+            <View style={s.tituloTexto}>
+              <Text accessibilityRole="header" style={s.titulo}>
+                Egresos
+              </Text>
+              <Text style={s.subtitulo}>Registra y controla gastos e inversiones.</Text>
+            </View>
           </View>
-          <View style={s.tituloTexto}>
-            <Text accessibilityRole="header" style={s.titulo}>
-              Egresos
-            </Text>
-            <Text style={s.subtitulo}>Registra y controla gastos e inversiones.</Text>
+          <View style={s.accionesSuperiores}>
+            <Pressable
+              accessibilityLabel="Abrir recordatorios"
+              accessibilityRole="button"
+              onPress={abrirRecordatorios}
+              style={({ pressed }) => [s.botonRedondo, pressed && { opacity: 0.7 }]}
+            >
+              <IconoLinea color={tema.primario} nombre="campana" size={19} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Abrir perfil"
+              accessibilityRole="button"
+              onPress={() => router.push('/perfil' as never)}
+              style={({ pressed }) => [s.avatarPerfil, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={s.avatarPerfilTexto}>{iniciales}</Text>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -130,16 +131,66 @@ export function EgresosScreen() {
         </TarjetaHero>
 
         <View style={s.filtrosBloque}>
-          <Segmentado
-            activo={vm.tipo}
-            onCambiar={(clave) => vm.setTipo(clave as FiltroTipoEgreso)}
-            opciones={OPCIONES_TIPO}
-          />
-          <Segmentado
-            activo={vm.periodo}
-            onCambiar={(clave) => vm.setPeriodo(clave as PeriodoEgresos)}
-            opciones={OPCIONES_PERIODO}
-          />
+          <View style={s.chipsFila}>
+            {OPCIONES_TIPO.map(({ clave, etiqueta }) => {
+              const activo = vm.tipo === clave;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
+                  key={clave}
+                  onPress={() => vm.setTipo(clave)}
+                  style={({ pressed }) => [
+                    s.filtroChip,
+                    s.filtroChipFlex,
+                    {
+                      backgroundColor: activo ? tema.primario : tema.vidrio,
+                      borderColor: activo ? 'transparent' : tema.vidrioBorde,
+                    },
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text
+                    adjustsFontSizeToFit
+                    numberOfLines={1}
+                    style={[s.filtroChipTexto, { color: activo ? '#FFFFFF' : tema.textoPrincipal }]}
+                  >
+                    {etiqueta}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <ScrollView
+            contentContainerStyle={s.chipsScroll}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+          >
+            {OPCIONES_PERIODO.map(({ clave, etiqueta }) => {
+              const activo = vm.periodo === clave;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
+                  key={clave}
+                  onPress={() => vm.setPeriodo(clave)}
+                  style={({ pressed }) => [
+                    s.filtroChip,
+                    s.filtroChipScroll,
+                    {
+                      backgroundColor: activo ? tema.primario : tema.vidrio,
+                      borderColor: activo ? 'transparent' : tema.vidrioBorde,
+                    },
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={[s.filtroChipTexto, { color: activo ? '#FFFFFF' : tema.textoPrincipal }]}>
+                    {etiqueta}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {vm.periodo === 'personalizado' ? (
@@ -302,12 +353,16 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     segura: { backgroundColor: tema.fondo, flex: 1 },
     cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.md, paddingBottom: espaciado.sm },
+    encabezadoFila: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'space-between',
+    },
     accionesSuperiores: {
       alignItems: 'center',
       flexDirection: 'row',
       gap: espaciado.sm,
-      justifyContent: 'flex-end',
-      marginBottom: espaciado.sm,
     },
     botonRedondo: {
       alignItems: 'center',
@@ -330,7 +385,7 @@ function crearEstilos(tema: PaletaTema) {
       width: 40,
     },
     avatarPerfilTexto: { color: tema.primario, fontSize: 12, fontWeight: '800' },
-    encabezado: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    encabezado: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: espaciado.md },
     iconoTitulo: {
       alignItems: 'center',
       borderRadius: radios.md,
@@ -348,6 +403,18 @@ function crearEstilos(tema: PaletaTema) {
     heroMonto: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 4 },
     heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 6 },
     filtrosBloque: { gap: espaciado.sm, marginBottom: espaciado.lg },
+    chipsFila: { flexDirection: 'row', gap: espaciado.sm },
+    chipsScroll: { gap: espaciado.sm },
+    filtroChip: {
+      alignItems: 'center',
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 38,
+    },
+    filtroChipFlex: { flex: 1, minWidth: 0, paddingHorizontal: 4 },
+    filtroChipScroll: { paddingHorizontal: 14 },
+    filtroChipTexto: { ...tipografia.cuerpo, fontSize: 12, fontWeight: '700' },
     rangoFila: { flexDirection: 'row', gap: espaciado.sm, marginBottom: espaciado.lg },
     rangoBoton: {
       backgroundColor: tema.superficieElevada,
