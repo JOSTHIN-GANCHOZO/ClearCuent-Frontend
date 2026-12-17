@@ -199,6 +199,16 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
                   <Text style={[s.itemMonto, anulado && { color: tema.textoSecundario, textDecorationLine: 'line-through' }]}>
                     {formatearDinero(a.monto)}
                   </Text>
+                  {a.tipo === 'abono' && !anulado ? (
+                    <Pressable
+                      accessibilityLabel={`Comprobante de abono por ${formatearDinero(a.monto)}`}
+                      accessibilityRole="button"
+                      onPress={() => router.push(`/abonos/comprobante/${a.id}` as never)}
+                      style={[s.anularChip, { backgroundColor: tema.exitoFondo }]}
+                    >
+                      <Text style={[s.anularChipTexto, { color: tema.exito }]}>Comprobante</Text>
+                    </Pressable>
+                  ) : null}
                   {puedeAnular ? (
                     <Pressable
                       accessibilityLabel={`Anular abono de ${formatearDinero(a.monto)}`}

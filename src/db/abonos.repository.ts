@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
 import { format } from 'date-fns';
+import type { SQLiteDatabase } from 'expo-sqlite';
 import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
@@ -87,11 +88,12 @@ export async function crearAbonoLocal(datos: AbonoFormulario) {
       return { ...c, monto_pagado: Math.max(0, Math.min(c.monto, Number.isFinite(efectivo) ? efectivo : 0)) };
     });
     const saldo=cuotas.reduce((s,c)=>s+c.monto-c.monto_pagado,0); if (valido.monto>saldo) throw new Error('monto_supera_saldo');
-    await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,'abono',?,?,'pendiente')`,abonoId,usuarioId,valido.ventaId,valido.monto,valido.fecha,valido.metodoPago,valido.referencia??null,ahora,ahora);
+    const codigoProvisional = await generarCodigoProvisionalAbonoLocal(db);
+    await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,?,?,?,?,'abono',?,?,'pendiente',?)`,abonoId,usuarioId,valido.ventaId,valido.monto,valido.fecha,valido.metodoPago,valido.referencia??null,ahora,ahora,codigoProvisional);
     let restante=valido.monto; const hoy=format(new Date(),'yyyy-MM-dd');
     for(const cuota of cuotas){ if(restante<=0) break; const aplicado=Math.min(restante,cuota.monto-cuota.monto_pagado); if(aplicado<=0) continue; const pagado=cuota.monto_pagado+aplicado; const estado=pagado===cuota.monto?'pagada':cuota.fecha_vencimiento<hoy?'vencida':'parcial'; await db.runAsync(`UPDATE cuotas SET monto_pagado=?,estado=?,actualizado_en=?,estado_sync='pendiente' WHERE id=?`,pagado,estado,ahora,cuota.id); await db.runAsync(`INSERT INTO abonos_cuotas(id,usuario_id,venta_id,abono_id,cuota_id,monto_aplicado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,'pendiente')`,randomUUID(),usuarioId,valido.ventaId,abonoId,cuota.id,aplicado,ahora,ahora); restante-=aplicado; }
     const nuevoSaldo=saldo-valido.monto; const vencida=await db.getFirstAsync<{n:number}>(`SELECT COUNT(*) n FROM cuotas WHERE venta_id=? AND estado='vencida'`,valido.ventaId); const estado=nuevoSaldo===0?'pagada':(vencida?.n??0)>0?'vencida':'abonada'; await db.runAsync(`UPDATE ventas SET estado=?,actualizado_en=?,estado_sync='pendiente' WHERE id=?`,estado,ahora,valido.ventaId);
-    const operacion={venta_id:valido.ventaId,monto:valido.monto,fecha:valido.fecha,metodo_pago:valido.metodoPago,...(valido.referencia?{referencia:valido.referencia}:{})}; await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'abono.crear',?,?,?,'pendiente')`,idOperacion,abonoId,JSON.stringify(operacion),ahora);
+    const operacion={venta_id:valido.ventaId,monto:valido.monto,fecha:valido.fecha,metodo_pago:valido.metodoPago,...(valido.referencia?{referencia:valido.referencia}:{}),codigo_provisional:codigoProvisional}; await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'abono.crear',?,?,?,'pendiente')`,idOperacion,abonoId,JSON.stringify(operacion),ahora);
   });
   void reconciliarNotificacionesLocales();
   return {id:abonoId,idOperacion};
@@ -227,4 +229,147 @@ export async function anularAbonoLocal(
 
   void reconciliarNotificacionesLocales();
   return { idOperacion };
+}
+
+async function generarCodigoProvisionalAbonoLocal(db: SQLiteDatabase): Promise<string> {
+  const fila = await db.getFirstAsync<{ maximo: number | null }>(
+    `SELECT max(
+       coalesce((SELECT max(CAST(substr(codigo_provisional, 3) AS INTEGER)) FROM ventas WHERE codigo_provisional LIKE 'P-%'), 0),
+       coalesce((SELECT max(CAST(substr(codigo_provisional, 3) AS INTEGER)) FROM abonos WHERE codigo_provisional LIKE 'P-%'), 0)
+     ) AS maximo`,
+  );
+  const maximo = Number(fila?.maximo ?? 0);
+  const siguiente = maximo + 1;
+  if (!Number.isSafeInteger(siguiente) || siguiente > 999999) {
+    throw new Error('codigo_provisional_agotado');
+  }
+  return `P-${String(siguiente).padStart(6, '0')}`;
+}
+
+export type CuotaAfectadaAbono = {
+  numero: number;
+  fechaVencimiento: string;
+  montoAplicado: number;
+};
+
+export type ProximoVencimientoAbono = {
+  numero: number;
+  fechaVencimiento: string;
+  saldoCuota: number;
+};
+
+export type DetalleComprobanteAbono = {
+  id: string;
+  ventaId: string;
+  clienteNombre: string;
+  monto: number;
+  fecha: string;
+  metodoPago: string;
+  referencia: string | null;
+  estado: 'vigente' | 'anulado';
+  codigoComprobante: string | null;
+  codigoProvisional: string | null;
+  cuotasAfectadas: CuotaAfectadaAbono[];
+  saldoActualizado: number;
+  proximoVencimiento: ProximoVencimientoAbono | null;
+};
+
+// RF-26: comprobante individual exclusivo para movimientos tipo 'abono'.
+export async function obtenerDetalleComprobanteAbono(
+  abonoId: string,
+): Promise<DetalleComprobanteAbono | null> {
+  const db = await obtenerBaseDatosLocal();
+  const abono = await db.getFirstAsync<{
+    id: string;
+    venta_id: string;
+    cliente_nombre: string;
+    monto: number;
+    fecha: string;
+    metodo_pago: string;
+    referencia: string | null;
+    estado: 'vigente' | 'anulado';
+    codigo_comprobante: string | null;
+    codigo_provisional: string | null;
+    venta_estado: string;
+  }>(
+    `SELECT a.id, a.venta_id, COALESCE(c.nombre, 'Cliente') AS cliente_nombre,
+       a.monto, a.fecha, a.metodo_pago, a.referencia, a.estado,
+       a.codigo_comprobante, a.codigo_provisional, v.estado AS venta_estado
+     FROM abonos a
+     JOIN ventas v ON v.id = a.venta_id
+     LEFT JOIN clientes c ON c.id = v.cliente_id
+     WHERE a.id = ? AND a.tipo = 'abono'`,
+    abonoId,
+  );
+  if (!abono) return null;
+
+  const afectadas = await db.getAllAsync<{
+    numero: number;
+    fecha_vencimiento: string;
+    monto_aplicado: number;
+  }>(
+    `SELECT q.numero, q.fecha_vencimiento, ac.monto_aplicado
+     FROM abonos_cuotas ac
+     JOIN cuotas q ON q.id = ac.cuota_id
+     WHERE ac.abono_id = ?
+     ORDER BY q.numero ASC`,
+    abonoId,
+  );
+
+  const filasCuotas = await db.getAllAsync<{
+    numero: number;
+    fecha_vencimiento: string;
+    monto: number;
+    monto_pagado: number;
+    monto_pagado_efectivo?: number;
+  }>(
+    `SELECT q.numero, q.fecha_vencimiento, q.monto, q.monto_pagado,
+       CASE WHEN COUNT(a.id) = 0 THEN q.monto_pagado
+            ELSE MIN(q.monto, SUM(ac.monto_aplicado)) END AS monto_pagado_efectivo
+     FROM cuotas q
+     LEFT JOIN abonos_cuotas ac ON ac.cuota_id = q.id
+     LEFT JOIN abonos a ON a.id = ac.abono_id AND a.estado = 'vigente'
+     WHERE q.venta_id = ?
+     GROUP BY q.id
+     ORDER BY q.numero ASC`,
+    abono.venta_id,
+  );
+
+  let saldoActualizado = 0;
+  let proximoVencimiento: ProximoVencimientoAbono | null = null;
+  for (const c of filasCuotas) {
+    const pagado = Math.max(0, Math.min(c.monto, Number(c.monto_pagado_efectivo ?? c.monto_pagado)));
+    const pendiente = Math.max(0, c.monto - pagado);
+    saldoActualizado += pendiente;
+    if (!proximoVencimiento && pendiente > 0 && abono.venta_estado !== 'anulada') {
+      proximoVencimiento = {
+        numero: c.numero,
+        fechaVencimiento: c.fecha_vencimiento,
+        saldoCuota: pendiente,
+      };
+    }
+  }
+  if (abono.venta_estado === 'anulada') {
+    saldoActualizado = 0;
+  }
+
+  return {
+    id: abono.id,
+    ventaId: abono.venta_id,
+    clienteNombre: abono.cliente_nombre,
+    monto: Number(abono.monto),
+    fecha: abono.fecha,
+    metodoPago: abono.metodo_pago,
+    referencia: abono.referencia,
+    estado: abono.estado,
+    codigoComprobante: abono.codigo_comprobante,
+    codigoProvisional: abono.codigo_provisional,
+    cuotasAfectadas: afectadas.map((q) => ({
+      numero: q.numero,
+      fechaVencimiento: q.fecha_vencimiento,
+      montoAplicado: Number(q.monto_aplicado),
+    })),
+    saldoActualizado,
+    proximoVencimiento,
+  };
 }
