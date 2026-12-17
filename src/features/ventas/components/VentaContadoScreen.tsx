@@ -35,7 +35,20 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
   const [modalActivo, setModalActivo] = useState<'descartar' | 'confirmar' | null>(null);
   const [animacionModal] = useState(() => new Animated.Value(0));
   const [reducirMovimiento, setReducirMovimiento] = useState(false);
+  const [busquedaActiva, setBusquedaActiva] = useState(false);
+  const [tecladoAbierto, setTecladoAbierto] = useState(false);
   const saliendoRef = useRef(false);
+
+  useEffect(() => {
+    const eventoMostrar = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const eventoOcultar = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(eventoMostrar, () => setTecladoAbierto(true));
+    const s2 = Keyboard.addListener(eventoOcultar, () => setTecladoAbierto(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
 
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReducirMovimiento);
@@ -174,6 +187,8 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
     );
   }
 
+  const ocultandoPorTeclado = !vm.mostrarResumen && (tecladoAbierto || busquedaActiva);
+
   return (
     <SafeAreaView style={styles.segura}>
       <Halos />
@@ -181,6 +196,7 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
+      {!ocultandoPorTeclado ? (
       <View style={styles.encabezado}>
         <Pressable
           accessibilityLabel="Volver a ventas"
@@ -266,6 +282,7 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
           {TITULOS_PASOS[pasoActual - 1]} · paso {pasoActual} de {TITULOS_PASOS.length}
         </Text>
       </View>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={styles.contenido}
@@ -348,12 +365,19 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
               clienteId={vm.clienteId}
               busqueda={vm.busqueda}
               error={vm.errorClientes}
+              onBlurBusqueda={() => setBusquedaActiva(false)}
               onBuscar={vm.buscar}
               onCrear={() =>
                 router.push('/clientes/nuevo?volverAVenta=1&ventaModalidad=contado' as never)
               }
+              onFocusBusqueda={() => setBusquedaActiva(true)}
               onReintentar={vm.recargarClientes}
-              onSeleccionar={vm.seleccionarCliente}
+              onSeleccionar={(id) => {
+                vm.seleccionarCliente(id);
+                Keyboard.dismiss();
+                setBusquedaActiva(false);
+              }}
+              permitirCrear={!busquedaActiva}
             />
 
             <Text style={styles.seccion}>Ítems</Text>
@@ -406,7 +430,8 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
         )}
       </ScrollView>
 
-        <View style={styles.pie}>
+        {!ocultandoPorTeclado ? (
+      <View style={styles.pie}>
           {vm.mostrarResumen ? (
             <>
               <Pressable
@@ -456,6 +481,7 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
             </>
           )}
         </View>
+        ) : null}
       </KeyboardAvoidingView>
 
       {modalActivo ? (

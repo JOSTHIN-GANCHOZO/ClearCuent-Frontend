@@ -13,7 +13,7 @@ export function BotonFlotante({
   onPress: () => void;
   accessibilityLabel: string;
   estilo?: StyleProp<ViewStyle>;
-  icono?: 'mas' | 'venta' | 'abono';
+  icono?: 'mas' | 'venta' | 'ventaMas' | 'abono' | 'clientesMas';
 }) {
   const { tema, sombra } = useTema();
   const [escala] = useState(() => new Animated.Value(1));

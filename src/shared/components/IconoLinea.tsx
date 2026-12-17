@@ -9,6 +9,7 @@ type NombreIcono =
   | 'catalogo'
   | 'chevron'
   | 'clientes'
+  | 'clientesMas'
   | 'egreso'
   | 'info'
   | 'logout'
@@ -22,6 +23,7 @@ type NombreIcono =
   | 'ubicacion'
   | 'usuario'
   | 'venta'
+  | 'ventaMas'
   | 'wallet';
 
 type IconoLineaProps = { color: string; nombre: NombreIcono; size?: number };
@@ -31,8 +33,10 @@ export function IconoLinea({ color, nombre, size = 20 }: IconoLineaProps) {
   return (
     <Svg accessible={false} height={size} viewBox="0 0 24 24" width={size}>
       {nombre === 'venta' && <><Path {...comunes} d="M4 3v18l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V3l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><Line {...comunes} x1="8" x2="16" y1="9" y2="9" /><Line {...comunes} x1="8" x2="14" y1="14" y2="14" /></>}
+      {nombre === 'ventaMas' && <><Path {...comunes} d="M3 4v16l2-1 2 1 2-1 2 1 2-1 2 1V4l-2 1-2-1-2 1-2-1-2 1-2-1Z" /><Line {...comunes} x1="6.5" x2="11.5" y1="9" y2="9" /><Line {...comunes} x1="6.5" x2="10.5" y1="13" y2="13" /><Line {...comunes} x1="19" x2="19" y1="9" y2="15" /><Line {...comunes} x1="16" x2="22" y1="12" y2="12" /></>}
       {nombre === 'abono' && <><Rect {...comunes} height="14" rx="2" width="20" x="2" y="5" /><Line {...comunes} x1="2" x2="22" y1="10" y2="10" /><Path {...comunes} d="m10 16 2-2 2 2M12 14v5" /></>}
       {nombre === 'clientes' && <><Circle {...comunes} cx="9" cy="8" r="4" /><Path {...comunes} d="M3 21v-2a6 6 0 0 1 12 0v2M17 4a4 4 0 0 1 0 8M18 15a5 5 0 0 1 4 5" /></>}
+      {nombre === 'clientesMas' && <><Circle {...comunes} cx="9" cy="8" r="4" /><Path {...comunes} d="M3 20v-2a6 6 0 0 1 12 0v2" /><Line {...comunes} x1="19" x2="19" y1="8" y2="14" /><Line {...comunes} x1="16" x2="22" y1="11" y2="11" /></>}
       {nombre === 'egreso' && <Path {...comunes} d="M12 5v14m0 0-6-6m6 6 6-6" />}
       {nombre === 'catalogo' && <><Rect {...comunes} height="7" rx="1" width="7" x="3" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="3" /><Rect {...comunes} height="7" rx="1" width="7" x="3" y="14" /><Rect {...comunes} height="7" rx="1" width="7" x="14" y="14" /></>}
       {nombre === 'calendario' && <><Rect {...comunes} height="16" rx="2" width="18" x="3" y="5" /><Line {...comunes} x1="3" x2="21" y1="9" y2="9" /><Line {...comunes} x1="8" x2="8" y1="3" y2="6" /><Line {...comunes} x1="16" x2="16" y1="3" y2="6" /><Circle cx="8" cy="13" fill={color} r="1" /><Circle cx="12" cy="13" fill={color} r="1" /><Circle cx="16" cy="13" fill={color} r="1" /></>}

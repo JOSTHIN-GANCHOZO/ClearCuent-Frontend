@@ -30,14 +30,20 @@ type PerfilScreenProps = { onRecuperar: () => void };
 type EstilosPerfil = ReturnType<typeof crearEstilos>;
 
 const ZONAS_COMUNES = [
-  { clave: 'America/Guayaquil', etiqueta: 'Ecuador (UTC-5)' },
-  { clave: 'America/Bogota', etiqueta: 'Colombia (UTC-5)' },
-  { clave: 'America/Lima', etiqueta: 'Perú (UTC-5)' },
-  { clave: 'America/Mexico_City', etiqueta: 'México (UTC-6)' },
-  { clave: 'America/Caracas', etiqueta: 'Venezuela (UTC-4)' },
-  { clave: 'America/Argentina/Buenos_Aires', etiqueta: 'Argentina (UTC-3)' },
-  { clave: 'Europe/Madrid', etiqueta: 'España' },
+  { clave: 'America/Guayaquil', pais: 'Ecuador', utc: 'UTC-5' },
+  { clave: 'America/Bogota', pais: 'Colombia', utc: 'UTC-5' },
+  { clave: 'America/Lima', pais: 'Perú', utc: 'UTC-5' },
+  { clave: 'America/Mexico_City', pais: 'México', utc: 'UTC-6' },
+  { clave: 'America/Caracas', pais: 'Venezuela', utc: 'UTC-4' },
+  { clave: 'America/Santiago', pais: 'Chile', utc: 'UTC-3' },
+  { clave: 'America/Argentina/Buenos_Aires', pais: 'Argentina', utc: 'UTC-3' },
+  { clave: 'Europe/Madrid', pais: 'España', utc: 'UTC+1' },
 ];
+
+function formatearZonaVisible(zonaHoraria: string): string {
+  const encontrada = ZONAS_COMUNES.find((z) => z.clave === zonaHoraria);
+  return encontrada ? `${encontrada.pais} (${encontrada.utc})` : zonaHoraria;
+}
 
 function obtenerIniciales(nombre: string): string | null {
   const palabras = nombre.trim().split(/\s+/).filter(Boolean);
@@ -241,7 +247,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     { etiqueta: 'Nombre', valor: estado.perfil.nombre },
     { etiqueta: 'Negocio', valor: estado.perfil.negocio },
     { etiqueta: 'Correo', valor: estado.perfil.correo },
-    { etiqueta: 'Zona horaria', valor: estado.perfil.zonaHoraria },
+    { etiqueta: 'Zona horaria', valor: formatearZonaVisible(estado.perfil.zonaHoraria) },
   ];
   const mensajesLogout = {
     sinConexion: 'Conéctate a internet para cerrar sesión y sincronizar tus cambios.',
@@ -336,19 +342,27 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
         showsVerticalScrollIndicator={false}
       >
         <View style={estilos.cabeceraFila}>
-          <Text
-            accessibilityRole="header"
-            ref={(elemento) => {
-              tituloRef.current = findNodeHandle(elemento);
-            }}
-            style={estilos.titulo}
-          >
-            Perfil
-          </Text>
+          <View style={estilos.tituloGrupo}>
+            <View style={[estilos.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
+              <IconoLinea color={tema.primario} nombre="perfil" size={22} />
+            </View>
+            <Text
+              accessibilityRole="header"
+              ref={(elemento) => {
+                tituloRef.current = findNodeHandle(elemento);
+              }}
+              style={estilos.titulo}
+            >
+              Perfil
+            </Text>
+          </View>
           <View
             style={[
               estilos.estadoRedChip,
-              { backgroundColor: online ? tema.exitoFondo : tema.advertenciaFondo },
+              {
+                backgroundColor: online ? tema.exitoFondo : tema.advertenciaFondo,
+                borderColor: online ? tema.exito : tema.advertencia,
+              },
             ]}
           >
             <Text
@@ -539,9 +553,14 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             onChangeText={setNegocioEdit}
             value={negocioEdit}
           />
-          <Text style={estilos.etiquetaZona}>Zona horaria de la cuenta</Text>
-          <View style={estilos.listaZonas}>
-            {ZONAS_COMUNES.map((zona) => {
+          <View style={[estilos.zonaTarjeta, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
+            <View style={[estilos.zonaCabecera, { backgroundColor: tema.exitoFondo, borderBottomColor: tema.bordeSuave }]}>
+              <View style={[estilos.zonaIcono, { backgroundColor: tema.superficieElevada }]}>
+                <IconoLinea color={tema.primario} nombre="reloj" size={16} />
+              </View>
+              <Text style={estilos.etiquetaZona}>Zona horaria</Text>
+            </View>
+            {ZONAS_COMUNES.map((zona, indice) => {
               const activa = zonaEdit === zona.clave;
               return (
                 <Pressable
@@ -549,12 +568,14 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
                   accessibilityState={{ checked: activa }}
                   key={zona.clave}
                   onPress={() => setZonaEdit(zona.clave)}
-                  style={[
+                  style={({ pressed }) => [
                     estilos.zonaFila,
-                    {
-                      backgroundColor: activa ? tema.exitoFondo : tema.superficieSecundaria,
-                      borderColor: activa ? tema.primario : tema.borde,
+                    indice < ZONAS_COMUNES.length - 1 && {
+                      borderBottomColor: tema.bordeSuave,
+                      borderBottomWidth: 1,
                     },
+                    activa && { backgroundColor: tema.mentaClaro },
+                    pressed && { opacity: 0.8 },
                   ]}
                 >
                   <Text
@@ -563,17 +584,29 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
                       { color: activa ? tema.primario : tema.textoPrincipal },
                     ]}
                   >
-                    {zona.etiqueta}
+                    {zona.pais}
                   </Text>
-                  <View
-                    style={[
-                      estilos.zonaRadio,
-                      {
-                        borderColor: activa ? tema.primario : tema.textoApagado,
-                        backgroundColor: activa ? tema.primario : 'transparent',
-                      },
-                    ]}
-                  />
+                  <View style={estilos.zonaDerecha}>
+                    <Text
+                      style={[
+                        estilos.zonaUtcTexto,
+                        { color: activa ? tema.primario : tema.textoSecundario },
+                      ]}
+                    >
+                      {zona.utc}
+                    </Text>
+                    <View
+                      style={[
+                        estilos.zonaRadio,
+                        {
+                          borderColor: activa ? tema.primario : tema.textoApagado,
+                          backgroundColor: activa ? tema.primario : 'transparent',
+                        },
+                      ]}
+                    >
+                      {activa ? <IconoLinea color="#FFFFFF" nombre="check" size={11} /> : null}
+                    </View>
+                  </View>
                 </Pressable>
               );
             })}
@@ -675,13 +708,21 @@ function crearEstilos(tema: PaletaTema) {
       justifyContent: 'space-between',
       marginBottom: espaciado.lg,
     },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    iconoTitulo: {
+      alignItems: 'center',
+      borderRadius: radios.md,
+      height: 44,
+      justifyContent: 'center',
+      width: 44,
+    },
     titulo: {
       color: tema.textoPrincipal,
       ...tipografia.tituloGrande,
       fontWeight: '800',
       letterSpacing: -0.6,
     },
-    estadoRedChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    estadoRedChip: { borderRadius: radios.pill, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4 },
     estadoRedTexto: { fontSize: 12, fontWeight: '700' },
     heroIdentidad: { marginBottom: espaciado.xl, padding: espaciado.lg },
     heroFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
@@ -767,19 +808,47 @@ function crearEstilos(tema: PaletaTema) {
     tituloAjusteError: { color: tema.error },
     detalleAjuste: { color: tema.textoSecundario, fontSize: 13, lineHeight: 18, marginTop: 2 },
     modalCampos: { gap: espaciado.md, paddingBottom: espaciado.sm },
-    etiquetaZona: { color: tema.textoSecundario, ...tipografia.cuerpo, fontWeight: '600' },
-    listaZonas: { gap: espaciado.xs },
+    zonaTarjeta: {
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      marginTop: espaciado.xs,
+      overflow: 'hidden',
+    },
+    zonaCabecera: {
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      paddingHorizontal: espaciado.md,
+      paddingVertical: 10,
+    },
+    zonaIcono: {
+      alignItems: 'center',
+      borderRadius: radios.sm,
+      height: 28,
+      justifyContent: 'center',
+      width: 28,
+    },
+    etiquetaZona: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '800' },
     zonaFila: {
       alignItems: 'center',
-      borderRadius: radios.md,
-      borderWidth: 1,
       flexDirection: 'row',
       justifyContent: 'space-between',
-      minHeight: 44,
+      minHeight: 42,
       paddingHorizontal: espaciado.md,
+      paddingVertical: 7,
     },
     zonaTexto: { ...tipografia.cuerpo, fontWeight: '600' },
-    zonaRadio: { borderRadius: 999, borderWidth: 2, height: 18, width: 18 },
+    zonaDerecha: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm },
+    zonaUtcTexto: { fontSize: 12, fontWeight: '700' },
+    zonaRadio: {
+      alignItems: 'center',
+      borderRadius: 999,
+      borderWidth: 2,
+      height: 18,
+      justifyContent: 'center',
+      width: 18,
+    },
     avisoModal: { fontWeight: '600', marginBottom: espaciado.sm },
     errorModal: { color: tema.error, fontWeight: '700' },
     textoPrivacidad: { color: tema.textoSecundario, ...tipografia.cuerpo, lineHeight: 21 },

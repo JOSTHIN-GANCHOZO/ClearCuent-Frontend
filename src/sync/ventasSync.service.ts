@@ -16,13 +16,13 @@ const fila = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), cr
 const registros = z.object({ venta: fila.optional(), items: z.array(fila).default([]), cuotas: z.array(fila).default([]), abonos: z.array(fila).default([]), abono: fila.optional(), abonos_cuotas: z.array(fila).default([]), egreso: fila.optional(), recordatorios: z.array(fila).default([]) });
 const resultado = z.object({ id_operacion: z.string().uuid(), resultado: z.enum(['aceptada','duplicada','rechazada','reintentar']), resultado_original: z.enum(['aceptada','rechazada']).nullable(), codigo: z.string().nullable(), motivo: z.string().nullable(), registros: registros.nullable(), diferencias: z.array(z.object({ entidad: z.string(), entidad_id: z.string().uuid(), campos: z.array(z.object({ campo: z.string(), valor_local: z.union([z.string(),z.number(),z.boolean(),z.null()]), valor_servidor: z.union([z.string(),z.number(),z.boolean(),z.null()]) })) })) }).passthrough();
 const clienteCambio = z.object({ id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(), direccion: z.string().nullable(), notas: z.string().nullable(), recordatorios_activos: z.boolean(), creado_en: z.string(), actualizado_en: z.string() }).strict();
-const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila), egresos: z.array(fila).default([]), recordatorios: z.array(fila).default([]), configuracion_recordatorios: z.array(fila).default([]) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
+const cambios = z.object({ version_contrato: z.literal(1), cambios: z.object({ clientes: z.array(clienteCambio).default([]), productos: z.array(fila).default([]), ventas: z.array(fila), items: z.array(fila), cuotas: z.array(fila), abonos: z.array(fila), abonos_cuotas: z.array(fila), egresos: z.array(fila).default([]), recordatorios: z.array(fila).default([]), configuracion_recordatorios: z.array(fila).default([]) }).passthrough(), siguiente_cursor: z.string(), hay_mas: z.boolean() });
 type Objeto = Record<string, unknown>;
 type Cola = { id_operacion: string; tipo: string; entidad_id: string; datos: string; creado_en: string; intentos: number };
 type DB = Awaited<ReturnType<typeof obtenerBaseDatosLocal>>;
 type Api = ReturnType<typeof crearClienteAutenticado>;
 
-const mapaTabla: Record<string, string> = { ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas', egresos: 'egresos' };
+const mapaTabla: Record<string, string> = { productos: 'productos', ventas: 'ventas', items: 'venta_items', cuotas: 'cuotas', abonos: 'abonos', abonos_cuotas: 'abonos_cuotas', egresos: 'egresos' };
 // RF-48: la entidad local asociada a una operación de negocio de este servicio.
 const tablaEntidad = (tipo: string): string =>
   tipo === 'abono.crear' || tipo === 'abono.anular'

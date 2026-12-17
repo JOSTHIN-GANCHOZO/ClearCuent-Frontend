@@ -27,8 +27,9 @@ import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import { formatearDinero } from '@/shared/dinero';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
 import { Degradado } from '@/shared/components/ui/Degradado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { inicialesNombre } from '@/shared/iniciales';
@@ -93,40 +94,41 @@ export function ListaVentasScreen() {
       >
       {!busquedaActiva ? (
       <View style={estilos.cabecera}>
-        <View style={estilos.accionesSuperiores}>
-          <Pressable
-            accessibilityLabel="Abrir recordatorios"
-            accessibilityRole="button"
-            onPress={abrirRecordatorios}
-            style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
-          >
-            <IconoLinea color={tema.primario} nombre="campana" size={19} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Abrir perfil"
-            accessibilityRole="button"
-            onPress={() => router.push('/perfil' as never)}
-            style={({ pressed }) => [estilos.avatarPerfil, pressed && { opacity: 0.75 }]}
-          >
-            <Text style={estilos.avatarPerfilTexto}>{iniciales}</Text>
-          </Pressable>
-        </View>
-        <View style={estilos.tituloGrupo}>
-          <View style={[estilos.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
-            <IconoLinea color={tema.primario} nombre="venta" size={22} />
+        <View style={estilos.encabezadoFila}>
+          <View style={estilos.tituloGrupo}>
+            <View style={[estilos.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
+              <IconoLinea color={tema.primario} nombre="venta" size={22} />
+            </View>
+            <View style={estilos.tituloTexto}>
+              <Text accessibilityRole="header" style={estilos.titulo}>
+                Ventas
+              </Text>
+              <Text style={estilos.subtitulo}>Consulta tus ventas a crédito y al contado.</Text>
+            </View>
           </View>
-          <View style={estilos.tituloTexto}>
-            <Text accessibilityRole="header" style={estilos.titulo}>
-              Ventas
-            </Text>
-            <Text style={estilos.subtitulo}>Consulta tus ventas a crédito y al contado.</Text>
+          <View style={estilos.accionesSuperiores}>
+            <Pressable
+              accessibilityLabel="Abrir recordatorios"
+              accessibilityRole="button"
+              onPress={abrirRecordatorios}
+              style={({ pressed }) => [estilos.botonRedondo, pressed && { opacity: 0.7 }]}
+            >
+              <IconoLinea color={tema.primario} nombre="campana" size={19} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Abrir perfil"
+              accessibilityRole="button"
+              onPress={() => router.push('/perfil' as never)}
+              style={({ pressed }) => [estilos.avatarPerfil, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={estilos.avatarPerfilTexto}>{iniciales}</Text>
+            </Pressable>
           </View>
         </View>
       </View>
       ) : null}
 
       <View style={estilos.busquedaAccionContenedor}>
-        <View style={estilos.busquedaAccionFila}>
         <View style={[estilos.buscadorCaja, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
           <IconoLinea color={tema.textoSecundario} nombre="buscar" size={18} />
           <TextInput
@@ -139,22 +141,6 @@ export function ListaVentasScreen() {
             style={[estilos.buscador, { color: tema.textoPrincipal }]}
             value={vm.busqueda}
           />
-        </View>
-        <Pressable
-          accessibilityLabel="Nueva venta"
-          accessibilityRole="button"
-          accessibilityState={{ expanded: mostrarModalNueva }}
-          onPress={() => setMostrarModalNueva(true)}
-          style={({ pressed }) => [
-            estilos.nuevo,
-            { backgroundColor: tema.primario, borderColor: tema.menta },
-            sombra.media,
-            pressed && { backgroundColor: tema.primarioFuerte },
-          ]}
-        >
-          <IconoLinea color={tema.heroTexto} nombre="mas" size={18} />
-          <Text style={estilos.nuevoTexto}>Nueva venta</Text>
-        </Pressable>
         </View>
         <Modal
           animationType="slide"
@@ -317,24 +303,19 @@ export function ListaVentasScreen() {
       </View>
       ) : null}
 
-      {!busquedaActiva && vm.sincronizando ? (
-        <Text accessibilityLiveRegion="polite" style={[estilos.syncFila, { color: tema.textoSecundario }]}>
-          Sincronizando ventas…
-        </Text>
-      ) : !busquedaActiva && vm.errorSync ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void vm.sincronizar?.()}
-          style={estilos.syncErrorFila}
-        >
-          <Text style={[estilos.syncError, { color: tema.error }]}>No pudimos sincronizar · Reintentar</Text>
-        </Pressable>
+      {!busquedaActiva && (vm.sincronizando || vm.errorSync) ? (
+        <View style={estilos.syncFila}>
+          <IndicadorSync
+            estado={vm.errorSync && !vm.sincronizando ? 'error' : 'sincronizando'}
+            onReintentar={() => void vm.sincronizar?.()}
+          />
+        </View>
       ) : null}
 
       <ScrollView
         contentContainerStyle={[
           estilos.contenido,
-          { paddingBottom: busquedaActiva ? 16 : altura + 24 },
+          { paddingBottom: busquedaActiva ? 16 : Math.max(96, altura + 84) },
         ]}
         keyboardDismissMode="none"
         keyboardShouldPersistTaps="handled"
@@ -458,6 +439,14 @@ export function ListaVentasScreen() {
         />
       ) : null}
       </KeyboardAvoidingView>
+      {!busquedaActiva ? (
+        <BotonFlotante
+          accessibilityLabel="Nueva venta"
+          estilo={{ bottom: altura + 16 }}
+          icono="ventaMas"
+          onPress={() => setMostrarModalNueva(true)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -467,12 +456,16 @@ function crearEstilos(tema: PaletaTema) {
     segura: { backgroundColor: tema.fondo, flex: 1 },
     pantalla: { flex: 1 },
     cabecera: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.md },
+    encabezadoFila: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      justifyContent: 'space-between',
+    },
     accionesSuperiores: {
       alignItems: 'center',
       flexDirection: 'row',
       gap: espaciado.sm,
-      justifyContent: 'flex-end',
-      marginBottom: espaciado.sm,
     },
     botonRedondo: {
       alignItems: 'center',
@@ -495,7 +488,7 @@ function crearEstilos(tema: PaletaTema) {
       width: 40,
     },
     avatarPerfilTexto: { color: tema.primario, fontSize: 12, fontWeight: '800' },
-    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
+    tituloGrupo: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: espaciado.md },
     iconoTitulo: {
       alignItems: 'center',
       borderRadius: radios.md,
@@ -506,17 +499,14 @@ function crearEstilos(tema: PaletaTema) {
     tituloTexto: { flex: 1 },
     titulo: { color: tema.textoPrincipal, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6 },
     subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
-    busquedaAccionContenedor: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.lg },
-    busquedaAccionFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm },
+    busquedaAccionContenedor: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.md },
     buscadorCaja: {
       alignItems: 'center',
       borderRadius: radios.md,
       borderWidth: 1,
-      flex: 1,
       flexDirection: 'row',
       gap: espaciado.sm,
       minHeight: 52,
-      minWidth: 0,
       paddingHorizontal: 14,
     },
     buscador: { flex: 1, ...tipografia.cuerpoGrande, paddingVertical: 12 },
@@ -535,25 +525,24 @@ function crearEstilos(tema: PaletaTema) {
       flexDirection: 'row',
       gap: 6,
       justifyContent: 'center',
-      minHeight: 40,
+      minHeight: 38,
       paddingHorizontal: 14,
     },
-    filtrosBotonTexto: { ...tipografia.cuerpo, fontWeight: '700' },
+    filtrosBotonTexto: { ...tipografia.cuerpo, fontSize: 12, fontWeight: '700' },
     resumenFila: { flex: 1 },
     resumenTexto: { fontSize: 12, fontWeight: '600' },
     quitarFiltros: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-    syncFila: { fontSize: 12, marginHorizontal: espaciado.xl, marginTop: espaciado.sm },
-    syncErrorFila: { justifyContent: 'center', marginHorizontal: espaciado.xl, marginTop: espaciado.sm, minHeight: 24 },
-    syncError: { fontSize: 12, fontWeight: '700' },
+    syncFila: { marginHorizontal: espaciado.xl, marginTop: espaciado.sm },
     filtrosContenido: { gap: espaciado.sm, paddingHorizontal: espaciado.xl },
     chip: {
+      alignItems: 'center',
       borderRadius: radios.pill,
       borderWidth: 1,
       justifyContent: 'center',
-      minHeight: 44,
-      paddingHorizontal: espaciado.lg,
+      minHeight: 38,
+      paddingHorizontal: 14,
     },
-    chipTexto: { ...tipografia.cuerpo, fontWeight: '600' },
+    chipTexto: { ...tipografia.cuerpo, fontSize: 12, fontWeight: '700' },
     contenido: { padding: espaciado.xl, paddingTop: espaciado.lg },
     bloque: { alignItems: 'center', marginBottom: espaciado.md, padding: espaciado.lg, paddingVertical: espaciado.xxl },
     error: { fontWeight: '600' },

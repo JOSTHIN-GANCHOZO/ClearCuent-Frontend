@@ -43,6 +43,7 @@ export function calcularTotalSeguro(
 }
 
 export const itemVentaSchema = z.object({
+  productoId: z.string().uuid().optional(),
   concepto: z.string().trim().min(1).max(160),
   cantidad: cantidadVenta,
   precioUnitario: enteroSeguroPositivo,

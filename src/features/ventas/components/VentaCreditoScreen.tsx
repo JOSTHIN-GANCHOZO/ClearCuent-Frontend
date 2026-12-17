@@ -46,12 +46,24 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
   const [reducirMovimiento, setReducirMovimiento] = useState(false);
   const [mostrarFecha, setMostrarFecha] = useState(false);
   const [pagoTexto, setPagoTexto] = useState('');
+  const [busquedaActiva, setBusquedaActiva] = useState(false);
+  const [tecladoAbierto, setTecladoAbierto] = useState(false);
   const [modalActivo, setModalActivo] = useState<'cancelar' | 'confirmar' | null>(null);
 
   // RF-19 CA1: tras confirmar se vuelve a Ventas; la lista se refresca al recuperar el foco.
   useEffect(() => {
     if (vm.resultado === 'exito') router.replace('/ventas' as never);
   }, [vm.resultado]);
+  useEffect(() => {
+    const eventoMostrar = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const eventoOcultar = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(eventoMostrar, () => setTecladoAbierto(true));
+    const s2 = Keyboard.addListener(eventoOcultar, () => setTecladoAbierto(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReducirMovimiento);
     const s = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducirMovimiento);
@@ -60,6 +72,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
 
   const ir = (paso: number) => {
     Keyboard.dismiss();
+    setBusquedaActiva(false);
     if (reducirMovimiento) {
       vm.setPaso(paso);
       return;
@@ -129,6 +142,8 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
         : 'El pago inicial no puede superar el total.'
       : null;
   const saldoFinanciar = Math.max(0, vm.total - vm.pagoInicial);
+  const ocultandoPorBusqueda = vm.paso === 1 && busquedaActiva;
+  const ocultandoPorTeclado = tecladoAbierto || ocultandoPorBusqueda;
   const escalaModal = animacionModal.interpolate({
     inputRange: [0, 1],
     outputRange: [0.94, 1],
@@ -141,6 +156,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
+        {!ocultandoPorTeclado ? (
         <View style={styles.encabezado}>
           <Pressable
             accessibilityLabel={vm.paso === 1 ? 'Volver a ventas' : 'Volver al paso anterior'}
@@ -226,6 +242,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
             {TITULOS[vm.paso - 1]} · paso {vm.paso} de {TITULOS.length}
           </Text>
         </View>
+        ) : null}
 
         <Animated.View style={[styles.flex, { opacity: opacidad }]}>
           <ScrollView
@@ -235,14 +252,23 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
           >
             {vm.paso === 1 ? (
               <>
-                <Text style={styles.ayuda}>Busca un cliente existente o crea uno nuevo.</Text>
+                {!ocultandoPorBusqueda ? (
+                  <Text style={styles.ayuda}>Busca un cliente existente o crea uno nuevo.</Text>
+                ) : null}
                 <SelectorClienteVenta
                   busqueda={vm.busqueda}
                   clienteId={vm.clienteId}
                   clientes={vm.clientes}
+                  onBlurBusqueda={() => setBusquedaActiva(false)}
                   onBuscar={vm.buscar}
                   onCrear={() => router.push('/clientes/nuevo?volverAVenta=1')}
-                  onSeleccionar={vm.setClienteId}
+                  onFocusBusqueda={() => setBusquedaActiva(true)}
+                  onSeleccionar={(id) => {
+                    vm.setClienteId(id);
+                    Keyboard.dismiss();
+                    setBusquedaActiva(false);
+                  }}
+                  permitirCrear={!ocultandoPorBusqueda}
                 />
               </>
             ) : null}
@@ -487,6 +513,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
           </ScrollView>
         </Animated.View>
 
+        {!ocultandoPorTeclado ? (
         <View style={styles.pie}>
           {vm.paso < 4 ? (
             <Pressable
@@ -522,6 +549,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
             <Text style={styles.cancelarPieTexto}>Cancelar venta</Text>
           </Pressable>
         </View>
+        ) : null}
       </KeyboardAvoidingView>
 
       {modalActivo ? (

@@ -16,6 +16,7 @@ export function useNuevoEgresoViewModel() {
   const [online, setOnline] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [intentado, setIntentado] = useState(false);
+  const [tocados, setTocados] = useState<Partial<Record<'concepto' | 'monto' | 'fecha', boolean>>>({});
   const [errorGuardar, setErrorGuardar] = useState(false);
   const enCurso = useRef(false);
 
@@ -37,16 +38,34 @@ export function useNuevoEgresoViewModel() {
   );
 
   const errores = useMemo(() => {
-    if (!intentado || validacion.success) return {};
+    if (validacion.success) return {};
     const mapa: Partial<Record<'concepto' | 'monto' | 'fecha', string>> = {};
     for (const issue of validacion.error.issues) {
       const campo = issue.path[0];
-      if ((campo === 'concepto' || campo === 'monto' || campo === 'fecha') && !mapa[campo]) {
+      if (
+        (campo === 'concepto' || campo === 'monto' || campo === 'fecha') &&
+        (intentado || tocados[campo]) &&
+        !mapa[campo]
+      ) {
         mapa[campo] = issue.message;
       }
     }
     return mapa;
-  }, [intentado, validacion]);
+  }, [intentado, tocados, validacion]);
+
+  const marcarTocado = (campo: 'concepto' | 'monto' | 'fecha') => {
+    setTocados((actual) => (actual[campo] ? actual : { ...actual, [campo]: true }));
+  };
+
+  const actualizarConcepto = (valor: string) => {
+    marcarTocado('concepto');
+    setConcepto(valor);
+  };
+
+  const actualizarMonto = (valor: number) => {
+    marcarTocado('monto');
+    setMonto(valor);
+  };
 
   const guardar = async (): Promise<boolean> => {
     setIntentado(true);
@@ -70,11 +89,12 @@ export function useNuevoEgresoViewModel() {
     tipo,
     setTipo,
     concepto,
-    setConcepto,
+    setConcepto: actualizarConcepto,
     monto,
-    setMonto,
+    setMonto: actualizarMonto,
     fecha,
     setFecha,
+    marcarTocado,
     online,
     guardando,
     errorGuardar,
