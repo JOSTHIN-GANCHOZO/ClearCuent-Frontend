@@ -1,4 +1,4 @@
-import { getRandomBytesAsync } from 'expo-crypto';
+import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { deleteDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
@@ -14,6 +14,55 @@ async function obtenerContextoCuenta(): Promise<{ usuarioId: string; correo: str
   const resultado = await obtenerPerfilSeguro();
   if (resultado.tipo !== 'perfil') throw new Error('perfil_no_disponible');
   return { usuarioId: resultado.perfil.id, correo: resultado.perfil.correo };
+}
+
+const TABLAS_COLUMNAS_OPCIONALES: readonly (readonly [string, string, string])[] = [
+  ['venta_items', 'producto_id', 'TEXT NULL'],
+  ['ventas', 'codigo_provisional', 'TEXT NULL'],
+  ['abonos', 'codigo_provisional', 'TEXT NULL'],
+  ['abonos', 'comprobante_imagen_url', 'TEXT NULL'],
+  ['productos', 'imagen_url', 'TEXT NULL'],
+  ['estado_sync', 'catalogo_inicializado', 'INTEGER NOT NULL DEFAULT 0'],
+];
+
+async function asegurarColumnasExistentes(db: SQLiteDatabase): Promise<void> {
+  for (const [tabla, columna, definicion] of TABLAS_COLUMNAS_OPCIONALES) {
+    const columnas = await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${tabla})`);
+    if (!columnas.some((c) => c.name === columna)) {
+      await db.execAsync(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${definicion}`);
+    }
+  }
+  const estado = await db.getFirstAsync<{
+    siguiente_cursor: string | null;
+    catalogo_inicializado: number;
+  }>('SELECT siguiente_cursor, catalogo_inicializado FROM estado_sync WHERE id = 1');
+  if (estado && estado.catalogo_inicializado === 0) {
+    if (estado.siguiente_cursor !== null) {
+      const conteo = await db.getFirstAsync<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM productos',
+      );
+      if ((conteo?.total ?? 0) === 0) {
+        await db.runAsync('UPDATE estado_sync SET siguiente_cursor = NULL WHERE id = 1');
+      }
+    }
+    await db.runAsync('UPDATE estado_sync SET catalogo_inicializado = 1 WHERE id = 1');
+  }
+  // Reencola ventas que fueron rechazadas previamente cuando el backend aún no admitía producto_id.
+  const rechazadasManual = await db.getAllAsync<{ id_operacion: string; entidad_id: string }>(
+    `SELECT id_operacion, entidad_id FROM cola_operaciones
+     WHERE tipo = 'venta.crear' AND estado = 'error'
+       AND motivo_error = 'Esta etapa admite únicamente ítems manuales'`,
+  );
+  for (const fila of rechazadasManual) {
+    await db.runAsync(`UPDATE ventas SET estado_sync = 'pendiente' WHERE id = ?`, fila.entidad_id);
+    await db.runAsync(
+      `UPDATE cola_operaciones
+       SET id_operacion = ?, estado = 'pendiente', codigo_error = NULL, motivo_error = NULL
+       WHERE id_operacion = ?`,
+      randomUUID(),
+      fila.id_operacion,
+    );
+  }
 }
 
 async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatabase> {
@@ -71,7 +120,7 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     CREATE TABLE IF NOT EXISTS abonos (
       id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, venta_id TEXT NOT NULL, monto INTEGER NOT NULL CHECK(monto > 0), fecha TEXT NOT NULL,
       metodo_pago TEXT NOT NULL CHECK(metodo_pago IN ('efectivo','transferencia')), referencia TEXT NULL, tipo TEXT NOT NULL CHECK(tipo IN ('contado','pago_inicial','abono')),
-      revisar INTEGER NOT NULL DEFAULT 0 CHECK(revisar IN (0,1)), codigo_comprobante TEXT NULL, codigo_provisional TEXT NULL, estado TEXT NOT NULL DEFAULT 'vigente' CHECK(estado IN ('vigente','anulado')),
+      revisar INTEGER NOT NULL DEFAULT 0 CHECK(revisar IN (0,1)), codigo_comprobante TEXT NULL, codigo_provisional TEXT NULL, comprobante_imagen_url TEXT NULL, estado TEXT NOT NULL DEFAULT 'vigente' CHECK(estado IN ('vigente','anulado')),
       motivo_anulacion TEXT NULL, creado_en TEXT NOT NULL, actualizado_en TEXT NOT NULL, estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error')),
       FOREIGN KEY(venta_id) REFERENCES ventas(id) ON UPDATE RESTRICT ON DELETE CASCADE
     );
@@ -169,6 +218,7 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     CREATE INDEX IF NOT EXISTS productos_usuario_activo_nombre_idx ON productos(usuario_id, activo, nombre COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS recordatorios_cuota_idx ON recordatorios(usuario_id, cuota_id, fecha_envio DESC);
   `);
+    await asegurarColumnasExistentes(db);
   } catch (error) {
     await db.closeAsync();
     const mensaje = error instanceof Error ? error.message : '';

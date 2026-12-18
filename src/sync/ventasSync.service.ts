@@ -9,6 +9,7 @@ import {
   type RecordatorioServidor,
 } from '@/db/recordatorios.repository';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
+import { subirComprobantesPendientes } from '@/services/comprobanteImagen.service';
 import { clasificarErrorSync } from '@/sync/erroresSync';
 import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
 
@@ -41,7 +42,14 @@ async function aplicarFila(
   if (dato.usuario_id !== usuarioId) throw new Error('registro_ajeno');
   const columnas = Object.keys(dato).filter((columna) => columna !== 'estado_sync');
   const valores = columnas.map((columna) => typeof dato[columna] === 'boolean' ? (dato[columna] ? 1 : 0) : dato[columna] as string | number | null);
-  const actualizaciones = columnas.filter((c) => c !== 'id').map((c) => `${c}=excluded.${c}`).join(',');
+  const actualizaciones = columnas
+    .filter((c) => c !== 'id')
+    .map((c) =>
+      tabla === 'abonos' && c === 'comprobante_imagen_url'
+        ? `comprobante_imagen_url=CASE WHEN abonos.comprobante_imagen_url LIKE 'file://%' AND excluded.comprobante_imagen_url IS NULL THEN abonos.comprobante_imagen_url ELSE excluded.comprobante_imagen_url END`
+        : `${c}=excluded.${c}`,
+    )
+    .join(',');
   // RF-49: la distribución de un abono se crea en el móvil con un UUID local y el
   // servidor devuelve otro UUID para la misma pareja (abono, cuota). Se concilia por
   // esa clave natural para no romper la sincronización con un choque de unicidad.
@@ -106,17 +114,26 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
          OR
          (c.tipo='egreso.anular' AND EXISTS (
             SELECT 1 FROM egresos e WHERE e.id=c.entidad_id
-            AND e.usuario_id=? AND e.estado_sync='sincronizado'
+            AND e.usuario_id=? AND e.estado_sync <> 'error'
+         ) AND NOT EXISTS (
+            SELECT 1 FROM cola_operaciones c2 WHERE c2.entidad_id=c.entidad_id
+            AND c2.tipo='egreso.crear' AND c2.estado IN ('pendiente','error')
          ))
          OR
          (c.tipo='venta.anular' AND EXISTS (
             SELECT 1 FROM ventas v WHERE v.id=c.entidad_id
-            AND v.usuario_id=? AND v.estado_sync='sincronizado'
+            AND v.usuario_id=? AND v.estado_sync <> 'error'
+         ) AND NOT EXISTS (
+            SELECT 1 FROM cola_operaciones c2 WHERE c2.entidad_id=c.entidad_id
+            AND c2.tipo='venta.crear' AND c2.estado IN ('pendiente','error')
          ))
          OR
          (c.tipo='abono.anular' AND EXISTS (
             SELECT 1 FROM abonos a WHERE a.id=c.entidad_id
-            AND a.usuario_id=? AND a.estado_sync='sincronizado'
+            AND a.usuario_id=? AND a.estado_sync <> 'error'
+         ) AND NOT EXISTS (
+            SELECT 1 FROM cola_operaciones c2 WHERE c2.entidad_id=c.entidad_id
+            AND c2.tipo='abono.crear' AND c2.estado IN ('pendiente','error')
          ))
          OR
          (c.tipo='venta.crear' AND (
@@ -127,7 +144,10 @@ async function leerColaPendiente(db: DB, usuarioId: string): Promise<Cola[]> {
          OR
          (c.tipo='abono.crear' AND EXISTS (
             SELECT 1 FROM ventas v WHERE v.id=json_extract(c.datos,'$.venta_id')
-            AND v.usuario_id=? AND v.estado_sync='sincronizado'
+            AND v.usuario_id=? AND v.estado_sync <> 'error'
+         ) AND NOT EXISTS (
+            SELECT 1 FROM cola_operaciones c2 WHERE c2.entidad_id=json_extract(c.datos,'$.venta_id')
+            AND c2.tipo='venta.crear' AND c2.estado IN ('pendiente','error')
          ))
        )
        )
@@ -230,7 +250,10 @@ export async function sincronizarVentas(): Promise<void> {
           await tx.runAsync('DELETE FROM abonos_cuotas WHERE venta_id=? AND usuario_id=?', String(item.registros!.venta.id), usuarioId);
         }
         if (item.registros!.venta) await aplicarFila(tx, 'ventas', item.registros!.venta, usuarioId);
-        for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas' && clave !== 'egresos')) for (const registro of item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas']) await aplicarFila(tx, tabla, registro, usuarioId);
+        for (const [clave, tabla] of Object.entries(mapaTabla).filter(([clave]) => clave !== 'ventas' && clave !== 'egresos' && clave !== 'productos')) {
+          const lista = item.registros![clave as 'items'|'cuotas'|'abonos'|'abonos_cuotas'];
+          if (lista) for (const registro of lista) await aplicarFila(tx, tabla, registro, usuarioId);
+        }
         if (item.registros!.abono) await aplicarFila(tx, 'abonos', item.registros!.abono, usuarioId);
         if (item.registros!.egreso) await aplicarFila(tx, 'egresos', item.registros!.egreso, usuarioId);
         if (item.registros!.recordatorios.length > 0) {
@@ -290,4 +313,5 @@ export async function sincronizarVentas(): Promise<void> {
     }
   }
   await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursorFinal, new Date().toISOString());
+  await subirComprobantesPendientes(api, db, usuarioId);
 }

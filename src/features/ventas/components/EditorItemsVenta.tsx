@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -14,10 +17,13 @@ import {
   listarProductosActivosCatalogo,
   type ProductoCatalogoLocal,
 } from '@/db/productos.repository';
+import { obtenerUrlApi } from '@/services/api/configuracionApi';
+import { hayConexion } from '@/services/conexion.service';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
 export type ItemVentaManual = {
   productoId?: string;
@@ -42,7 +48,29 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
   const [catalogo, setCatalogo] = useState<ProductoCatalogoLocal[]>([]);
   const [indiceCatalogo, setIndiceCatalogo] = useState<number | null>(null);
   const [busquedaCatalogo, setBusquedaCatalogo] = useState('');
+  const [actualizandoCatalogo, setActualizandoCatalogo] = useState(false);
+  const [fotoAmpliada, setFotoAmpliada] = useState<{ nombre: string; uri: string } | null>(null);
   const [preciosTexto, setPreciosTexto] = useState<Record<number, string>>({});
+  const montadoRef = useRef(true);
+
+  useEffect(() => () => {
+    montadoRef.current = false;
+  }, []);
+
+  const origenApi = useMemo(() => {
+    try {
+      return obtenerUrlApi().origin;
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const resolverImagenUrl = (url: string | null): string | null => {
+    if (!url) return null;
+    if (/^https?:\/\//i.test(url)) return url;
+    if (url.startsWith('/') && origenApi) return `${origenApi}${url}`;
+    return url;
+  };
 
   useEffect(() => {
     let activo = true;
@@ -88,9 +116,40 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
     onActualizar(indice, { precioUnitario: textoACentavos(texto) ?? 0 });
   };
 
+  const resetearAManual = (indice: number) => {
+    setPreciosTexto((prev) => ({ ...prev, [indice]: '' }));
+    onActualizar(indice, {
+      productoId: undefined,
+      concepto: '',
+      cantidad: 1,
+      precioUnitario: 0,
+    });
+  };
+
+  const abrirCatalogo = (indice: number) => {
+    setBusquedaCatalogo('');
+    setIndiceCatalogo(indice);
+    setActualizandoCatalogo(true);
+    void (async () => {
+      try {
+        if (await hayConexion()) {
+          await sincronizarCuenta();
+        }
+        const productos = await listarProductosActivosCatalogo();
+        if (montadoRef.current) setCatalogo(productos);
+      } catch {
+        // Conserva el catálogo local si falla la red o la sincronización.
+      } finally {
+        if (montadoRef.current) setActualizandoCatalogo(false);
+      }
+    })();
+  };
+
   return (
     <>
-      {items.map((item, indice) => (
+      {items.map((item, indice) => {
+        const esDeCatalogo = Boolean(item.productoId);
+        return (
         <View key={indice} style={styles.tarjeta}>
           <View style={styles.tarjetaCabecera}>
             <View style={styles.cabeceraIzquierda}>
@@ -100,13 +159,21 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
               {catalogo.length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    setBusquedaCatalogo('');
-                    setIndiceCatalogo(indice);
-                  }}
+                  onPress={() => abrirCatalogo(indice)}
                   style={styles.catalogoChip}
                 >
-                  <Text style={styles.catalogoChipTexto}>Del catálogo</Text>
+                  <Text style={styles.catalogoChipTexto}>
+                    {esDeCatalogo ? 'Cambiar' : 'Del catálogo'}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {esDeCatalogo ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => resetearAManual(indice)}
+                  style={styles.manualChip}
+                >
+                  <Text style={styles.manualChipTexto}>Manual</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -120,11 +187,12 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
           <Text style={styles.etiqueta}>Descripción</Text>
           <TextInput
             accessibilityLabel={`Descripción del ítem ${indice + 1}`}
+            editable={!esDeCatalogo}
             maxLength={160}
             placeholder="Ej. Camiseta deportiva"
             placeholderTextColor={tema.textoPlaceholder}
             onChangeText={(concepto) => onActualizar(indice, { concepto, productoId: undefined })}
-            style={styles.input}
+            style={[styles.input, esDeCatalogo && styles.inputBloqueado]}
             value={item.concepto}
           />
 
@@ -146,7 +214,7 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
             </View>
             <View style={styles.mitad}>
               <Text style={styles.etiqueta}>Precio unitario</Text>
-              <View style={styles.inputDinero}>
+              <View style={[styles.inputDinero, esDeCatalogo && styles.inputBloqueado]}>
                 <Text
                   accessibilityElementsHidden
                   importantForAccessibility="no"
@@ -156,6 +224,7 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
                 </Text>
                 <TextInput
                   accessibilityLabel={`Precio del item ${indice + 1} en dolares`}
+                  editable={!esDeCatalogo}
                   keyboardType="decimal-pad"
                   onChangeText={(v) => cambiarPrecioTexto(indice, v)}
                   placeholder="0,00"
@@ -179,7 +248,8 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
             </Text>
           ) : null}
         </View>
-      ))}
+        );
+      })}
 
       <Pressable accessibilityRole="button" onPress={onAgregar} style={styles.agregar}>
         <IconoLinea color={tema.primario} nombre="mas" size={18} />
@@ -196,10 +266,14 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
       <Modal
         animationType="fade"
         onRequestClose={() => setIndiceCatalogo(null)}
+        statusBarTranslucent
         transparent
         visible={indiceCatalogo !== null}
       >
-        <View style={styles.modalFondo}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalFondo}
+        >
           <View style={styles.modalCaja}>
             <View style={styles.modalCabecera}>
               <Text style={styles.modalTitulo}>Catálogo de productos</Text>
@@ -217,20 +291,37 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
               value={busquedaCatalogo}
             />
 
+            {actualizandoCatalogo ? (
+              <View style={styles.modalActualizando}>
+                <ActivityIndicator color={tema.primario} size="small" />
+                <Text style={styles.modalActualizandoTexto}>Actualizando catálogo...</Text>
+              </View>
+            ) : null}
+
             <FlatList
               data={catalogoFiltrado}
+              keyboardShouldPersistTaps="handled"
               keyExtractor={(item) => item.id}
               ListEmptyComponent={
                 <Text style={styles.modalVacio}>No hay productos que coincidan.</Text>
               }
-              renderItem={({ item }) => (
+              renderItem={({ item }) => {
+                const uriImagen = resolverImagenUrl(item.imagenUrl);
+                return (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => seleccionarProducto(item)}
                   style={styles.productoFila}
                 >
-                  {item.imagenUrl ? (
-                    <Image source={{ uri: item.imagenUrl }} style={styles.productoImagen} />
+                  {uriImagen ? (
+                    <Pressable
+                      accessibilityLabel={`Ver foto de ${item.nombre}`}
+                      accessibilityRole="button"
+                      hitSlop={6}
+                      onPress={() => setFotoAmpliada({ nombre: item.nombre, uri: uriImagen })}
+                    >
+                      <Image source={{ uri: uriImagen }} style={styles.productoImagen} />
+                    </Pressable>
                   ) : (
                     <View style={styles.productoImagenVacia}>
                       <IconoLinea color={tema.primario} nombre="venta" size={18} />
@@ -248,11 +339,40 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
                   </View>
                   <Text style={styles.productoPrecio}>{formatearDinero(item.precio)}</Text>
                 </Pressable>
-              )}
+                );
+              }}
               style={styles.modalLista}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setFotoAmpliada(null)}
+        statusBarTranslucent
+        transparent
+        visible={fotoAmpliada !== null}
+      >
+        <Pressable onPress={() => setFotoAmpliada(null)} style={styles.fotoFondo}>
+          <Pressable onPress={() => undefined} style={styles.fotoCaja}>
+            <View style={styles.modalCabecera}>
+              <Text numberOfLines={1} style={styles.fotoTitulo}>
+                {fotoAmpliada?.nombre ?? ''}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => setFotoAmpliada(null)}>
+                <Text style={styles.modalCerrar}>Cerrar</Text>
+              </Pressable>
+            </View>
+            {fotoAmpliada ? (
+              <Image
+                resizeMode="contain"
+                source={{ uri: fotoAmpliada.uri }}
+                style={styles.fotoGrande}
+              />
+            ) : null}
+          </Pressable>
+        </Pressable>
       </Modal>
     </>
   );
@@ -286,6 +406,16 @@ function crearEstilos(tema: PaletaTema) {
       paddingVertical: 4,
     },
     catalogoChipTexto: { color: tema.primario, fontSize: 12, fontWeight: '700' },
+    manualChip: {
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    manualChipTexto: { color: tema.textoSecundario, fontSize: 12, fontWeight: '600' },
+    inputBloqueado: { opacity: 0.72 },
     etiqueta: {
       color: tema.textoPrincipal,
       fontSize: 13,
@@ -366,7 +496,8 @@ function crearEstilos(tema: PaletaTema) {
       borderColor: tema.borde,
       borderRadius: radios.xl,
       borderWidth: 1,
-      maxHeight: '80%',
+      flexShrink: 1,
+      maxHeight: '85%',
       padding: espaciado.lg,
     },
     modalCabecera: {
@@ -389,6 +520,13 @@ function crearEstilos(tema: PaletaTema) {
       paddingHorizontal: espaciado.md,
     },
     modalLista: { flexGrow: 0 },
+    modalActualizando: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: espaciado.sm,
+    },
+    modalActualizandoTexto: { color: tema.textoSecundario, fontSize: 12, fontWeight: '600' },
     modalVacio: {
       color: tema.textoSecundario,
       paddingVertical: espaciado.xl,
@@ -419,5 +557,34 @@ function crearEstilos(tema: PaletaTema) {
     productoNombre: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
     productoCategoria: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
     productoPrecio: { color: tema.primario, fontSize: 15, fontWeight: '800' },
+    fotoFondo: {
+      alignItems: 'center',
+      backgroundColor: 'rgba(0,0,0,0.75)',
+      flex: 1,
+      justifyContent: 'center',
+      padding: espaciado.lg,
+    },
+    fotoCaja: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      maxWidth: 420,
+      padding: espaciado.lg,
+      width: '100%',
+    },
+    fotoTitulo: {
+      color: tema.textoPrincipal,
+      flex: 1,
+      marginRight: espaciado.md,
+      ...tipografia.subtitulo,
+      fontWeight: '800',
+    },
+    fotoGrande: {
+      backgroundColor: tema.fondo,
+      borderRadius: radios.lg,
+      height: 300,
+      width: '100%',
+    },
   });
 }

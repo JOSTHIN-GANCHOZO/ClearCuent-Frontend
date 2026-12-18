@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import {
+  Image,
+  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -13,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ESTADOS_CUOTA, ESTADOS_VENTA, TEXTO_SYNC, TIPOS_PAGO } from '@/features/ventas/estadoVenta';
 import { useVentaDetalleViewModel } from '@/features/ventas/hooks/useVentaDetalleViewModel';
+import { resolverUrlImagenApi } from '@/services/comprobanteImagen.service';
 import { Boton } from '@/shared/components/ui/Boton';
 import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
@@ -47,6 +50,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoDetalle>('datos');
   const [modalAnular, setModalAnular] = useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
+  const [comprobanteAmpliado, setComprobanteAmpliado] = useState<string | null>(null);
   const detalle = vm.detalle;
 
   // RF-19 CA3: volver conserva los filtros de la lista (misma instancia de la pantalla).
@@ -265,6 +269,17 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                         {pago.referencia && pago.metodoPago === 'transferencia' ? (
                           <Text style={styles.itemMeta}>Ref. {pago.referencia}</Text>
                         ) : null}
+                        {pago.comprobanteImagenUrl && pago.metodoPago === 'transferencia' ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() =>
+                              setComprobanteAmpliado(resolverUrlImagenApi(pago.comprobanteImagenUrl))
+                            }
+                            style={styles.comprobanteChip}
+                          >
+                            <Text style={styles.comprobanteChipTexto}>Ver foto del comprobante</Text>
+                          </Pressable>
+                        ) : null}
                       </View>
                       <Text style={styles.itemSubtotal}>{formatearDinero(pago.monto)}</Text>
                     </View>
@@ -420,6 +435,32 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
           />
         </View>
       </HojaInferior>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setComprobanteAmpliado(null)}
+        statusBarTranslucent
+        transparent
+        visible={comprobanteAmpliado !== null}
+      >
+        <Pressable onPress={() => setComprobanteAmpliado(null)} style={styles.comprobanteModalFondo}>
+          <Pressable onPress={() => undefined} style={styles.comprobanteModalCaja}>
+            <View style={styles.comprobanteModalCabecera}>
+              <Text style={styles.comprobanteModalTitulo}>Comprobante de transferencia</Text>
+              <Pressable accessibilityRole="button" onPress={() => setComprobanteAmpliado(null)}>
+                <Text style={styles.reintentarTexto}>Cerrar</Text>
+              </Pressable>
+            </View>
+            {comprobanteAmpliado ? (
+              <Image
+                resizeMode="contain"
+                source={{ uri: comprobanteAmpliado }}
+                style={styles.comprobanteImagen}
+              />
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -637,5 +678,40 @@ function crearEstilos(tema: PaletaTema) {
     volverEnlace: { justifyContent: 'center', marginTop: espaciado.sm, minHeight: 44 },
     vacioTitulo: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800' },
     vacioTexto: { color: tema.textoSecundario, ...tipografia.cuerpo, paddingVertical: 8 },
+    comprobanteChip: { alignSelf: 'flex-start', marginTop: 4 },
+    comprobanteChipTexto: { color: tema.primario, fontSize: 12, fontWeight: '700' },
+    comprobanteModalFondo: {
+      alignItems: 'center',
+      backgroundColor: 'rgba(0,0,0,0.75)',
+      flex: 1,
+      justifyContent: 'center',
+      padding: espaciado.lg,
+    },
+    comprobanteModalCaja: {
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      maxWidth: 420,
+      padding: espaciado.lg,
+      width: '100%',
+    },
+    comprobanteModalCabecera: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: espaciado.md,
+    },
+    comprobanteModalTitulo: {
+      color: tema.textoPrincipal,
+      ...tipografia.subtitulo,
+      fontWeight: '800',
+    },
+    comprobanteImagen: {
+      backgroundColor: tema.fondo,
+      borderRadius: radios.lg,
+      height: 320,
+      width: '100%',
+    },
   });
 }

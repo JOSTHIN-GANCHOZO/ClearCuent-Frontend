@@ -23,6 +23,7 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
   ]);
   const [metodoPago, setMetodoPagoEstado] = useState<MetodoPago | undefined>();
   const [referencia, setReferencia] = useState('');
+  const [comprobanteUri, setComprobanteUri] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
   const [cargandoClientes, setCargandoClientes] = useState(true);
   const [errorClientes, setErrorClientes] = useState(false);
@@ -36,7 +37,10 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
   // B-3: con efectivo no se conserva ni se envía la referencia.
   const setMetodoPago = (metodo: MetodoPago) => {
     setMetodoPagoEstado(metodo);
-    if (metodo === 'efectivo') setReferencia('');
+    if (metodo === 'efectivo') {
+      setReferencia('');
+      setComprobanteUri(null);
+    }
   };
 
   const cargarClientes = useCallback(async (texto = '') => {
@@ -107,8 +111,9 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
       metodoPago,
       // B-3: la referencia solo aplica a transferencia.
       referencia: metodoPago === 'transferencia' ? referencia.trim() || undefined : undefined,
+      comprobanteUri: metodoPago === 'transferencia' ? comprobanteUri || undefined : undefined,
     }),
-    [clienteId, items, metodoPago, referencia],
+    [clienteId, items, metodoPago, referencia, comprobanteUri],
   );
   const validacion = ventaContadoSchema.safeParse(datos);
   const puedeRevisar = validacion.success;
@@ -164,6 +169,8 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
     setMetodoPago,
     referencia,
     setReferencia,
+    comprobanteUri,
+    setComprobanteUri,
     total,
     puedeRevisar,
     datos,

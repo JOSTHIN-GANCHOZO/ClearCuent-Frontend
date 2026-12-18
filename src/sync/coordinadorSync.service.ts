@@ -1,5 +1,5 @@
 import { obtenerUsuarioIdActivo } from '@/db/baseDatos';
-import { hayConexion } from '@/services/conexion.service';
+import { hayConexion, reportarEstadoTransporte } from '@/services/conexion.service';
 import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
 import type { ResultadoSincronizacionClientes } from '@/sync/clientesSync.service';
 import { sincronizarClientes } from '@/sync/clientesSync.service';
@@ -37,11 +37,15 @@ async function intentarSincronizar(): Promise<Intento> {
     const resultado = await sincronizarClientes();
     return { ok: true, resultado: resultado ?? RESULTADO_VACIO };
   } catch (error) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.warn('[sync] Error en sincronizarCuenta:', error);
+    }
     return { ok: false, error: clasificarErrorSync(error) };
   }
 }
 
 function mapearExito(resultado: ResultadoSincronizacionClientes): ResultadoSync {
+  reportarEstadoTransporte(true);
   void reconciliarNotificacionesLocales();
   return {
     estado: resultado.descarga === 'fallida' ? 'parcial' : 'ok',
@@ -72,8 +76,10 @@ async function ejecutarSync(): Promise<ResultadoSync> {
   const error = ultimoError ?? { clase: 'desconocido' };
   switch (error.clase) {
     case 'red':
+      reportarEstadoTransporte(false);
       return { estado: 'sinConexion', envio: 'sinPendientes', descarga: 'fallida' };
     case 'timeout':
+      reportarEstadoTransporte(false);
       return {
         estado: 'error',
         envio: 'sinPendientes',

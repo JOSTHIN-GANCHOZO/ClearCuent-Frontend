@@ -21,6 +21,8 @@ import { useVentaCreditoViewModel } from '@/features/ventas/hooks/useVentaCredit
 import { EditorItemsVenta } from '@/features/ventas/components/EditorItemsVenta';
 import { SelectorClienteVenta } from '@/features/ventas/components/SelectorClienteVenta';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { SelectorMetodoPago } from '@/shared/components/SelectorMetodoPago';
+import { SelectorImagenComprobante } from '@/shared/components/SelectorImagenComprobante';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
@@ -330,36 +332,18 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
                       <Text style={styles.metodoAyuda}>
                         Selecciona efectivo o transferencia.
                       </Text>
-                      <View style={styles.fila}>
-                        {(['efectivo', 'transferencia'] as const).map((m) => (
-                          <Pressable
-                            accessibilityLabel={
-                              m === 'efectivo'
-                                ? 'Pago inicial realizado en efectivo'
-                                : 'Pago inicial realizado por transferencia'
-                            }
-                            accessibilityRole="radio"
-                            accessibilityState={{ checked: vm.metodoPago === m }}
-                            key={m}
-                            onPress={() => {
-                              Keyboard.dismiss();
-                              vm.setMetodoPago(m);
-                            }}
-                            style={({ pressed }) => [
-                              styles.opcion,
-                              vm.metodoPago === m && styles.opcionActiva,
-                              pressed && styles.opcionPresionada,
-                            ]}
-                          >
-                            {vm.metodoPago === m ? (
-                              <IconoLinea color={tema.primario} nombre="check" size={16} />
-                            ) : null}
-                            <Text style={styles.opcionTexto}>
-                              {m === 'efectivo' ? 'Efectivo' : 'Transferencia'}
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </View>
+                      <SelectorMetodoPago
+                        obtenerAccessibilityLabel={(m) =>
+                          m === 'efectivo'
+                            ? 'Pago inicial realizado en efectivo'
+                            : 'Pago inicial realizado por transferencia'
+                        }
+                        onSeleccionar={(m) => {
+                          Keyboard.dismiss();
+                          vm.setMetodoPago(m);
+                        }}
+                        valor={vm.metodoPago}
+                      />
                       {!vm.metodoPago ? (
                         <Text style={styles.error}>Selecciona el método del pago inicial.</Text>
                       ) : null}
@@ -374,6 +358,10 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
                             placeholderTextColor={tema.textoPlaceholder}
                             style={styles.input}
                             value={vm.referencia}
+                          />
+                          <SelectorImagenComprobante
+                            onCambiar={vm.setComprobanteUri}
+                            uri={vm.comprobanteUri}
                           />
                         </>
                       ) : null}
@@ -804,6 +792,9 @@ function crearEstilos(tema: PaletaTema) {
       fontWeight: '700',
       textAlign: 'center',
       textTransform: 'capitalize',
+    },
+    opcionTextoActivo: {
+      color: tema.primario,
     },
     fechaBoton: {
       alignItems: 'center',
