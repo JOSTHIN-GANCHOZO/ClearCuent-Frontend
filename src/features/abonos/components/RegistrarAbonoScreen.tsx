@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRegistrarAbonoViewModel } from '@/features/abonos/hooks/useRegistrarAbonoViewModel';
+import { IconoLinea } from '@/shared/components/IconoLinea';
 import { SelectorImagenComprobante } from '@/shared/components/SelectorImagenComprobante';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
@@ -72,8 +73,18 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={s.cabecera}>
-          <Pressable accessibilityLabel="Volver al detalle del crédito" onPress={() => router.back()} style={s.toque}>
-            <Text style={s.enlace}>‹ Detalle</Text>
+          <Pressable
+            accessibilityLabel="Volver al detalle del crédito"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={({ pressed }) => [s.volver, pressed && s.volverPresionado]}
+          >
+            <View style={s.volverIcono}>
+              <View style={s.volverChevron}>
+                <IconoLinea color={tema.primario} nombre="chevron" size={16} />
+              </View>
+            </View>
+            <Text style={s.volverTexto}>Detalle</Text>
           </Pressable>
           <View style={s.tituloGrupo}>
             <View style={s.tituloTexto}>
@@ -283,8 +294,23 @@ function crearEstilos(tema: PaletaTema) {
     estadoVacio: { alignItems: 'center', gap: espaciado.md, padding: espaciado.xxhuge },
     contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxl, paddingTop: 10 },
     cabecera: { marginBottom: espaciado.lg },
-    toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-    enlace: { color: tema.primario, fontWeight: '700' },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 8,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.75, transform: [{ scale: 0.98 }] },
+    volverIcono: { alignItems: 'center', height: 20, justifyContent: 'center', width: 20 },
+    volverChevron: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
     tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
     tituloTexto: { flex: 1 },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },

@@ -26,6 +26,7 @@ import {
   type PeriodoPanel,
 } from '@/features/panel/periodos';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
+import { empujarRutaUnica } from '@/shared/navegacion';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { EstadoVacio, Esqueleto, IndicadorSync } from '@/shared/components/ui/Estado';
@@ -136,7 +137,7 @@ function FilaCuota({
       accessibilityHint="Abre el registro de abono para esta cuota"
       accessibilityLabel={`Cuota ${cuota.numero} de ${cuota.clienteNombre}, vence ${formatearFechaVisible(cuota.fechaVencimiento)}, saldo ${formatearDinero(cuota.saldo)}`}
       accessibilityRole="button"
-      onPress={() => router.push(`/abonos/${cuota.ventaId}/registrar` as never)}
+      onPress={() => empujarRutaUnica(router, `/abonos/${cuota.ventaId}/registrar` as never)}
       style={({ pressed }) => [estilos.cuota, pressed && estilos.cuotaPresionada]}
     >
       <View style={[estilos.cuotaAvatar, { backgroundColor: tema.exitoFondo }]}>
@@ -214,8 +215,8 @@ export function PanelScreen() {
     vm.indicadores.deuda === 0 &&
     totalCuotas === 0;
 
-  const abrirHistorial = () => router.push('/panel/historial' as never);
-  const abrirRecordatorios = () => router.push('/recordatorios' as never);
+  const abrirHistorial = () => empujarRutaUnica(router, '/panel/historial' as never);
+  const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
   const nombre = primerNombre(identidad?.nombre);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 

@@ -52,6 +52,7 @@ export function useHistorialViewModel(): HistorialViewModel {
   const desdeTocadoRef = useRef(false);
   const hastaTocadoRef = useRef(false);
   const tokenRef = useRef(0);
+  const yaCargoRef = useRef(false);
   const [movimientos, setMovimientos] = useState<MovimientoHistorial[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(false);
@@ -65,12 +66,13 @@ export function useHistorialViewModel(): HistorialViewModel {
       return;
     }
     const token = ++tokenRef.current;
-    setCargando(true);
+    if (!yaCargoRef.current) setCargando(true);
     setError(false);
     try {
       const lista = await listarHistorialMovimientos(rango.desde, rango.hasta, tipo);
       if (token !== tokenRef.current) return;
       setMovimientos(lista);
+      yaCargoRef.current = true;
     } catch {
       if (token === tokenRef.current) setError(true);
     } finally {

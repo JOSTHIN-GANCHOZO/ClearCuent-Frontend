@@ -24,6 +24,7 @@ import {
   type EstadoCliente,
 } from '@/features/clientes/estadoCliente';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
+import { empujarRutaUnica } from '@/shared/navegacion';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
@@ -76,8 +77,8 @@ export function ClientesScreen() {
     listaRef.current?.scrollToOffset({ animated: false, offset: 0 });
   };
 
-  const irANuevo = () => router.push('/clientes/nuevo');
-  const abrirRecordatorios = () => router.push('/recordatorios' as never);
+  const irANuevo = () => empujarRutaUnica(router, '/clientes/nuevo');
+  const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 
   if (estado.tipo === 'cargando') {
@@ -293,7 +294,7 @@ export function ClientesScreen() {
                 <Pressable
                   accessibilityLabel={`Cliente, ${item.nombre}, teléfono ${item.telefono}, ${etiquetaEstado.toLowerCase()}${conDeuda ? `, debe ${formatearDinero(item.saldoPendiente)}` : ', sin deuda'}`}
                   accessibilityRole="button"
-                  onPress={() => router.push(`/clientes/${item.id}`)}
+                  onPress={() => empujarRutaUnica(router, `/clientes/${item.id}`)}
                   style={({ pressed }) => [
                     estilos.tarjeta,
                     { backgroundColor: tema.superficieElevada, borderColor: tema.borde },

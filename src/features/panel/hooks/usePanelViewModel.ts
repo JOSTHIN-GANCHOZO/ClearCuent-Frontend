@@ -26,6 +26,7 @@ import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { fechaNegocioEnZona } from '@/shared/fechas';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 import { obtenerEstadoOffline, type EstadoOffline } from '@/sync/estadoOffline.service';
+import { useSyncEnVivo } from '@/sync/useSyncEnVivo';
 
 const INDICADORES_VACIOS: IndicadoresPanel = {
   ventas: 0,
@@ -104,7 +105,7 @@ export function usePanelViewModel(): PanelViewModel {
   );
   const errorRango = periodo === 'personalizado' && !rangoValido(personalizado);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async (silencioso = false) => {
     if (periodo === 'personalizado' && !rangoValido(personalizado)) {
       setCargando(false);
       setError(false);
@@ -112,7 +113,7 @@ export function usePanelViewModel(): PanelViewModel {
     }
     const rangoActual = rangoDePeriodo(periodo, hoy, personalizado);
     const token = ++tokenCargaRef.current;
-    setCargando(true);
+    if (!silencioso) setCargando(true);
     setError(false);
     try {
       const configRecordatorios = await obtenerConfigRecordatoriosLocal().catch(
@@ -169,10 +170,12 @@ export function usePanelViewModel(): PanelViewModel {
     }, [cargar, sincronizar]),
   );
 
+  useSyncEnVivo(useCallback(() => cargar(true), [cargar]));
+
   // RF-33 CA1: al cambiar periodo o rango personalizado se recalculan los datos.
   useEffect(() => {
     // Se difiere un microtask para no encadenar renders sincrónicos en el efecto.
-    void Promise.resolve().then(cargar);
+    void Promise.resolve().then(() => cargar());
   }, [cargar]);
 
   // RF-49: al recuperar la conexión se reintenta empujar/descargar y recargar.

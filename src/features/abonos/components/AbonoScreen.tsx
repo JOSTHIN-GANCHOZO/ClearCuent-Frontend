@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { CuotaDetalle } from '@/db/abonos.repository';
 import { useAbonoViewModel } from '@/features/abonos/hooks/useAbonosViewModel';
+import { IconoLinea } from '@/shared/components/IconoLinea';
 import { Boton } from '@/shared/components/ui/Boton';
 import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
@@ -74,21 +75,39 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
   const cuotasPagadas = c.cuotas.filter((q) => q.estado === 'pagada').length;
   const saldado = c.saldo <= 0;
   const puedeAbonar = !saldado && c.estado !== 'anulada';
+  const codigoCredito = c.codigoComprobante ?? c.codigoProvisional;
+  const esProvisional = !c.codigoComprobante && Boolean(c.codigoProvisional);
 
   return (
     <SafeAreaView style={s.segura}>
       <Halos />
       <ScrollView contentContainerStyle={s.contenido} showsVerticalScrollIndicator={false}>
         <View style={s.cabecera}>
-          <Pressable accessibilityLabel="Volver a ventas" onPress={() => router.back()} style={s.toque}>
-            <Text style={s.enlace}>‹ Ventas</Text>
+          <Pressable
+            accessibilityLabel="Volver a ventas"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={({ pressed }) => [s.volver, pressed && s.volverPresionado]}
+          >
+            <View style={s.volverIcono}>
+              <View style={s.volverChevron}>
+                <IconoLinea color={tema.primario} nombre="chevron" size={16} />
+              </View>
+            </View>
+            <Text style={s.volverTexto}>Ventas</Text>
           </Pressable>
           <View style={s.tituloGrupo}>
             <View style={s.tituloTexto}>
               <Text accessibilityRole="header" style={s.titulo}>
                 {c.clienteNombre}
               </Text>
-              <Text style={s.subtitulo}>Detalle del crédito y abonos</Text>
+              <Text style={s.subtitulo}>
+                {codigoCredito
+                  ? esProvisional
+                    ? `Crédito provisional ${codigoCredito}`
+                    : `Crédito #${codigoCredito}`
+                  : 'Detalle del crédito y abonos'}
+              </Text>
             </View>
             <View style={[s.estadoChip, { backgroundColor: estadoVenta.fondo }]}>
               <Text style={[s.estadoTexto, { color: estadoVenta.color }]}>{estadoVenta.texto}</Text>
@@ -152,6 +171,14 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
           <Text style={s.metaHero}>
             Total {formatearDinero(c.total)} · {cuotasPagadas} de {c.cuotas.length} cuotas pagadas
           </Text>
+          {c.items && c.items.length > 0 ? (
+            <Text numberOfLines={2} style={s.metaHeroProductos}>
+              Productos:{' '}
+              {c.items
+                .map((it) => (it.cantidad > 1 ? `${it.cantidad}× ${it.concepto}` : it.concepto))
+                .join(' · ')}
+            </Text>
+          ) : null}
         </TarjetaHero>
 
         <Text style={s.seccion}>Cuotas</Text>
@@ -292,8 +319,31 @@ function crearEstilos(tema: PaletaTema) {
     estadoVacio: { alignItems: 'center', gap: espaciado.md, padding: espaciado.xxhuge },
     contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxl, paddingTop: 10 },
     cabecera: { marginBottom: espaciado.lg },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 8,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.75, transform: [{ scale: 0.98 }] },
+    volverIcono: { alignItems: 'center', height: 20, justifyContent: 'center', width: 20 },
+    volverChevron: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
     toque: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
-    enlace: { color: tema.primario, fontWeight: '700' },
+    metaHeroProductos: {
+      color: tema.heroTexto,
+      fontSize: 13,
+      fontWeight: '600',
+      marginTop: 6,
+      opacity: 0.92,
+    },
     tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
     tituloTexto: { flex: 1 },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },

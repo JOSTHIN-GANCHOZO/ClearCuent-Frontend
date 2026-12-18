@@ -13,6 +13,7 @@ import {
 } from '@/features/clientes/estadoCliente';
 import { obtenerHoyNegocio } from '@/features/clientes/utils/hoyNegocio';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import { useSyncEnVivo } from '@/sync/useSyncEnVivo';
 
 export type FiltroClientes = 'todos' | 'con_deuda' | 'al_dia' | 'en_mora';
 export type ResumenClientes = { total: number; conDeuda: number; porCobrar: number };
@@ -176,6 +177,7 @@ export function useClientesViewModel(): {
   );
 
   useFocusEffect(useCallback(() => { void cargar(); }, [cargar]));
+  useSyncEnVivo(useCallback(() => conLista({}), [conLista]));
   useEffect(
     () =>
       observarConexion((conexion) =>

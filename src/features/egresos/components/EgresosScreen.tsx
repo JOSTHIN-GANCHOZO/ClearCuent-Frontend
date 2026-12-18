@@ -27,6 +27,7 @@ import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
+import { empujarRutaUnica } from '@/shared/navegacion';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { inicialesNombre } from '@/shared/iniciales';
 import { useTema } from '@/shared/theme/TemaContext';
@@ -298,7 +299,7 @@ export function EgresosScreen() {
               accessibilityLabel={`${item.concepto}, ${etiquetaTipo}, ${formatearDinero(item.monto)}, ${anulado ? 'Anulado' : 'Vigente'}`}
               accessibilityRole="button"
               key={item.id}
-              onPress={() => router.push(`/egresos/${item.id}` as never)}
+              onPress={() => empujarRutaUnica(router, `/egresos/${item.id}` as never)}
               style={({ pressed }) => [
                 s.tarjeta,
                 {
@@ -343,7 +344,7 @@ export function EgresosScreen() {
         accessibilityLabel="Registrar nuevo egreso"
         estilo={{ bottom: altura + 16 }}
         icono="mas"
-        onPress={() => router.push('/egresos/nuevo' as never)}
+        onPress={() => empujarRutaUnica(router, '/egresos/nuevo' as never)}
       />
     </SafeAreaView>
   );
