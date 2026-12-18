@@ -286,7 +286,7 @@ export function LoginScreen({
   return (
     <SafeAreaView edges={['top', 'bottom']} style={estilos.seguro}>
       <Halos />
-      <OndasFondo />
+      <OndasFondo animada />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={estilos.flex}

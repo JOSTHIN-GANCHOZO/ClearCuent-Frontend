@@ -25,6 +25,7 @@ import {
 } from '@/features/ventas/hooks/useListaVentasViewModel';
 import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import { formatearDinero } from '@/shared/dinero';
+import { empujarRutaUnica } from '@/shared/navegacion';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
@@ -82,7 +83,7 @@ export function ListaVentasScreen() {
 
   const irANueva = (ruta: '/ventas/nueva' | '/ventas/nueva-contado') => {
     setMostrarModalNueva(false);
-    router.push(ruta as never);
+    empujarRutaUnica(router, ruta as never);
   };
 
   return (
@@ -364,7 +365,7 @@ export function ListaVentasScreen() {
               accessibilityLabel={`${venta.clienteNombre}, ${esCredito ? 'a crédito' : 'al contado'}, ${estado.texto}, ${fechaVisible(venta.fecha)}, total ${formatearDinero(venta.total)}`}
               accessibilityRole="button"
               key={venta.id}
-              onPress={() => router.push(`/ventas/${venta.id}` as never)}
+              onPress={() => empujarRutaUnica(router, `/ventas/${venta.id}` as never)}
               style={({ pressed }) => [
                 estilos.tarjeta,
                 { backgroundColor: tema.superficieElevada, borderColor: tema.borde, shadowColor: tema.sombra },

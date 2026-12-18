@@ -20,6 +20,14 @@ export type ResultadoSync = {
 // RF-49: mutex por cuenta. Una segunda llamada reutiliza la promesa en curso en vez
 // de lanzar otro ciclo que competiría por el cursor y la cola.
 const enCurso = new Map<string, Promise<ResultadoSync>>();
+const escuchasCompletado = new Set<() => void>();
+
+export function suscribirSyncCompletado(escucha: () => void): () => void {
+  escuchasCompletado.add(escucha);
+  return () => {
+    escuchasCompletado.delete(escucha);
+  };
+}
 
 const esperar = (ms: number): Promise<void> => new Promise((resolver) => setTimeout(resolver, ms));
 
@@ -139,10 +147,17 @@ export async function sincronizarCuenta(): Promise<ResultadoSync> {
   if (existente) return existente;
 
   let promesa: Promise<ResultadoSync>;
-  promesa = ejecutarSync().finally(() => {
-    // Solo se libera si sigue siendo el mismo ciclo; evita borrar uno más nuevo.
-    if (enCurso.get(usuarioId) === promesa) enCurso.delete(usuarioId);
-  });
+  promesa = ejecutarSync()
+    .then((resultado) => {
+      if (resultado.estado === 'ok' || resultado.estado === 'parcial') {
+        escuchasCompletado.forEach((escucha) => escucha());
+      }
+      return resultado;
+    })
+    .finally(() => {
+      // Solo se libera si sigue siendo el mismo ciclo; evita borrar uno más nuevo.
+      if (enCurso.get(usuarioId) === promesa) enCurso.delete(usuarioId);
+    });
   enCurso.set(usuarioId, promesa);
   return promesa;
 }

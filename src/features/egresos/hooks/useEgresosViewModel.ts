@@ -42,6 +42,7 @@ export function useEgresosViewModel() {
   const [errorSync, setErrorSync] = useState(false);
   const enSync = useRef(false);
   const montado = useRef(true);
+  const yaCargo = useRef(false);
 
   useEffect(() => () => {
     montado.current = false;
@@ -82,7 +83,7 @@ export function useEgresosViewModel() {
       setCargando(false);
       return;
     }
-    setCargando(true);
+    if (!yaCargo.current) setCargando(true);
     setError(false);
     try {
       const resultado = await listarEgresos({
@@ -93,6 +94,7 @@ export function useEgresosViewModel() {
       if (!montado.current) return;
       setEgresos(resultado.egresos);
       setTotalPeriodo(resultado.totalPeriodo);
+      yaCargo.current = true;
     } catch {
       if (montado.current) setError(true);
     } finally {

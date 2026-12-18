@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { listarVentas, type VentaLista } from '@/db/ventas.repository';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import { useSyncEnVivo } from '@/sync/useSyncEnVivo';
 
 export type FiltroVentas = 'todas' | 'credito' | 'abonadas' | 'sin_abono' | 'contado';
 export type ModalidadFiltro = 'todas' | 'contado' | 'credito';
@@ -134,14 +135,14 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
     FILTROS_DETALLADOS_INICIALES,
   );
 
-  const cargar = useCallback(async () => {
-    setError(false);
+  const cargar = useCallback(async (silencioso = false) => {
+    if (!silencioso) setError(false);
     try {
       setVentas(await listarVentas());
     } catch {
-      setError(true);
+      if (!silencioso) setError(true);
     } finally {
-      setCargando(false);
+      if (!silencioso) setCargando(false);
     }
   }, []);
 
@@ -172,6 +173,8 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
       })();
     }, [cargar, sincronizar]),
   );
+
+  useSyncEnVivo(useCallback(() => cargar(true), [cargar]));
 
   // RF-19 CA2: al aplicar modalidad se refleja el mismo criterio en el chip rápido.
   const aplicarFiltrosDetallados = useCallback((filtros: FiltrosDetallados) => {

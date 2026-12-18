@@ -23,7 +23,10 @@ import { IconoLinea } from '@/shared/components/IconoLinea';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
-import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import {
+  sincronizarCuenta,
+  suscribirSyncCompletado,
+} from '@/sync/coordinadorSync.service';
 
 export type ItemVentaManual = {
   productoId?: string;
@@ -74,15 +77,20 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
 
   useEffect(() => {
     let activo = true;
-    void listarProductosActivosCatalogo()
-      .then((productos) => {
-        if (activo) setCatalogo(productos);
-      })
-      .catch(() => {
-        // Sin catálogo sincronizado se mantiene la captura manual sin bloquear la venta.
-      });
+    const recargarCatalogo = () => {
+      void listarProductosActivosCatalogo()
+        .then((productos) => {
+          if (activo) setCatalogo(productos);
+        })
+        .catch(() => {
+          // Sin catálogo sincronizado se mantiene la captura manual sin bloquear la venta.
+        });
+    };
+    recargarCatalogo();
+    const desuscribir = suscribirSyncCompletado(recargarCatalogo);
     return () => {
       activo = false;
+      desuscribir();
     };
   }, []);
 

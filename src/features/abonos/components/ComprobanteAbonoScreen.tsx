@@ -70,7 +70,9 @@ export function ComprobanteAbonoScreen({ abonoId }: { abonoId: string }) {
           style={({ pressed }) => [styles.volver, pressed && styles.volverPresionado]}
         >
           <View style={styles.volverIcono}>
-            <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+            <View style={styles.volverChevron}>
+              <IconoLinea color={tema.primario} nombre="chevron" size={16} />
+            </View>
           </View>
           <Text style={styles.volverTexto}>Volver</Text>
         </Pressable>
@@ -202,20 +204,23 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     segura: { backgroundColor: tema.fondo, flex: 1 },
     encabezado: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
-    volver: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 6, minHeight: 40 },
-    volverPresionado: { opacity: 0.7 },
-    volverIcono: {
+    volver: {
       alignItems: 'center',
+      alignSelf: 'flex-start',
       backgroundColor: tema.superficieElevada,
       borderColor: tema.borde,
-      borderRadius: 16,
+      borderRadius: radios.pill,
       borderWidth: 1,
-      height: 30,
+      flexDirection: 'row',
+      gap: 8,
       justifyContent: 'center',
-      transform: [{ rotate: '180deg' }],
-      width: 30,
+      minHeight: 42,
+      paddingHorizontal: 12,
     },
-    volverTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    volverPresionado: { opacity: 0.75, transform: [{ scale: 0.98 }] },
+    volverIcono: { alignItems: 'center', height: 20, justifyContent: 'center', width: 20 },
+    volverChevron: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
     tituloFila: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 6 },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800' },
     chipOffline: {

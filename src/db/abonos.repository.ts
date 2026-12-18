@@ -25,7 +25,7 @@ async function obtenerHoyCuenta(): Promise<string> {
 
 export type CuotaDetalle = { id: string; numero: number; fechaVencimiento: string; monto: number; montoPagado: number; estado: 'pendiente'|'parcial'|'pagada'|'vencida' };
 export type AbonoHistorial = { id: string; monto: number; fecha: string; metodoPago: string; comprobanteImagenUrl?: string | null; estadoSync: string; estado: 'vigente'|'anulado'; motivoAnulacion: string | null; tipo: 'contado'|'pago_inicial'|'abono' };
-export type CreditoDetalle = { id: string; clienteNombre: string; total: number; pagado: number; saldo: number; estado: string; estadoSync: string; cuotas: CuotaDetalle[]; historial: AbonoHistorial[] };
+export type CreditoDetalle = { id: string; clienteNombre: string; codigoComprobante?: string | null; codigoProvisional?: string | null; total: number; pagado: number; saldo: number; estado: string; estadoSync: string; items?: { concepto: string; cantidad: number }[]; cuotas: CuotaDetalle[]; historial: AbonoHistorial[] };
 
 export async function listarCreditos(): Promise<CreditoDetalle[]> {
   const db = await obtenerBaseDatosLocal();
@@ -35,7 +35,7 @@ export async function listarCreditos(): Promise<CreditoDetalle[]> {
 
 export async function obtenerCredito(id: string): Promise<CreditoDetalle | null> {
   const db = await obtenerBaseDatosLocal();
-  const venta = await db.getFirstAsync<{ id:string; total:number; estado:string; estado_sync:string; cliente_nombre:string }>(`SELECT v.id,v.total,v.estado,v.estado_sync,COALESCE(c.nombre,'Cliente') cliente_nombre FROM ventas v LEFT JOIN clientes c ON c.id=v.cliente_id WHERE v.id=? AND v.modalidad='credito'`, id);
+  const venta = await db.getFirstAsync<{ id:string; total:number; estado:string; estado_sync:string; codigo_comprobante:string|null; codigo_provisional:string|null; cliente_nombre:string }>(`SELECT v.id,v.total,v.estado,v.estado_sync,v.codigo_comprobante,v.codigo_provisional,COALESCE(c.nombre,'Cliente') cliente_nombre FROM ventas v LEFT JOIN clientes c ON c.id=v.cliente_id WHERE v.id=? AND v.modalidad='credito'`, id);
   if (!venta) return null;
   const hoy = format(new Date(), 'yyyy-MM-dd');
   // RF-23/RF-24 CA1: el pagado de cada cuota se deriva de las aplicaciones de abonos
@@ -59,10 +59,18 @@ export async function obtenerCredito(id: string): Promise<CreditoDetalle | null>
     return { id:c.id, numero:c.numero, fechaVencimiento:c.fecha_vencimiento, monto:c.monto, montoPagado, estado: (montoPagado >= c.monto ? 'pagada' : c.fecha_vencimiento < hoy ? 'vencida' : montoPagado > 0 ? 'parcial' : 'pendiente') as CuotaDetalle['estado'] };
   });
   const historial = await db.getAllAsync<{ id:string;monto:number;fecha:string;metodo_pago:string;comprobante_imagen_url:string|null;estado_sync:string;estado:'vigente'|'anulado';motivo_anulacion:string|null;tipo:'contado'|'pago_inicial'|'abono' }>(`SELECT id,monto,fecha,metodo_pago,comprobante_imagen_url,estado_sync,estado,motivo_anulacion,tipo FROM abonos WHERE venta_id=? AND tipo='abono' ORDER BY fecha DESC,creado_en DESC`, id);
+  const filasItems = await db.getAllAsync<{ concepto: string; cantidad: number }>(
+    `SELECT concepto, cantidad FROM venta_items WHERE venta_id = ? ORDER BY creado_en ASC`,
+    id,
+  );
+  const items = (filasItems ?? []).map((it) => ({
+    concepto: it.concepto,
+    cantidad: Number(it.cantidad),
+  }));
   const saldo = cuotas.reduce((s,c) => s + c.monto - c.montoPagado, 0);
   const pagado = Math.max(0, venta.total - saldo);
   const estado = saldo === 0 ? 'pagada' : cuotas.some((c) => c.estado === 'vencida') ? 'vencida' : cuotas.some((c) => c.montoPagado > 0) ? 'abonada' : 'pendiente';
-  return { id, clienteNombre:venta.cliente_nombre, total:venta.total, pagado, saldo, estado, estadoSync:venta.estado_sync, cuotas, historial:historial.map((a) => ({ id:a.id,monto:a.monto,fecha:a.fecha,metodoPago:a.metodo_pago,comprobanteImagenUrl:a.comprobante_imagen_url,estadoSync:a.estado_sync,estado:a.estado,motivoAnulacion:a.motivo_anulacion,tipo:a.tipo })) };
+  return { id, clienteNombre:venta.cliente_nombre, codigoComprobante:venta.codigo_comprobante??null, codigoProvisional:venta.codigo_provisional??null, total:venta.total, pagado, saldo, estado, estadoSync:venta.estado_sync, items, cuotas, historial:historial.map((a) => ({ id:a.id,monto:a.monto,fecha:a.fecha,metodoPago:a.metodo_pago,comprobanteImagenUrl:a.comprobante_imagen_url,estadoSync:a.estado_sync,estado:a.estado,motivoAnulacion:a.motivo_anulacion,tipo:a.tipo })) };
 }
 
 export async function crearAbonoLocal(datos: AbonoFormulario) {

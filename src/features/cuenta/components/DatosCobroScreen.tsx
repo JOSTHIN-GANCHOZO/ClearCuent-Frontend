@@ -120,9 +120,14 @@ export function DatosCobroScreen() {
           accessibilityLabel="Volver al perfil"
           accessibilityRole="button"
           onPress={() => router.back()}
-          style={styles.volver}
+          style={({ pressed }) => [styles.volver, pressed && styles.volverPresionado]}
         >
-          <Text style={styles.volverTexto}>‹ Perfil</Text>
+          <View style={styles.volverIcono}>
+            <View style={styles.volverChevron}>
+              <IconoLinea color={tema.primario} nombre="chevron" size={16} />
+            </View>
+          </View>
+          <Text style={styles.volverTexto}>Perfil</Text>
         </Pressable>
         <Text accessibilityRole="header" style={styles.titulo}>
           Datos de cobro
@@ -614,7 +619,22 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     seguro: { backgroundColor: tema.fondo, flex: 1 },
     encabezado: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
-    volver: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 8,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.75, transform: [{ scale: 0.98 }] },
+    volverIcono: { alignItems: 'center', height: 20, justifyContent: 'center', width: 20 },
+    volverChevron: { transform: [{ rotate: '180deg' }] },
     volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5, marginTop: 4 },
     subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
