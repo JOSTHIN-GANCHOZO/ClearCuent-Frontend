@@ -51,6 +51,7 @@ export const itemVentaSchema = z.object({
 export const ventaCreditoSchema = z.object({
   clienteId: z.string().uuid(), items: z.array(itemVentaSchema).min(1), pagoInicial: enteroSeguroNoNegativo,
   metodoPago: z.enum(['efectivo', 'transferencia']).optional(), referencia: z.string().trim().max(120).optional(),
+  comprobanteUri: z.string().trim().min(1).optional(),
   numeroCuotas: z.number().refine((valor) => Number.isSafeInteger(valor) && valor >= 1 && valor <= 12), frecuencia: z.enum(['semanal', 'quincenal', 'mensual']),
   fechaPrimeraCuota: z.string().refine(esFechaCalendario, 'Ingresa una fecha válida en formato YYYY-MM-DD.'),
 }).superRefine((datos, contexto) => {

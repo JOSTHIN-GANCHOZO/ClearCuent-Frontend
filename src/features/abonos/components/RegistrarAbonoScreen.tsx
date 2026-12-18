@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRegistrarAbonoViewModel } from '@/features/abonos/hooks/useRegistrarAbonoViewModel';
+import { SelectorImagenComprobante } from '@/shared/components/SelectorImagenComprobante';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
@@ -178,6 +179,11 @@ export function RegistrarAbonoScreen({ ventaId }: { ventaId: string }) {
               placeholderTextColor={tema.textoPlaceholder}
               style={[s.input, { backgroundColor: tema.superficieElevada, borderColor: tema.borde, color: tema.textoPrincipal }]}
               value={vm.referencia}
+            />
+            <SelectorImagenComprobante
+              deshabilitado={confirmando}
+              onCambiar={vm.setComprobanteUri}
+              uri={vm.comprobanteUri}
             />
           </>
         ) : null}

@@ -9,5 +9,6 @@ export const abonoSchema = z.object({
   }),
   metodoPago: z.enum(['efectivo', 'transferencia']),
   referencia: z.string().trim().max(120).optional(),
+  comprobanteUri: z.string().trim().min(1).optional(),
 });
 export type AbonoFormulario = z.infer<typeof abonoSchema>;

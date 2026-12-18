@@ -13,6 +13,7 @@ export const ventaContadoSchema = z
     items: z.array(itemVentaSchema).min(1),
     metodoPago: z.enum(['efectivo', 'transferencia']),
     referencia: z.string().trim().max(120).optional(),
+    comprobanteUri: z.string().trim().min(1).optional(),
   })
   .superRefine((datos, contexto) => {
     // RF-15 CA1/CA3: el total en centavos se calcula y valida con la lógica segura existente.

@@ -303,7 +303,8 @@ describe('RF-49 — cola de sincronización comercial (ventas/abonos)', () => {
     const sql = sqlDeColaVentas()!;
     expect(sql).toContain('EXISTS (');
     expect(sql).toContain('FROM ventas v');
-    expect(sql).toContain("v.estado_sync='sincronizado'");
+    expect(sql).toContain("v.estado_sync <> 'error'");
+    expect(sql).toContain("c2.tipo='venta.crear'");
     expect(sql).toContain('v.usuario_id=?');
     expect(sql).toContain('ORDER BY c.orden_local ASC');
     // Con la venta aún pendiente, el abono no entra en la primera pasada: solo la venta.

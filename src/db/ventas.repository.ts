@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { z } from 'zod';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
+import { persistirComprobanteLocal } from '@/services/comprobanteImagen.service';
 import { reconciliarNotificacionesLocales } from '@/services/notificacionesLocales.service';
 import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 import { calcularTotalSeguro, ventaCreditoSchema, type VentaCreditoFormulario } from '@/features/ventas/schemas/ventaCredito.schema';
@@ -144,6 +145,10 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
   const cuotas = calcularCronograma(total, datosValidos.pagoInicial, datosValidos.numeroCuotas, datosValidos.frecuencia, datosValidos.fechaPrimeraCuota)
     .map((cuota) => ({ ...cuota, id: randomUUID() }));
   const pagoInicial = datosValidos.pagoInicial > 0 ? { id: randomUUID(), monto: datosValidos.pagoInicial, metodo_pago: datosValidos.metodoPago!, ...(datosValidos.metodoPago === 'transferencia' && datosValidos.referencia ? { referencia: datosValidos.referencia } : {}) } : undefined;
+  const comprobanteInicialUrl =
+    pagoInicial && pagoInicial.metodo_pago === 'transferencia' && datosValidos.comprobanteUri
+      ? await persistirComprobanteLocal(pagoInicial.id, datosValidos.comprobanteUri)
+      : null;
   // H-2/RF-19 CA4: estado inicial coherente con el servidor (pago inicial = abonada).
   const estadoInicial = datosValidos.pagoInicial > 0 ? 'abonada' : 'pendiente';
   await conTransaccionLocal(async (db) => {
@@ -152,7 +157,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'credito',?,?,?,?,?,?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, datosValidos.numeroCuotas, datosValidos.frecuencia, estadoInicial, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
     for (const cuota of cuotas) await db.runAsync(`INSERT INTO cuotas(id,usuario_id,venta_id,numero,fecha_vencimiento,monto,monto_pagado,estado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,0,'pendiente',?,?,'pendiente')`, cuota.id, usuarioId, ventaId, cuota.numero, cuota.fechaVencimiento, cuota.monto, ahora, ahora);
-    if (pagoInicial) await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,'pago_inicial',?,?,'pendiente')`, pagoInicial.id, usuarioId, ventaId, pagoInicial.monto, fecha, pagoInicial.metodo_pago, pagoInicial.referencia ?? null, ahora, ahora);
+    if (pagoInicial) await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'pago_inicial',?,?,'pendiente',?)`, pagoInicial.id, usuarioId, ventaId, pagoInicial.monto, fecha, pagoInicial.metodo_pago, pagoInicial.referencia ?? null, ahora, ahora, comprobanteInicialUrl);
     const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, ...(item.productoId ? { producto_id: item.productoId } : {}), concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
     await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
   });
@@ -179,6 +184,10 @@ export async function crearVentaContadoLocal(
   // RES-08/RN 5.2.7: fecha de negocio en la zona horaria de la cuenta.
   const fecha = await obtenerFechaNegocio();
   const items = datosValidos.items.map((item) => ({ ...item, id: randomUUID() }));
+  const comprobanteImagenUrl =
+    datosValidos.metodoPago === 'transferencia' && datosValidos.comprobanteUri
+      ? await persistirComprobanteLocal(pagoId, datosValidos.comprobanteUri)
+      : null;
   await conTransaccionLocal(async (db) => {
     // H-3/VTA-04: un cliente referenciado debe existir para el usuario activo; se evita
     // un error crudo de clave foránea y la transacción revierte completa.
@@ -195,7 +204,7 @@ export async function crearVentaContadoLocal(
     // RF-16 CA4: venta pagada sin cuotas ni frecuencia; el pago se guarda como abono «contado».
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId ?? null, total, fecha, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
-    await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente')`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora);
+    await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente',?)`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora, comprobanteImagenUrl);
     // Contrato /sync v1: contado envía el pago (sin campos de crédito ni cuotas).
     const operacion = {
       modalidad: 'contado',
@@ -234,6 +243,7 @@ export type PagoVentaDetalle = {
   fecha: string;
   metodoPago: string;
   referencia: string | null;
+  comprobanteImagenUrl?: string | null;
   tipo: 'contado' | 'pago_inicial' | 'abono';
   estadoSync: VentaLista['estadoSync'];
 };
@@ -326,10 +336,11 @@ export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
     fecha: string;
     metodo_pago: string;
     referencia: string | null;
+    comprobante_imagen_url: string | null;
     tipo: PagoVentaDetalle['tipo'];
     estado_sync: PagoVentaDetalle['estadoSync'];
   }>(
-    `SELECT id, monto, fecha, metodo_pago, referencia, tipo, estado_sync
+    `SELECT id, monto, fecha, metodo_pago, referencia, comprobante_imagen_url, tipo, estado_sync
      FROM abonos WHERE venta_id = ? AND estado = 'vigente'
      ORDER BY fecha ASC, creado_en ASC`,
     id,
@@ -369,6 +380,7 @@ export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
     fecha: pago.fecha,
     metodoPago: pago.metodo_pago,
     referencia: pago.referencia,
+    comprobanteImagenUrl: pago.comprobante_imagen_url,
     tipo: pago.tipo,
     estadoSync: pago.estado_sync,
   }));

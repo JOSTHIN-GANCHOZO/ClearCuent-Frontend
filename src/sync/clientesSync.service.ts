@@ -107,6 +107,9 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
     await sincronizarVentas();
     return { envio: validas.length > 0 ? 'procesado' : 'sinPendientes', descarga: 'completa' };
   } catch (error) {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.warn('[sync] Error en sincronizarVentas (descarga/push):', error);
+    }
     // RF-49: un push ya confirmado no vuelve a pendiente porque falle el pull posterior.
     // Los fallos de transporte, límite o sesión se propagan para que el coordinador los
     // clasifique y no se confundan con una descarga incompleta cualquiera.

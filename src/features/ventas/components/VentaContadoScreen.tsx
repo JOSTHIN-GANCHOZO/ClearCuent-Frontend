@@ -19,6 +19,8 @@ import { EditorItemsVenta } from '@/features/ventas/components/EditorItemsVenta'
 import { SelectorClienteVenta } from '@/features/ventas/components/SelectorClienteVenta';
 import { useVentaContadoViewModel } from '@/features/ventas/hooks/useVentaContadoViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { SelectorMetodoPago } from '@/shared/components/SelectorMetodoPago';
+import { SelectorImagenComprobante } from '@/shared/components/SelectorImagenComprobante';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { OndasFondo } from '@/shared/components/ui/Ondas';
 import { formatearDinero } from '@/shared/dinero';
@@ -391,24 +393,10 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
             />
 
             <Text style={styles.seccion}>Método de pago</Text>
-            <View style={styles.opciones}>
-              {(['efectivo', 'transferencia'] as const).map((metodo) => {
-                const activo = vm.metodoPago === metodo;
-                return (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: activo }}
-                    key={metodo}
-                    onPress={() => vm.setMetodoPago(metodo)}
-                    style={[styles.opcion, activo && styles.opcionActiva]}
-                  >
-                    <Text style={styles.opcionTexto}>
-                      {metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SelectorMetodoPago
+              onSeleccionar={(metodo) => vm.setMetodoPago(metodo)}
+              valor={vm.metodoPago}
+            />
             {vm.metodoPago === 'transferencia' ? (
               <>
                 <Text style={styles.etiqueta}>Referencia opcional</Text>
@@ -420,6 +408,10 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
                   placeholderTextColor={tema.textoPlaceholder}
                   style={styles.input}
                   value={vm.referencia}
+                />
+                <SelectorImagenComprobante
+                  onCambiar={vm.setComprobanteUri}
+                  uri={vm.comprobanteUri}
                 />
               </>
             ) : null}
@@ -651,6 +643,8 @@ function crearEstilos(tema: PaletaTema) {
       borderRadius: radios.lg,
       borderWidth: 1,
       flex: 1,
+      flexDirection: 'row',
+      gap: espaciado.xs,
       justifyContent: 'center',
       minHeight: 50,
       paddingHorizontal: espaciado.sm,
@@ -660,11 +654,15 @@ function crearEstilos(tema: PaletaTema) {
       borderColor: tema.primario,
       borderWidth: 2,
     },
+    opcionPresionada: { opacity: 0.76 },
     opcionTexto: {
       color: tema.textoPrincipal,
       fontSize: 13,
       fontWeight: '700',
       textAlign: 'center',
+    },
+    opcionTextoActivo: {
+      color: tema.primario,
     },
     etiqueta: {
       color: tema.textoPrincipal,

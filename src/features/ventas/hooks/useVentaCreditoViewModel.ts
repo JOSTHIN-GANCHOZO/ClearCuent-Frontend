@@ -26,6 +26,7 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
   const [pagoInicial, setPagoInicial] = useState(0);
   const [metodoPago, setMetodoPago] = useState<'efectivo' | 'transferencia' | undefined>();
   const [referencia, setReferencia] = useState('');
+  const [comprobanteUri, setComprobanteUri] = useState<string | null>(null);
   const [numeroCuotas, setNumeroCuotas] = useState(1);
   const [frecuencia, setFrecuenciaEstado] = useState<Frecuencia>('mensual');
   // RF-17 CA3: la primera cuota se sugiere según la frecuencia, contando desde hoy.
@@ -47,6 +48,7 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
       pagoInicial,
       metodoPago,
       referencia: referencia || undefined,
+      comprobanteUri: metodoPago === 'transferencia' ? comprobanteUri || undefined : undefined,
       numeroCuotas,
       frecuencia,
       fechaPrimeraCuota,
@@ -57,6 +59,7 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
       pagoInicial,
       metodoPago,
       referencia,
+      comprobanteUri,
       numeroCuotas,
       frecuencia,
       fechaPrimeraCuota,
@@ -130,6 +133,8 @@ export function useVentaCreditoViewModel(clienteInicial?: string) {
     setMetodoPago,
     referencia,
     setReferencia,
+    comprobanteUri,
+    setComprobanteUri,
     numeroCuotas,
     setNumeroCuotas,
     frecuencia,

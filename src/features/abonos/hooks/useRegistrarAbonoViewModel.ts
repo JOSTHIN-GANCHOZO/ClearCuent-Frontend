@@ -13,6 +13,7 @@ export function useRegistrarAbonoViewModel(ventaId: string) {
   const [monto,setMonto]=useState(0);
   const [metodoPago,setMetodoPago]=useState<'efectivo'|'transferencia'|undefined>();
   const [referencia,setReferencia]=useState('');
+  const [comprobanteUri,setComprobanteUri]=useState<string|null>(null);
   const [guardando,setGuardando]=useState(false);
   const [resultado,setResultado]=useState<'exito'|'error'|null>(null);
   const fecha=format(new Date(),'yyyy-MM-dd');
@@ -28,7 +29,7 @@ export function useRegistrarAbonoViewModel(ventaId: string) {
 
   useEffect(()=>{void Promise.resolve().then(cargar);},[cargar]);
 
-  const datos=useMemo(()=>({ventaId,monto,fecha,metodoPago:metodoPago!,...(referencia.trim()?{referencia:referencia.trim()}:{})}),[ventaId,monto,fecha,metodoPago,referencia]);
+  const datos=useMemo(()=>({ventaId,monto,fecha,metodoPago:metodoPago!,...(referencia.trim()?{referencia:referencia.trim()}:{}),...(metodoPago==='transferencia'&&comprobanteUri?{comprobanteUri}:{})}),[ventaId,monto,fecha,metodoPago,referencia,comprobanteUri]);
   const validacion=abonoSchema.safeParse(datos);
   const errorMonto=monto<=0?'Ingresa un monto mayor que cero.':credito&&monto>credito.saldo?'El monto supera el saldo pendiente.':null;
   const valido=validacion.success&&!errorMonto;
@@ -47,5 +48,5 @@ export function useRegistrarAbonoViewModel(ventaId: string) {
     }finally{ setGuardando(false); }
   },[validacion,credito,errorMonto,guardando]);
 
-  return {credito,cargando,errorCarga,monto,setMonto,metodoPago,setMetodoPago,referencia,setReferencia,fecha,guardando,resultado,errorMonto,valido,confirmar,cargar};
+  return {credito,cargando,errorCarga,monto,setMonto,metodoPago,setMetodoPago,referencia,setReferencia,comprobanteUri,setComprobanteUri,fecha,guardando,resultado,errorMonto,valido,confirmar,cargar};
 }
