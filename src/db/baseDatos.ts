@@ -22,6 +22,8 @@ const TABLAS_COLUMNAS_OPCIONALES: readonly (readonly [string, string, string])[]
   ['abonos', 'codigo_provisional', 'TEXT NULL'],
   ['abonos', 'comprobante_imagen_url', 'TEXT NULL'],
   ['productos', 'imagen_url', 'TEXT NULL'],
+  ['productos', 'stock', 'INTEGER NULL'],
+  ['productos', 'stock_minimo', 'INTEGER NULL'],
   ['estado_sync', 'catalogo_inicializado', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
@@ -211,6 +213,8 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       categoria TEXT NULL,
       activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)),
       imagen_url TEXT NULL,
+      stock INTEGER NULL,
+      stock_minimo INTEGER NULL,
       creado_en TEXT NOT NULL,
       actualizado_en TEXT NOT NULL,
       estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
