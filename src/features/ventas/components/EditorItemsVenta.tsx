@@ -157,6 +157,10 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
     <>
       {items.map((item, indice) => {
         const esDeCatalogo = Boolean(item.productoId);
+        const productoCatalogo = item.productoId
+          ? catalogo.find((p) => p.id === item.productoId)
+          : undefined;
+        const stockDisponible = productoCatalogo?.stock ?? null;
         return (
         <View key={indice} style={styles.tarjeta}>
           <View style={styles.tarjetaCabecera}>
@@ -218,6 +222,12 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
               />
               {item.cantidad <= 0 ? (
                 <Text style={styles.error}>Debe ser mayor que cero.</Text>
+              ) : stockDisponible !== null && stockDisponible <= 0 ? (
+                <Text style={styles.avisoStock}>Sin stock local (0 disp.).</Text>
+              ) : stockDisponible !== null && item.cantidad > stockDisponible ? (
+                <Text style={styles.avisoStock}>
+                  Supera el stock local ({stockDisponible} disp.).
+                </Text>
               ) : null}
             </View>
             <View style={styles.mitad}>
@@ -342,6 +352,21 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
                     {item.categoria ? (
                       <Text numberOfLines={1} style={styles.productoCategoria}>
                         {item.categoria}
+                      </Text>
+                    ) : null}
+                    {item.stock !== null ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.stockTexto,
+                          item.stock <= 0
+                            ? styles.stockTextoDanger
+                            : item.stockMinimo !== null && item.stock <= item.stockMinimo
+                              ? styles.stockTextoWarn
+                              : null,
+                        ]}
+                      >
+                        {item.stock <= 0 ? 'Agotado (0)' : `Stock: ${item.stock} disp.`}
                       </Text>
                     ) : null}
                   </View>
@@ -593,6 +618,24 @@ function crearEstilos(tema: PaletaTema) {
       borderRadius: radios.lg,
       height: 300,
       width: '100%',
+    },
+    stockTexto: {
+      color: tema.exito,
+      fontSize: 12,
+      fontWeight: '600',
+      marginTop: 2,
+    },
+    stockTextoWarn: {
+      color: '#d97706',
+    },
+    stockTextoDanger: {
+      color: tema.error,
+    },
+    avisoStock: {
+      color: '#d97706',
+      fontSize: 12,
+      fontWeight: '600',
+      marginTop: 4,
     },
   });
 }

@@ -24,6 +24,35 @@ async function obtenerFechaNegocio(): Promise<string> {
 
 const MAXIMO_CODIGO_PROVISIONAL = 999999;
 
+async function ajustarStockLocal(
+  db: SQLiteDatabase,
+  usuarioId: string,
+  items: Array<{ productoId?: string | null; cantidad: number }>,
+  accion: 'descontar' | 'devolver',
+  ahora: string,
+): Promise<void> {
+  const cantidadesPorProducto = new Map<string, number>();
+  for (const item of items) {
+    if (!item.productoId || item.cantidad <= 0) continue;
+    cantidadesPorProducto.set(
+      item.productoId,
+      (cantidadesPorProducto.get(item.productoId) ?? 0) + item.cantidad,
+    );
+  }
+  for (const [productoId, cantidad] of cantidadesPorProducto.entries()) {
+    const expr = accion === 'descontar' ? 'MAX(0, stock - ?)' : 'stock + ?';
+    await db.runAsync(
+      `UPDATE productos
+       SET stock = ${expr}, actualizado_en = ?
+       WHERE id = ? AND usuario_id = ? AND stock IS NOT NULL`,
+      cantidad,
+      ahora,
+      productoId,
+      usuarioId,
+    );
+  }
+}
+
 // VTA-12/RF-53: siguiente código provisional local único con formato P-000001.
 // El máximo se calcula dentro de la transacción serializada sobre ventas y abonos,
 // de modo que varias ventas offline consecutivas no repiten código.
@@ -156,6 +185,7 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
     const codigoProvisional = await generarCodigoProvisionalLocal(db);
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'credito',?,?,?,?,?,?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, datosValidos.numeroCuotas, datosValidos.frecuencia, estadoInicial, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
+    await ajustarStockLocal(db, usuarioId, items, 'descontar', ahora);
     for (const cuota of cuotas) await db.runAsync(`INSERT INTO cuotas(id,usuario_id,venta_id,numero,fecha_vencimiento,monto,monto_pagado,estado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,0,'pendiente',?,?,'pendiente')`, cuota.id, usuarioId, ventaId, cuota.numero, cuota.fechaVencimiento, cuota.monto, ahora, ahora);
     if (pagoInicial) await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'pago_inicial',?,?,'pendiente',?)`, pagoInicial.id, usuarioId, ventaId, pagoInicial.monto, fecha, pagoInicial.metodo_pago, pagoInicial.referencia ?? null, ahora, ahora, comprobanteInicialUrl);
     const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, ...(item.productoId ? { producto_id: item.productoId } : {}), concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
@@ -204,6 +234,7 @@ export async function crearVentaContadoLocal(
     // RF-16 CA4: venta pagada sin cuotas ni frecuencia; el pago se guarda como abono «contado».
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId ?? null, total, fecha, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
+    await ajustarStockLocal(db, usuarioId, items, 'descontar', ahora);
     await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente',?)`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora, comprobanteImagenUrl);
     // Contrato /sync v1: contado envía el pago (sin campos de crédito ni cuotas).
     const operacion = {
@@ -457,6 +488,13 @@ export async function anularVentaLocal(
       ventaId,
       usuarioId,
     );
+
+    const itemsVenta = await db.getAllAsync<{ productoId: string | null; cantidad: number }>(
+      `SELECT producto_id AS productoId, cantidad FROM venta_items WHERE venta_id = ? AND usuario_id = ?`,
+      ventaId,
+      usuarioId,
+    );
+    await ajustarStockLocal(db, usuarioId, itemsVenta, 'devolver', ahora);
 
     await db.runAsync(
       `UPDATE abonos
