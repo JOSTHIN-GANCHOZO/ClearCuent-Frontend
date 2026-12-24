@@ -86,6 +86,10 @@ export function useClientesViewModel(): {
     diasAnticipacionRef.current = dias;
     setDiasAnticipacion(dias);
     // La búsqueda filtra por nombre o teléfono; el resumen siempre usa la lista completa.
+    if (!busquedaRef.current.trim()) {
+      const todos = await listarClientes('', hoyRef.current);
+      return { clientes: todos, resumen: resumir(todos) };
+    }
     const [clientes, todos] = await Promise.all([
       listarClientes(busquedaRef.current, hoyRef.current),
       listarClientes('', hoyRef.current),

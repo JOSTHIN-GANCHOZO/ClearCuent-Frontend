@@ -101,6 +101,43 @@ export function Esqueleto({
   );
 }
 
+/** Esqueleto reutilizable para pantallas con listas de tarjetas mientras cargan. */
+export function ListaTarjetasEsqueleto({
+  cantidad = 4,
+  mostrarHero = false,
+  conMargenHorizontal = false,
+}: {
+  cantidad?: number;
+  mostrarHero?: boolean;
+  conMargenHorizontal?: boolean;
+}) {
+  const { tema } = useTema();
+  return (
+    <View style={[styles.esqueletoLista, conMargenHorizontal && styles.esqueletoConMargen]}>
+      {mostrarHero ? <Esqueleto alto={108} radio={radios.xl} /> : null}
+      {Array.from({ length: cantidad }, (_, i) => (
+        <View
+          key={i}
+          style={[
+            styles.esqueletoTarjeta,
+            { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+          ]}
+        >
+          <View style={styles.esqueletoFila}>
+            <Esqueleto alto={17} ancho="58%" radio={radios.sm} />
+            <Esqueleto alto={24} ancho={78} radio={radios.pill} />
+          </View>
+          <Esqueleto alto={13} ancho="38%" radio={radios.sm} />
+          <View style={[styles.esqueletoFila, styles.esqueletoPie]}>
+            <Esqueleto alto={24} ancho={84} radio={radios.pill} />
+            <Esqueleto alto={16} ancho="28%" radio={radios.sm} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export type EstadoSyncUI = 'pendiente' | 'sincronizando' | 'alDia' | 'error';
 
 export function IndicadorSync({
@@ -196,4 +233,28 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   syncTexto: { fontSize: 10, fontWeight: '700' },
+  esqueletoLista: {
+    gap: espaciado.sm,
+    marginTop: espaciado.md,
+  },
+  esqueletoConMargen: {
+    paddingHorizontal: espaciado.xl,
+    paddingTop: espaciado.sm,
+  },
+  esqueletoTarjeta: {
+    borderRadius: radios.lg,
+    borderWidth: 1,
+    gap: espaciado.sm,
+    minHeight: 112,
+    padding: espaciado.lg,
+  },
+  esqueletoPie: {
+    marginTop: espaciado.xs,
+  },
+  esqueletoFila: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: espaciado.md,
+  },
 });

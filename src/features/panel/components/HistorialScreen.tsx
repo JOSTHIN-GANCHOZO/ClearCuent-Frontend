@@ -19,13 +19,13 @@ import type {
 import { ESTADOS_VENTA } from '@/features/ventas/estadoVenta';
 import { useHistorialViewModel } from '@/features/panel/hooks/useHistorialViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { EstadoVacio, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, sombras, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 const FILTROS: { clave: FiltroTipoMovimiento; etiqueta: string }[] = [
   { clave: 'todos', etiqueta: 'Todos' },
@@ -59,7 +59,7 @@ function FilaMovimiento({
   const { tema } = useTema();
   const esVenta = movimiento.tipo === 'venta';
   const abrir = () => {
-    router.push(
+    empujarRutaUnica(router, 
       esVenta ? (`/ventas/${movimiento.ventaId}` as never) : (`/abonos/${movimiento.ventaId}` as never),
     );
   };
@@ -137,7 +137,7 @@ function FilaMovimiento({
         <Pressable
           accessibilityLabel={`Ver comprobante de la venta de ${movimiento.clienteNombre}`}
           accessibilityRole="button"
-          onPress={() => router.push(`/ventas/${movimiento.ventaId}/comprobante` as never)}
+          onPress={() => empujarRutaUnica(router, `/ventas/${movimiento.ventaId}/comprobante` as never)}
           style={({ pressed }) => [
             estilos.comprobante,
             { borderTopColor: tema.borde },
@@ -159,10 +159,6 @@ export function HistorialScreen() {
   const estilos = useMemo(() => crearEstilos(tema), [tema]);
   const [mostrarDesde, setMostrarDesde] = useState(false);
   const [mostrarHasta, setMostrarHasta] = useState(false);
-
-  if (vm.cargando && vm.movimientos.length === 0) {
-    return <CargaPantalla titulo="Cargando historial" />;
-  }
 
   return (
     <SafeAreaView style={estilos.segura}>
@@ -288,7 +284,9 @@ export function HistorialScreen() {
           </View>
         ) : null}
 
-        {vm.cargando ? (
+        {vm.cargando && vm.movimientos.length === 0 ? (
+          <ListaTarjetasEsqueleto cantidad={5} />
+        ) : vm.cargando ? (
           <Text accessibilityLiveRegion="polite" style={[estilos.cargando, { color: tema.textoSecundario }]}>
             Cargando historial…
           </Text>

@@ -15,6 +15,7 @@ import { HojaInferior } from '@/shared/components/ui/HojaInferior';
 import { formatearDinero } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 const etiquetaSync = (estado: string): string =>
   estado === 'error' ? 'error de sincronización' : estado === 'pendiente' ? 'pendiente' : 'sincronizado';
@@ -230,7 +231,7 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
                     <Pressable
                       accessibilityLabel={`Comprobante de abono por ${formatearDinero(a.monto)}`}
                       accessibilityRole="button"
-                      onPress={() => router.push(`/abonos/comprobante/${a.id}` as never)}
+                      onPress={() => empujarRutaUnica(router, `/abonos/comprobante/${a.id}` as never)}
                       style={[s.anularChip, { backgroundColor: tema.exitoFondo }]}
                     >
                       <Text style={[s.anularChipTexto, { color: tema.exito }]}>Comprobante</Text>
@@ -260,7 +261,7 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
         <Pressable
           accessibilityRole="button"
           disabled={!puedeAbonar}
-          onPress={() => router.push(`/abonos/${c.id}/registrar` as never)}
+          onPress={() => empujarRutaUnica(router, `/abonos/${c.id}/registrar` as never)}
           style={({ pressed }) => [
             s.principal,
             pressed && puedeAbonar && { backgroundColor: tema.primarioFuerte },

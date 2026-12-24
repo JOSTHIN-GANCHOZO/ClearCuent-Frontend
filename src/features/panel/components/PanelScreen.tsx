@@ -1,11 +1,14 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { format, parseISO } from 'date-fns';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  Easing,
   findNodeHandle,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   RefreshControl,
@@ -185,14 +188,48 @@ export function PanelScreen() {
   const estilos = useEstilosPanel();
   const vm = usePanelViewModel();
   const identidad = useIdentidadPanel();
-  const { altura } = useBarraInferior();
+  const { altura, setOculta } = useBarraInferior();
   const [mostrarDesde, setMostrarDesde] = useState(false);
   const [mostrarHasta, setMostrarHasta] = useState(false);
   const [cuotaRecordatorio, setCuotaRecordatorio] = useState<CuotaAtencion | null>(null);
   const [grupoCuotas, setGrupoCuotas] = useState<GrupoCuotasPanel>('hoy');
   const [grupoTocado, setGrupoTocado] = useState(false);
   const tituloRef = useRef<number | null | undefined>(null);
-  const entrada = useAparicion({ desdeY: 8 });
+  const entrada = useAparicion({ desdeY: -24 });
+  const [heroEscala] = useState(() => new Animated.Value(0.88));
+  const [heroDesplazamiento] = useState(() => new Animated.Value(-28));
+  const [heroOpacidad] = useState(() => new Animated.Value(0));
+  const [saludoProgreso] = useState(() => new Animated.Value(1));
+  const saludoVisibleRef = useRef(true);
+  const ultimoScrollYRef = useRef(0);
+
+  const animarSaludo = useCallback(
+    (visible: boolean) => {
+      if (saludoVisibleRef.current === visible) return;
+      saludoVisibleRef.current = visible;
+      Animated.timing(saludoProgreso, {
+        toValue: visible ? 1 : 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    },
+    [saludoProgreso],
+  );
+
+  const manejarScrollPanel = useCallback(
+    (evento: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = evento.nativeEvent.contentOffset.y;
+      const delta = y - ultimoScrollYRef.current;
+      ultimoScrollYRef.current = y;
+      if (y <= 10 || delta < -8) {
+        animarSaludo(true);
+      } else if (y > 24 && delta > 6) {
+        animarSaludo(false);
+      }
+    },
+    [animarSaludo],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -214,13 +251,45 @@ export function PanelScreen() {
     vm.indicadores.cobrado === 0 &&
     vm.indicadores.deuda === 0 &&
     totalCuotas === 0;
+  const preparandoPanel = vm.cargando && sinDatos;
+
+  useEffect(() => {
+    setOculta(preparandoPanel);
+    return () => setOculta(false);
+  }, [preparandoPanel, setOculta]);
+
+  useEffect(() => {
+    if (preparandoPanel) return;
+    const anim = Animated.parallel([
+      Animated.timing(heroOpacidad, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(heroEscala, {
+        toValue: 1,
+        duration: 340,
+        easing: Easing.out(Easing.back(1.15)),
+        useNativeDriver: true,
+      }),
+      Animated.timing(heroDesplazamiento, {
+        toValue: 0,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [heroDesplazamiento, heroEscala, heroOpacidad, preparandoPanel]);
 
   const abrirHistorial = () => empujarRutaUnica(router, '/panel/historial' as never);
   const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
   const nombre = primerNombre(identidad?.nombre);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 
-  if (vm.cargando && sinDatos) {
+  if (preparandoPanel) {
     return <CargaPantalla titulo="Preparando el panel" detalle="Cargando los datos de tu negocio." />;
   }
 
@@ -250,7 +319,7 @@ export function PanelScreen() {
             <Pressable
               accessibilityLabel="Abrir perfil"
               accessibilityRole="button"
-              onPress={() => router.push('/perfil' as never)}
+              onPress={() => empujarRutaUnica(router, '/perfil' as never)}
               style={({ pressed }) => [estilos.avatarBoton, pressed && { opacity: 0.75 }]}
             >
               <Text style={estilos.avatarTexto}>{iniciales}</Text>
@@ -258,17 +327,28 @@ export function PanelScreen() {
           </View>
         </View>
 
-        <Text style={estilos.saludo} numberOfLines={1}>
-          {nombre ? `¡Hola, ${nombre}! 👋` : '¡Hola! 👋'}
-        </Text>
-        {identidad?.negocio ? (
-          <View style={estilos.negocioFila}>
-            <IconoLinea color={tema.textoSecundario} nombre="ubicacion" size={13} />
-            <Text numberOfLines={1} style={estilos.negocioTexto}>
-              {identidad.negocio}
-            </Text>
-          </View>
-        ) : null}
+        <Animated.View
+          style={{
+            maxHeight: saludoProgreso.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, 76],
+            }),
+            opacity: saludoProgreso,
+            overflow: 'hidden',
+          }}
+        >
+          <Text style={estilos.saludo} numberOfLines={1}>
+            {nombre ? `¡Hola, ${nombre}! 👋` : '¡Hola! 👋'}
+          </Text>
+          {identidad?.negocio ? (
+            <View style={estilos.negocioFila}>
+              <IconoLinea color={tema.textoSecundario} nombre="ubicacion" size={13} />
+              <Text numberOfLines={1} style={estilos.negocioTexto}>
+                {identidad.negocio}
+              </Text>
+            </View>
+          ) : null}
+        </Animated.View>
 
         <ScrollView
           contentContainerStyle={estilos.periodos}
@@ -309,6 +389,7 @@ export function PanelScreen() {
 
       <ScrollView
         contentContainerStyle={[estilos.contenido, { paddingBottom: Math.max(28, altura + 24) }]}
+        onScroll={manejarScrollPanel}
         refreshControl={
           <RefreshControl
             onRefresh={() => void vm.sincronizar()}
@@ -316,6 +397,7 @@ export function PanelScreen() {
             tintColor={tema.primario}
           />
         }
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
       >
         {vm.periodo !== 'hoy' && !vm.errorRango ? (
@@ -445,7 +527,13 @@ export function PanelScreen() {
         ) : (
           <Animated.View style={entrada.estilo}>
             {/* RF-32 CA4/CA6: dinero cobrado con desglose por método en la misma tarjeta. */}
-            <TarjetaHero estilo={estilos.tarjetaCobrado}>
+            <Animated.View
+              style={{
+                opacity: heroOpacidad,
+                transform: [{ translateY: heroDesplazamiento }, { scale: heroEscala }],
+              }}
+            >
+              <TarjetaHero estilo={estilos.tarjetaCobrado}>
               <View style={estilos.cobradoCabecera}>
                 <View style={estilos.cobradoTituloFila}>
                   <View style={estilos.cobradoIcono}>
@@ -481,6 +569,7 @@ export function PanelScreen() {
                 </View>
               </View>
             </TarjetaHero>
+            </Animated.View>
 
             <Text style={[estilos.seccion, estilos.seccionSuelta]}>Resumen de tu negocio</Text>
             <View style={estilos.tarjetas}>

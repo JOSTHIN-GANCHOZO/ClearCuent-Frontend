@@ -507,6 +507,21 @@ export async function anularVentaLocal(
     );
 
     await db.runAsync(
+      `DELETE FROM abonos_cuotas WHERE venta_id = ? AND usuario_id = ?`,
+      ventaId,
+      usuarioId,
+    );
+
+    await db.runAsync(
+      `UPDATE cuotas
+       SET monto_pagado = 0, estado = 'pendiente', actualizado_en = ?, estado_sync = 'pendiente'
+       WHERE venta_id = ? AND usuario_id = ?`,
+      ahora,
+      ventaId,
+      usuarioId,
+    );
+
+    await db.runAsync(
       `UPDATE recordatorios
        SET estado = 'cancelado', actualizado_en = ?
        WHERE usuario_id = ? AND estado = 'pendiente'

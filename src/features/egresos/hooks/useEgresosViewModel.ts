@@ -43,6 +43,7 @@ export function useEgresosViewModel() {
   const enSync = useRef(false);
   const montado = useRef(true);
   const yaCargo = useRef(false);
+  const onlineRef = useRef(online);
 
   useEffect(() => () => {
     montado.current = false;
@@ -131,11 +132,23 @@ export function useEgresosViewModel() {
     }
   }, [cargar]);
 
+  const sincronizarRef = useRef(sincronizar);
+
+  useEffect(() => {
+    sincronizarRef.current = sincronizar;
+    onlineRef.current = online;
+  }, [online, sincronizar]);
+
   useFocusEffect(
     useCallback(() => {
       void cargar();
-      if (online) void sincronizar();
-    }, [cargar, online, sincronizar]),
+    }, [cargar]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (onlineRef.current) void sincronizarRef.current();
+    }, []),
   );
 
   return {

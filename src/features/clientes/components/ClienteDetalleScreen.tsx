@@ -28,6 +28,7 @@ import { formatearFechaVisible } from '@/shared/fechas';
 import { inicialesNombre } from '@/shared/iniciales';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 type IconoDato = 'telefono' | 'ubicacion' | 'nota';
 type ApartadoCliente = 'resumen' | 'contacto' | 'recordatorios' | 'creditos' | 'historial';
@@ -188,7 +189,7 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
               accessibilityRole="button"
               accessibilityState={{ disabled: !estado.online }}
               disabled={!estado.online}
-              onPress={() => router.push(`/clientes/${id}/editar`)}
+              onPress={() => empujarRutaUnica(router, `/clientes/${id}/editar`)}
               style={({ pressed }) => [
                 styles.editar,
                 pressed && estado.online && { opacity: 0.8 },
@@ -355,7 +356,7 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                       }`}
                       accessibilityRole="button"
                       key={credito.ventaId}
-                      onPress={() => router.push(`/ventas/${credito.ventaId}`)}
+                      onPress={() => empujarRutaUnica(router, `/ventas/${credito.ventaId}`)}
                       style={({ pressed }) => [
                         styles.credito,
                         pressed && { backgroundColor: tema.superficieSecundaria },
@@ -411,9 +412,9 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                           key={`${evento.tipo}-${evento.id}`}
                           onPress={() => {
                             if (esAbono) {
-                              router.push(`/abonos/${evento.ventaId}`);
+                              empujarRutaUnica(router, `/abonos/${evento.ventaId}`);
                             } else {
-                              router.push(`/ventas/${evento.ventaId}`);
+                              empujarRutaUnica(router, `/ventas/${evento.ventaId}`);
                             }
                           }}
                           style={({ pressed }) => [

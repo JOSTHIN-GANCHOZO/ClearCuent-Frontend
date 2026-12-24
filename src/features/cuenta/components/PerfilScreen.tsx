@@ -19,12 +19,13 @@ import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { Boton } from '@/shared/components/ui/Boton';
 import { Campo } from '@/shared/components/ui/Campo';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
+import { ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { HojaInferior } from '@/shared/components/ui/HojaInferior';
 import { Tarjeta, TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 type PerfilScreenProps = { onRecuperar: () => void };
 type EstilosPerfil = ReturnType<typeof crearEstilos>;
@@ -191,7 +192,27 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const paddingInferior = Math.max(28, altura + 16);
 
   if (estado.tipo === 'cargando') {
-    return <CargaPantalla titulo="Cargando perfil" />;
+    return (
+      <SafeAreaView edges={['top']} style={estilos.seguro}>
+        <Halos />
+        <ScrollView
+          contentContainerStyle={[estilos.contenido, { paddingBottom: paddingInferior }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={estilos.cabeceraFila}>
+            <View style={estilos.tituloGrupo}>
+              <View style={[estilos.iconoTitulo, { backgroundColor: tema.exitoFondo }]}>
+                <IconoLinea color={tema.primario} nombre="perfil" size={22} />
+              </View>
+              <Text accessibilityRole="header" style={estilos.titulo}>
+                Perfil
+              </Text>
+            </View>
+          </View>
+          <ListaTarjetasEsqueleto cantidad={3} mostrarHero />
+        </ScrollView>
+      </SafeAreaView>
+    );
   }
 
   if (estado.tipo !== 'listo') {
@@ -294,6 +315,10 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     }
     if (!nombreEdit.trim() || !negocioEdit.trim()) {
       setErrorEdit('Nombre y negocio son obligatorios.');
+      return;
+    }
+    if (/\d/.test(nombreEdit)) {
+      setErrorEdit('El nombre no puede contener números.');
       return;
     }
     setErrorEdit(null);
@@ -464,7 +489,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             icono="wallet"
             titulo="Datos de cobro"
             detalle="Cuentas para tus comprobantes y recordatorios"
-            onPress={() => router.push('/cuenta/datos-cobro')}
+            onPress={() => empujarRutaUnica(router, '/cuenta/datos-cobro')}
           />
           <View style={estilos.divisor} />
           <FilaAjuste
@@ -472,7 +497,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             icono="reloj"
             titulo="Recordatorios"
             detalle="Días de aviso, horario y plantilla"
-            onPress={() => router.push('/cuenta/recordatorios' as never)}
+            onPress={() => empujarRutaUnica(router, '/cuenta/recordatorios' as never)}
           />
           <View style={estilos.divisor} />
           <FilaAjuste
@@ -480,7 +505,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             icono="panel"
             titulo="Apariencia"
             detalle="Claro, oscuro o sistema"
-            onPress={() => router.push('/cuenta/tema' as never)}
+            onPress={() => empujarRutaUnica(router, '/cuenta/tema' as never)}
           />
           <View style={estilos.divisor} />
           <FilaAjuste
@@ -543,7 +568,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             editable={online}
             etiqueta="Nombre"
             maxLength={120}
-            onChangeText={setNombreEdit}
+            onChangeText={(texto) => setNombreEdit(texto.replace(/\d+/g, ''))}
             value={nombreEdit}
           />
           <Campo

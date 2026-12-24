@@ -27,8 +27,7 @@ import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { empujarRutaUnica } from '@/shared/navegacion';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
+import { EstadoVacio, IndicadorSync, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { etiquetaActividad } from '@/shared/actividad';
@@ -81,10 +80,6 @@ export function ClientesScreen() {
   const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
 
-  if (estado.tipo === 'cargando') {
-    return <CargaPantalla titulo="Cargando clientes" />;
-  }
-
   return (
     <SafeAreaView style={estilos.segura}>
       <Halos />
@@ -118,7 +113,7 @@ export function ClientesScreen() {
                 <Pressable
                   accessibilityLabel="Abrir perfil"
                   accessibilityRole="button"
-                  onPress={() => router.push('/perfil' as never)}
+                  onPress={() => empujarRutaUnica(router, '/perfil' as never)}
                   style={({ pressed }) => [estilos.avatarPerfil, pressed && { opacity: 0.75 }]}
                 >
                   <Text style={estilos.avatarPerfilTexto}>{iniciales}</Text>
@@ -222,6 +217,9 @@ export function ClientesScreen() {
           ) : null}
         </View>
 
+        {estado.tipo === 'cargando' ? (
+          <ListaTarjetasEsqueleto cantidad={5} conMargenHorizontal mostrarHero />
+        ) : null}
         {estado.tipo === 'error' ? (
           <View style={estilos.centro}>
             <Text style={[estilos.estadoTitulo, { color: tema.textoPrincipal }]}>No pudimos mostrar tus clientes</Text>

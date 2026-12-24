@@ -86,6 +86,7 @@ export function usePanelViewModel(): PanelViewModel {
   const hoyRef = useRef(hoy);
   const personalizadoTocadoRef = useRef(false);
   const tokenCargaRef = useRef(0);
+  const yaCargoRef = useRef(false);
   const sincronizandoRef = useRef(false);
   const pushRegistradoRef = useRef(false);
   const [indicadores, setIndicadores] = useState<IndicadoresPanel>(INDICADORES_VACIOS);
@@ -113,7 +114,7 @@ export function usePanelViewModel(): PanelViewModel {
     }
     const rangoActual = rangoDePeriodo(periodo, hoy, personalizado);
     const token = ++tokenCargaRef.current;
-    if (!silencioso) setCargando(true);
+    if (!silencioso && !yaCargoRef.current) setCargando(true);
     setError(false);
     try {
       const configRecordatorios = await obtenerConfigRecordatoriosLocal().catch(
@@ -128,7 +129,11 @@ export function usePanelViewModel(): PanelViewModel {
       setIndicadores(nuevosIndicadores);
       setCuotas(nuevasCuotas);
       setEstadoOffline(estadoOff);
-      void reconciliarNotificacionesLocales();
+      const primeraCarga = !yaCargoRef.current;
+      yaCargoRef.current = true;
+      if (primeraCarga || silencioso) {
+        void reconciliarNotificacionesLocales();
+      }
     } catch {
       if (token === tokenCargaRef.current) setError(true);
     } finally {
@@ -150,7 +155,7 @@ export function usePanelViewModel(): PanelViewModel {
       // RF-32/RF-49: una sola llamada al coordinador (encadena clientes y ventas).
       const resultado = await sincronizarCuenta();
       if (resultado.estado !== 'ok' && resultado.estado !== 'parcial') setErrorSync(true);
-      await cargar();
+      await cargar(true);
     } catch {
       setErrorSync(true);
     } finally {
@@ -159,23 +164,31 @@ export function usePanelViewModel(): PanelViewModel {
     }
   }, [cargar]);
 
+  const cargarRef = useRef(cargar);
+  const sincronizarRef = useRef(sincronizar);
+
+  useEffect(() => {
+    cargarRef.current = cargar;
+    sincronizarRef.current = sincronizar;
+  }, [cargar, sincronizar]);
+
   // RF-32/RF-49: al entrar al panel se leen los datos locales y se intenta
   // sincronizar sin bloquear la interfaz.
   useFocusEffect(
     useCallback(() => {
       void (async () => {
-        await cargar();
-        void sincronizar();
+        await cargarRef.current(yaCargoRef.current);
+        void sincronizarRef.current();
       })();
-    }, [cargar, sincronizar]),
+    }, []),
   );
 
   useSyncEnVivo(useCallback(() => cargar(true), [cargar]));
 
-  // RF-33 CA1: al cambiar periodo o rango personalizado se recalculan los datos.
+  // RF-33 CA1: al cambiar periodo o rango personalizado se recalculan los datos sin re-sincronizar.
   useEffect(() => {
-    // Se difiere un microtask para no encadenar renders sincrónicos en el efecto.
-    void Promise.resolve().then(() => cargar());
+    if (!yaCargoRef.current) return;
+    void cargar(true);
   }, [cargar]);
 
   // RF-49: al recuperar la conexión se reintenta empujar/descargar y recargar.
@@ -209,7 +222,7 @@ export function usePanelViewModel(): PanelViewModel {
     const suscripcion = AppState.addEventListener('change', (estado) => {
       if (estado === 'active') {
         void revisarDia();
-        void cargar();
+        void cargar(true);
       }
     });
     return () => {

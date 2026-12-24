@@ -1,7 +1,44 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Defs, G, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colores, coloresMarca } from '@/shared/theme/colores';
+import { colores } from '@/shared/theme/colores';
+
+type IconoClearCuentProps = {
+  tamano?: number;
+};
+
+/** Ícono corporativo oficial de ClearCuent (degradado pino + monograma + barras). */
+export function IconoClearCuent({ tamano = 52 }: IconoClearCuentProps) {
+  return (
+    <Svg height={tamano} viewBox="0 0 1254 1254" width={tamano}>
+      <Defs>
+        <LinearGradient id="cc-pine" x1="0" x2="0.95" y1="0" y2="1">
+          <Stop offset="0" stopColor="#044434" />
+          <Stop offset="0.53" stopColor="#022822" />
+          <Stop offset="1" stopColor="#001715" />
+        </LinearGradient>
+        <RadialGradient cx="0.055" cy="0.09" id="cc-light" r="0.76">
+          <Stop offset="0" stopColor="#006648" stopOpacity="0.93" />
+          <Stop offset="0.54" stopColor="#00573E" stopOpacity="0.4" />
+          <Stop offset="1" stopColor="#00573E" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Rect fill="url(#cc-pine)" height="1254" rx="201" width="1254" />
+      <Rect fill="url(#cc-light)" height="1254" rx="201" width="1254" />
+      <G scale={1.224609375}>
+        <Path
+          d="M744.959 291.033 A324 324 0 1 0 744.959 732.967 L637.45 632.714 A177 177 0 1 1 637.45 391.286 Z"
+          fill="#FFFFFF"
+        />
+        <G fill="#36EAA4">
+          <Path d="M505 506 595 461V589H505Z" />
+          <Path d="M628 444.5 718 399.5V589H628Z" />
+          <Path d="M751 383 841 338V589H751Z" />
+        </G>
+      </G>
+    </Svg>
+  );
+}
 
 type LogoClearCuentProps = {
   compacto?: boolean;
@@ -12,20 +49,8 @@ export function LogoClearCuent({ compacto = false, variante = 'claro' }: LogoCle
   const tamano = compacto ? 38 : 52;
   const sobreFondoOscuro = variante === 'oscuro';
 
-  // Marca oficial: geometría de docs/diseno/logo/clearcuent-icon.svg; colores internos intactos.
-  const icono = (
-    <Svg height={tamano} viewBox="0 0 200 200" width={tamano}>
-      <Rect fill={coloresMarca.fondoIcono} height="200" rx="32" width="200" />
-      <Path
-        d="M123 77 A35 35 0 1 0 123 123"
-        fill="none"
-        stroke={coloresMarca.trazoIcono}
-        strokeLinecap="butt"
-        strokeWidth="22"
-      />
-      <Circle cx="137" cy="112" fill={coloresMarca.acentoIcono} r="6.5" />
-    </Svg>
-  );
+  // Marca oficial: geometría de assets/ClearCuent-Corporativo.svg.
+  const icono = <IconoClearCuent tamano={tamano} />;
 
   return (
     <View accessible accessibilityLabel="ClearCuent" style={styles.contenedor}>

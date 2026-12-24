@@ -13,6 +13,7 @@ import { HojaInferior } from '@/shared/components/ui/HojaInferior';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 const ETIQUETA_ESTADO: Record<RecordatorioItem['estado'], string> = {
   pendiente: 'Pendiente',
@@ -96,7 +97,7 @@ export function HojaRecordatorioCuota({
               accessibilityRole="button"
               onPress={() => {
                 onCerrar();
-                router.push(`/clientes/${resultado.clienteId}/editar` as never);
+                empujarRutaUnica(router, `/clientes/${resultado.clienteId}/editar` as never);
               }}
               style={s.enlaceBoton}
             >

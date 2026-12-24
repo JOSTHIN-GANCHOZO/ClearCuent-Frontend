@@ -29,8 +29,7 @@ import { empujarRutaUnica } from '@/shared/navegacion';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
+import { EstadoVacio, IndicadorSync, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Degradado } from '@/shared/components/ui/Degradado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { inicialesNombre } from '@/shared/iniciales';
@@ -64,11 +63,7 @@ export function ListaVentasScreen() {
   const [busquedaActiva, setBusquedaActiva] = useState(false);
   const listaRef = useRef<ScrollViewInstance>(null);
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
-  const abrirRecordatorios = () => router.push('/recordatorios' as never);
-
-  if (vm.cargando && vm.ventas.length === 0) {
-    return <CargaPantalla titulo="Cargando ventas" />;
-  }
+  const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
 
   const cambiarBusqueda = (texto: string) => {
     vm.setBusqueda(texto);
@@ -119,7 +114,7 @@ export function ListaVentasScreen() {
             <Pressable
               accessibilityLabel="Abrir perfil"
               accessibilityRole="button"
-              onPress={() => router.push('/perfil' as never)}
+              onPress={() => empujarRutaUnica(router, '/perfil' as never)}
               style={({ pressed }) => [estilos.avatarPerfil, pressed && { opacity: 0.75 }]}
             >
               <Text style={estilos.avatarPerfilTexto}>{iniciales}</Text>
@@ -339,6 +334,10 @@ export function ListaVentasScreen() {
               <Text style={[estilos.reintentarTexto, { color: tema.primario }]}>Reintentar</Text>
             </Pressable>
           </View>
+        ) : null}
+
+        {vm.cargando && vm.ventas.length === 0 ? (
+          <ListaTarjetasEsqueleto cantidad={5} />
         ) : null}
 
         {!vm.error && !vm.cargando && vm.visibles.length === 0 ? (

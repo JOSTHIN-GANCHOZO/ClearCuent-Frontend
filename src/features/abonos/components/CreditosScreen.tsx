@@ -4,21 +4,17 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useListaCreditosViewModel } from '@/features/abonos/hooks/useAbonosViewModel';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { EstadoVacio, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { formatearDinero } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 export function CreditosScreen() {
   const vm = useListaCreditosViewModel();
   const { tema } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
-
-  if (vm.cargando && vm.creditos.length === 0) {
-    return <CargaPantalla titulo="Cargando créditos y abonos" />;
-  }
 
   return (
     <SafeAreaView style={s.segura}>
@@ -48,6 +44,9 @@ export function CreditosScreen() {
             No pudimos cargar tus créditos.
           </Text>
         ) : null}
+        {vm.cargando && vm.creditos.length === 0 ? (
+          <ListaTarjetasEsqueleto cantidad={4} />
+        ) : null}
         {!vm.cargando && !vm.error && vm.creditos.length === 0 ? (
           <EstadoVacio
             descripcion="Las ventas a crédito aparecerán aquí con su saldo."
@@ -60,7 +59,7 @@ export function CreditosScreen() {
             accessibilityLabel={`${c.clienteNombre}, saldo ${formatearDinero(c.saldo)}, ${c.estado}`}
             accessibilityRole="button"
             key={c.id}
-            onPress={() => router.push(`/abonos/${c.id}` as never)}
+            onPress={() => empujarRutaUnica(router, `/abonos/${c.id}` as never)}
             style={({ pressed }) => [s.tarjeta, pressed && { backgroundColor: tema.superficieSecundaria }]}
           >
             <View style={s.fila}>
