@@ -2,8 +2,6 @@ import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Image,
-  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -21,11 +19,13 @@ import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { HojaInferior } from '@/shared/components/ui/HojaInferior';
+import { ModalImagenAmpliada } from '@/shared/components/ui/ModalImagenAmpliada';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 const FRECUENCIAS: Record<'semanal' | 'quincenal' | 'mensual', string> = {
   semanal: 'Semanal',
@@ -219,6 +219,18 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                   </Fila>
                 ) : null}
               </View>
+              {detalle.estado !== 'anulada' ? (
+                <View style={{ marginTop: espaciado.md }}>
+                  <Boton
+                    onPress={() => {
+                      vm.setErrorAnular(null);
+                      setModalAnular(true);
+                    }}
+                    titulo="Anular venta"
+                    variante="peligro"
+                  />
+                </View>
+              ) : null}
             </>
           ) : null}
 
@@ -322,7 +334,10 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                 ) : (
                   <View style={styles.listaCuotas}>
                     {detalle.cuotas.map((cuota) => {
-                      const estadoCuota = ESTADOS_CUOTA[cuota.estado];
+                      const estadoCuota =
+                        detalle.estado === 'anulada'
+                          ? { texto: 'Anulada', color: tema.error }
+                          : ESTADOS_CUOTA[cuota.estado];
                       return (
                         <View key={cuota.id} style={styles.cuotaTarjeta}>
                           <View style={styles.cuotaCabecera}>
@@ -359,7 +374,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
             <View style={styles.acciones}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.push(('/ventas/' + detalle.id + '/comprobante') as never)}
+                onPress={() => empujarRutaUnica(router, ('/ventas/' + detalle.id + '/comprobante') as never)}
                 style={({ pressed }) => [styles.secundario, pressed && { opacity: 0.75 }]}
               >
                 <Text style={styles.secundarioTexto}>Ver comprobante</Text>
@@ -368,7 +383,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                 <>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push(('/abonos/' + detalle.id + '/registrar') as never)}
+                    onPress={() => empujarRutaUnica(router, ('/abonos/' + detalle.id + '/registrar') as never)}
                     style={({ pressed }) => [
                       styles.principal,
                       sombra.media,
@@ -379,22 +394,12 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push(('/abonos/' + detalle.id) as never)}
+                    onPress={() => empujarRutaUnica(router, ('/abonos/' + detalle.id) as never)}
                     style={({ pressed }) => [styles.secundario, pressed && { opacity: 0.75 }]}
                   >
                     <Text style={styles.secundarioTexto}>Ver abonos</Text>
                   </Pressable>
                 </>
-              ) : null}
-              {detalle.estado !== 'anulada' ? (
-                <Boton
-                  onPress={() => {
-                    vm.setErrorAnular(null);
-                    setModalAnular(true);
-                  }}
-                  titulo="Anular venta"
-                  variante="peligro"
-                />
               ) : null}
             </View>
           ) : null}
@@ -436,31 +441,12 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
         </View>
       </HojaInferior>
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setComprobanteAmpliado(null)}
-        statusBarTranslucent
-        transparent
+      <ModalImagenAmpliada
+        onCerrar={() => setComprobanteAmpliado(null)}
+        titulo="Comprobante de transferencia"
+        uri={comprobanteAmpliado}
         visible={comprobanteAmpliado !== null}
-      >
-        <Pressable onPress={() => setComprobanteAmpliado(null)} style={styles.comprobanteModalFondo}>
-          <Pressable onPress={() => undefined} style={styles.comprobanteModalCaja}>
-            <View style={styles.comprobanteModalCabecera}>
-              <Text style={styles.comprobanteModalTitulo}>Comprobante de transferencia</Text>
-              <Pressable accessibilityRole="button" onPress={() => setComprobanteAmpliado(null)}>
-                <Text style={styles.reintentarTexto}>Cerrar</Text>
-              </Pressable>
-            </View>
-            {comprobanteAmpliado ? (
-              <Image
-                resizeMode="contain"
-                source={{ uri: comprobanteAmpliado }}
-                style={styles.comprobanteImagen}
-              />
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      />
     </SafeAreaView>
   );
 }
@@ -680,38 +666,5 @@ function crearEstilos(tema: PaletaTema) {
     vacioTexto: { color: tema.textoSecundario, ...tipografia.cuerpo, paddingVertical: 8 },
     comprobanteChip: { alignSelf: 'flex-start', marginTop: 4 },
     comprobanteChipTexto: { color: tema.primario, fontSize: 12, fontWeight: '700' },
-    comprobanteModalFondo: {
-      alignItems: 'center',
-      backgroundColor: 'rgba(0,0,0,0.75)',
-      flex: 1,
-      justifyContent: 'center',
-      padding: espaciado.lg,
-    },
-    comprobanteModalCaja: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.xl,
-      borderWidth: 1,
-      maxWidth: 420,
-      padding: espaciado.lg,
-      width: '100%',
-    },
-    comprobanteModalCabecera: {
-      alignItems: 'center',
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: espaciado.md,
-    },
-    comprobanteModalTitulo: {
-      color: tema.textoPrincipal,
-      ...tipografia.subtitulo,
-      fontWeight: '800',
-    },
-    comprobanteImagen: {
-      backgroundColor: tema.fondo,
-      borderRadius: radios.lg,
-      height: 320,
-      width: '100%',
-    },
   });
 }

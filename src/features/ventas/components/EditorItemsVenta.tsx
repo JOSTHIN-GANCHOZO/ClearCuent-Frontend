@@ -20,6 +20,7 @@ import {
 import { obtenerUrlApi } from '@/services/api/configuracionApi';
 import { hayConexion } from '@/services/conexion.service';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { BotonCerrarModal, ModalImagenAmpliada } from '@/shared/components/ui/ModalImagenAmpliada';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
@@ -295,9 +296,10 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
           <View style={styles.modalCaja}>
             <View style={styles.modalCabecera}>
               <Text style={styles.modalTitulo}>Catálogo de productos</Text>
-              <Pressable accessibilityRole="button" onPress={() => setIndiceCatalogo(null)}>
-                <Text style={styles.modalCerrar}>Cerrar</Text>
-              </Pressable>
+              <BotonCerrarModal
+                accessibilityLabel="Cerrar catálogo de productos"
+                onPress={() => setIndiceCatalogo(null)}
+              />
             </View>
 
             <TextInput
@@ -380,33 +382,12 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
         </KeyboardAvoidingView>
       </Modal>
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setFotoAmpliada(null)}
-        statusBarTranslucent
-        transparent
+      <ModalImagenAmpliada
+        onCerrar={() => setFotoAmpliada(null)}
+        titulo={fotoAmpliada?.nombre ?? ''}
+        uri={fotoAmpliada?.uri ?? null}
         visible={fotoAmpliada !== null}
-      >
-        <Pressable onPress={() => setFotoAmpliada(null)} style={styles.fotoFondo}>
-          <Pressable onPress={() => undefined} style={styles.fotoCaja}>
-            <View style={styles.modalCabecera}>
-              <Text numberOfLines={1} style={styles.fotoTitulo}>
-                {fotoAmpliada?.nombre ?? ''}
-              </Text>
-              <Pressable accessibilityRole="button" onPress={() => setFotoAmpliada(null)}>
-                <Text style={styles.modalCerrar}>Cerrar</Text>
-              </Pressable>
-            </View>
-            {fotoAmpliada ? (
-              <Image
-                resizeMode="contain"
-                source={{ uri: fotoAmpliada.uri }}
-                style={styles.fotoGrande}
-              />
-            ) : null}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      />
     </>
   );
 }
@@ -539,8 +520,13 @@ function crearEstilos(tema: PaletaTema) {
       justifyContent: 'space-between',
       marginBottom: espaciado.md,
     },
-    modalTitulo: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800' },
-    modalCerrar: { color: tema.primario, fontSize: 14, fontWeight: '700' },
+    modalTitulo: {
+      color: tema.textoPrincipal,
+      flex: 1,
+      marginRight: espaciado.sm,
+      ...tipografia.subtitulo,
+      fontWeight: '800',
+    },
     modalBuscador: {
       backgroundColor: tema.fondo,
       borderColor: tema.borde,
@@ -590,35 +576,6 @@ function crearEstilos(tema: PaletaTema) {
     productoNombre: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
     productoCategoria: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
     productoPrecio: { color: tema.primario, fontSize: 15, fontWeight: '800' },
-    fotoFondo: {
-      alignItems: 'center',
-      backgroundColor: 'rgba(0,0,0,0.75)',
-      flex: 1,
-      justifyContent: 'center',
-      padding: espaciado.lg,
-    },
-    fotoCaja: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.xl,
-      borderWidth: 1,
-      maxWidth: 420,
-      padding: espaciado.lg,
-      width: '100%',
-    },
-    fotoTitulo: {
-      color: tema.textoPrincipal,
-      flex: 1,
-      marginRight: espaciado.md,
-      ...tipografia.subtitulo,
-      fontWeight: '800',
-    },
-    fotoGrande: {
-      backgroundColor: tema.fondo,
-      borderRadius: radios.lg,
-      height: 300,
-      width: '100%',
-    },
     stockTexto: {
       color: tema.exito,
       fontSize: 12,

@@ -28,6 +28,7 @@ import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero, textoACentavos } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 // RF-17 CA1/CA6 y RF-18: cliente, ítems, condiciones y revisión en etapas separadas.
 const TITULOS = ['Cliente', 'Ítems', 'Condiciones', 'Revisión'];
@@ -263,7 +264,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
                   clientes={vm.clientes}
                   onBlurBusqueda={() => setBusquedaActiva(false)}
                   onBuscar={vm.buscar}
-                  onCrear={() => router.push('/clientes/nuevo?volverAVenta=1')}
+                  onCrear={() => empujarRutaUnica(router, '/clientes/nuevo?volverAVenta=1')}
                   onFocusBusqueda={() => setBusquedaActiva(true)}
                   onSeleccionar={(id) => {
                     vm.setClienteId(id);

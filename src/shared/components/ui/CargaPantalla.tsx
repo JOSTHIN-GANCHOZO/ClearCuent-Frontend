@@ -1,8 +1,16 @@
-import { useMemo } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { LogoClearCuent } from '@/shared/components/LogoClearCuent';
+import { IconoClearCuent } from '@/shared/components/LogoClearCuent';
 import { CargadorPuntos } from '@/shared/components/ui/CargadorPuntos';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { OndasFondo } from '@/shared/components/ui/Ondas';
@@ -14,13 +22,98 @@ type CargaPantallaProps = {
   detalle?: string;
 };
 
-/** Estado de carga de pantalla con la identidad visual de inicio y sesión. */
+/**
+ * Estado de carga de pantalla con animación escalonada de marca:
+ * 1) Aparición elástica del ícono corporativo.
+ * 2) Desplazamiento suave y revelación de ClearCuent + subtítulo.
+ * 3) Respiración sutil mientras se completa la carga.
+ */
 export function CargaPantalla({
   titulo,
   detalle = 'Esto tomará solo un momento.',
 }: CargaPantallaProps) {
-  const { tema, modoResuelto } = useTema();
+  const { tema } = useTema();
   const styles = useMemo(() => StyleSheet.create(crearEstilos(tema)), [tema]);
+
+  const [escalaIcono] = useState(() => new Animated.Value(0.45));
+  const [opacidadIcono] = useState(() => new Animated.Value(0));
+  const [desplazamientoIcono] = useState(() => new Animated.Value(48));
+  const [opacidadPalabra] = useState(() => new Animated.Value(0));
+  const [desplazamientoPalabra] = useState(() => new Animated.Value(20));
+  const [pulsoIcono] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    const entrada = Animated.sequence([
+      Animated.parallel([
+        Animated.timing(opacidadIcono, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(escalaIcono, {
+          toValue: 1,
+          duration: 340,
+          easing: Easing.elastic(1.15),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(desplazamientoIcono, {
+          toValue: 0,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacidadPalabra, {
+          toValue: 1,
+          duration: 240,
+          delay: 40,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(desplazamientoPalabra, {
+          toValue: 0,
+          duration: 260,
+          delay: 40,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+    ]);
+
+    const respiracion = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulsoIcono, {
+          toValue: 1.05,
+          duration: 1100,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulsoIcono, {
+          toValue: 1,
+          duration: 1100,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+
+    entrada.start(() => {
+      respiracion.start();
+    });
+
+    return () => {
+      entrada.stop();
+      respiracion.stop();
+    };
+  }, [
+    desplazamientoIcono,
+    desplazamientoPalabra,
+    escalaIcono,
+    opacidadIcono,
+    opacidadPalabra,
+    pulsoIcono,
+  ]);
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.segura}>
@@ -32,7 +125,31 @@ export function CargaPantalla({
       >
         <View accessibilityState={{ busy: true }} style={styles.cuerpo}>
           <View style={styles.marca}>
-            <LogoClearCuent variante={modoResuelto === 'oscuro' ? 'oscuro' : 'claro'} />
+            <View accessible accessibilityLabel="ClearCuent" style={styles.filaMarca}>
+              <Animated.View
+                style={{
+                  opacity: opacidadIcono,
+                  transform: [
+                    { translateX: desplazamientoIcono },
+                    { scale: Animated.multiply(escalaIcono, pulsoIcono) },
+                  ],
+                }}
+              >
+                <IconoClearCuent tamano={56} />
+              </Animated.View>
+              <Animated.View
+                style={[
+                  styles.bloquePalabra,
+                  {
+                    opacity: opacidadPalabra,
+                    transform: [{ translateX: desplazamientoPalabra }],
+                  },
+                ]}
+              >
+                <Text style={styles.nombreMarca}>ClearCuent</Text>
+                <Text style={styles.lemaMarca}>TU NEGOCIO AL DÍA</Text>
+              </Animated.View>
+            </View>
             <View style={styles.acento} />
           </View>
 
@@ -75,6 +192,27 @@ function crearEstilos(tema: PaletaTema) {
       paddingTop: espaciado.xxhuge,
     },
     marca: { alignItems: 'center' as const },
+    filaMarca: {
+      alignItems: 'center' as const,
+      flexDirection: 'row' as const,
+      gap: 14,
+    },
+    bloquePalabra: {
+      justifyContent: 'center' as const,
+    },
+    nombreMarca: {
+      color: tema.textoPrincipal,
+      fontSize: 28,
+      fontWeight: '800' as const,
+      letterSpacing: -0.7,
+    },
+    lemaMarca: {
+      color: tema.esmeralda,
+      fontSize: 10,
+      fontWeight: '700' as const,
+      letterSpacing: 1.8,
+      marginTop: 2,
+    },
     acento: {
       backgroundColor: tema.esmeralda,
       borderRadius: 2,
@@ -99,13 +237,11 @@ function crearEstilos(tema: PaletaTema) {
       maxWidth: 320,
       textAlign: 'center' as const,
     },
-    indicadorOculto: { height: 0, opacity: 0, position: 'absolute' as const, width: 0 },
+    indicadorOculto: { height: 0, opacity: 0, width: 0 },
     pie: {
       color: tema.textoSecundario,
-      ...tipografia.micro,
-      fontWeight: '600' as const,
-      letterSpacing: 0.3,
-      lineHeight: 18,
+      ...tipografia.etiqueta,
+      letterSpacing: 0.4,
       textAlign: 'center' as const,
     },
   };

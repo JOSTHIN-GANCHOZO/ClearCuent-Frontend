@@ -155,7 +155,7 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
       // RF-19/RF-49: el coordinador encadena clientes y ventas con un único ciclo.
       const resultado = await sincronizarCuenta();
       if (resultado.estado !== 'ok' && resultado.estado !== 'parcial') setErrorSync(true);
-      await cargar();
+      await cargar(true);
     } catch {
       setErrorSync(true);
     } finally {

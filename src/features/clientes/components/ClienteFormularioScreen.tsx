@@ -43,6 +43,7 @@ import { inicialesNombre } from '@/shared/iniciales';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 type Props =
   | { modo: 'crear'; volverAVenta?: boolean; ventaModalidad?: 'contado' | 'credito' }
@@ -434,7 +435,7 @@ export function ClienteFormularioScreen(props: Props) {
           <View accessibilityViewIsModal style={styles.modal}>
             <Text accessibilityRole="header" style={styles.modalTitulo}>Este teléfono ya está registrado</Text>
             <Text style={styles.modalTexto}>Puedes continuar y crear otro cliente, o abrir el que ya existe.</Text>
-            <Pressable onPress={() => { setDuplicado(null); router.push(`/clientes/${duplicado.id}`); }} style={styles.boton}><Text style={styles.botonTexto}>Abrir cliente existente</Text></Pressable>
+            <Pressable onPress={() => { setDuplicado(null); empujarRutaUnica(router, `/clientes/${duplicado.id}`); }} style={styles.boton}><Text style={styles.botonTexto}>Abrir cliente existente</Text></Pressable>
             <Pressable onPress={() => pendienteConfirmacion && void confirmarDuplicado(pendienteConfirmacion)} style={styles.botonSecundario}><Text style={styles.botonSecundarioTexto}>Continuar de todos modos</Text></Pressable>
             <Pressable onPress={() => { setDuplicado(null); setPendienteConfirmacion(null); }} style={styles.botonTextoPlano}><Text style={styles.botonSecundarioTexto}>Volver al formulario</Text></Pressable>
           </View>

@@ -11,7 +11,7 @@
       "package": "com.clearcuent.mobile",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon-foreground.png",
-        "backgroundColor": "#12302A"
+        "backgroundColor": "#022822"
       }
     },
     "plugins": [

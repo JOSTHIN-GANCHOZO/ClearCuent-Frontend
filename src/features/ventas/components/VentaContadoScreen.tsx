@@ -26,6 +26,7 @@ import { OndasFondo } from '@/shared/components/ui/Ondas';
 import { formatearDinero } from '@/shared/dinero';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 // RF-16 CA1-CA5: registro de venta al contado con resumen previo a confirmar.
 const TITULOS_PASOS = ['Venta', 'Revisión'];
@@ -370,7 +371,7 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
               onBlurBusqueda={() => setBusquedaActiva(false)}
               onBuscar={vm.buscar}
               onCrear={() =>
-                router.push('/clientes/nuevo?volverAVenta=1&ventaModalidad=contado' as never)
+                empujarRutaUnica(router, '/clientes/nuevo?volverAVenta=1&ventaModalidad=contado' as never)
               }
               onFocusBusqueda={() => setBusquedaActiva(true)}
               onReintentar={vm.recargarClientes}

@@ -22,8 +22,7 @@ import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio, IndicadorSync } from '@/shared/components/ui/Estado';
+import { EstadoVacio, IndicadorSync, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
@@ -58,11 +57,7 @@ export function EgresosScreen() {
   const [mostrarHasta, setMostrarHasta] = useState(false);
 
   const iniciales = identidad?.nombre ? inicialesNombre(identidad.nombre) : 'CC';
-  const abrirRecordatorios = () => router.push('/recordatorios' as never);
-
-  if (vm.cargando && vm.egresos.length === 0) {
-    return <CargaPantalla titulo="Cargando egresos" />;
-  }
+  const abrirRecordatorios = () => empujarRutaUnica(router, '/recordatorios' as never);
 
   return (
     <SafeAreaView style={s.segura}>
@@ -92,7 +87,7 @@ export function EgresosScreen() {
             <Pressable
               accessibilityLabel="Abrir perfil"
               accessibilityRole="button"
-              onPress={() => router.push('/perfil' as never)}
+              onPress={() => empujarRutaUnica(router, '/perfil' as never)}
               style={({ pressed }) => [s.avatarPerfil, pressed && { opacity: 0.75 }]}
             >
               <Text style={s.avatarPerfilTexto}>{iniciales}</Text>
@@ -264,6 +259,10 @@ export function EgresosScreen() {
               No pudimos cargar tus egresos.
             </Text>
           </View>
+        ) : null}
+
+        {vm.cargando && vm.egresos.length === 0 ? (
+          <ListaTarjetasEsqueleto cantidad={4} />
         ) : null}
 
         {!vm.cargando && !vm.error && !vm.errorRango && vm.egresos.length === 0 ? (

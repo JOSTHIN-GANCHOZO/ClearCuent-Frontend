@@ -15,15 +15,14 @@ import { HojaRecordatorioCuota } from '@/features/recordatorios/components/HojaR
 import { useRecordatoriosCentroViewModel } from '@/features/recordatorios/hooks/useRecordatoriosCentroViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { Boton } from '@/shared/components/ui/Boton';
-import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EstadoVacio } from '@/shared/components/ui/Estado';
+import { EstadoVacio, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
-import { Segmentado } from '@/shared/components/ui/Segmentado';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
+import { empujarRutaUnica } from '@/shared/navegacion';
 
 type PestanaCentro = 'pendientes' | 'historial';
 
@@ -46,10 +45,6 @@ export function RecordatoriosCentroScreen() {
   const s = useMemo(() => crearEstilos(tema), [tema]);
   const [pestana, setPestana] = useState<PestanaCentro>('pendientes');
   const [cuotaSeleccionada, setCuotaSeleccionada] = useState<CuotaAtencion | null>(null);
-
-  if (vm.cargando && vm.historial.length === 0) {
-    return <CargaPantalla titulo="Cargando recordatorios" />;
-  }
 
   const totalPendientes =
     vm.cuotas.vencidas.length + vm.cuotas.hoy.length + vm.cuotas.proximas.length;
@@ -103,7 +98,7 @@ export function RecordatoriosCentroScreen() {
           <Pressable
             accessibilityLabel="Configurar recordatorios"
             accessibilityRole="button"
-            onPress={() => router.push('/cuenta/recordatorios' as never)}
+            onPress={() => empujarRutaUnica(router, '/cuenta/recordatorios' as never)}
             style={({ pressed }) => [s.ajustesBoton, pressed && { opacity: 0.75 }]}
           >
             <IconoLinea color={tema.primario} nombre="reloj" size={17} />
@@ -136,15 +131,41 @@ export function RecordatoriosCentroScreen() {
           </Text>
         </TarjetaHero>
 
-        <View style={s.segmento}>
-          <Segmentado
-            activo={pestana}
-            onCambiar={(clave) => setPestana(clave as PestanaCentro)}
-            opciones={PESTAÑAS}
-          />
+        <View style={s.filaPestanas}>
+          {PESTAÑAS.map(({ clave, etiqueta }) => {
+            const activo = pestana === clave;
+            return (
+              <Pressable
+                accessibilityLabel={etiqueta}
+                accessibilityRole="button"
+                accessibilityState={{ selected: activo }}
+                key={clave}
+                onPress={() => setPestana(clave)}
+                style={({ pressed }) => [
+                  s.pestanaChip,
+                  {
+                    backgroundColor: activo ? tema.heroInicio : tema.vidrio,
+                    borderColor: activo ? 'transparent' : tema.vidrioBorde,
+                  },
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text
+                  style={[
+                    s.pestanaChipTexto,
+                    { color: activo ? tema.heroTexto : tema.textoPrincipal },
+                  ]}
+                >
+                  {etiqueta}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
-        {pestana === 'pendientes' ? (
+        {vm.cargando && totalPendientes === 0 && vm.historial.length === 0 ? (
+          <ListaTarjetasEsqueleto cantidad={4} />
+        ) : pestana === 'pendientes' ? (
           totalPendientes === 0 ? (
             <EstadoVacio
               descripcion="No tienes cuotas vencidas ni por vencer en los próximos días."
@@ -197,7 +218,7 @@ export function RecordatoriosCentroScreen() {
                         <Boton
                           compacto
                           estilo={s.flex}
-                          onPress={() => router.push(`/abonos/${cuota.ventaId}/registrar` as never)}
+                          onPress={() => empujarRutaUnica(router, `/abonos/${cuota.ventaId}/registrar` as never)}
                           titulo="Registrar abono"
                         />
                       </View>
@@ -220,7 +241,7 @@ export function RecordatoriosCentroScreen() {
                 <Pressable
                   accessibilityRole="button"
                   key={rec.id}
-                  onPress={() => router.push(`/abonos/${rec.ventaId}` as never)}
+                  onPress={() => empujarRutaUnica(router, `/abonos/${rec.ventaId}` as never)}
                   style={({ pressed }) => [
                     s.tarjeta,
                     {
@@ -322,7 +343,21 @@ function crearEstilos(tema: PaletaTema) {
     heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700' },
     heroNumero: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 4 },
     heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 4 },
-    segmento: { marginBottom: espaciado.lg },
+    filaPestanas: {
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      marginBottom: espaciado.lg,
+    },
+    pestanaChip: {
+      alignItems: 'center',
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 42,
+      paddingHorizontal: espaciado.lg,
+    },
+    pestanaChipTexto: { ...tipografia.cuerpo, fontWeight: '700' },
     grupo: { gap: espaciado.sm, marginBottom: espaciado.lg },
     seccion: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800', marginBottom: 4 },
     tarjeta: { borderRadius: radios.lg, borderWidth: 1, gap: espaciado.md, padding: espaciado.lg },

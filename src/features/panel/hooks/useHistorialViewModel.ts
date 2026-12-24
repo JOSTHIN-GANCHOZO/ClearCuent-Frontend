@@ -86,11 +86,6 @@ export function useHistorialViewModel(): HistorialViewModel {
     }, [cargar]),
   );
 
-  useEffect(() => {
-    // Se difiere un microtask para no encadenar renders sincrónicos en el efecto.
-    void Promise.resolve().then(cargar);
-  }, [cargar]);
-
   // RES-08: corrige la fecha inicial si el día de negocio de la cuenta difiere
   // del dispositivo; solo si la persona no ha elegido fechas manualmente.
   useEffect(() => {
