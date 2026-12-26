@@ -14,9 +14,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useConfigRecordatoriosViewModel } from '@/features/recordatorios/hooks/useConfigRecordatoriosViewModel';
+import {
+  previsualizarPlantillaRecordatorio,
+  TONOS_RECORDATORIO,
+} from '@/features/recordatorios/tonosRecordatorio';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { Boton } from '@/shared/components/ui/Boton';
-import { Campo } from '@/shared/components/ui/Campo';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { Tarjeta } from '@/shared/components/ui/Tarjeta';
@@ -245,19 +248,47 @@ export function ConfigRecordatoriosScreen() {
           </Tarjeta>
 
           <Tarjeta estilo={s.tarjeta}>
-            <Campo
-              editable={vm.online}
-              etiqueta="Plantilla de mensaje (WhatsApp)"
-              maxLength={2000}
-              multiline
-              onChangeText={vm.setPlantillaMensaje}
-              placeholder="Escribe el mensaje para tus clientes..."
-              value={vm.plantillaMensaje}
-            />
-            <Text style={s.variables}>
-              Variables disponibles: {'{cliente}'}, {'{saldo}'}, {'{cuota}'}, {'{fecha}'},{' '}
-              {'{cuentas}'}
-            </Text>
+            <View>
+              <Text style={s.stepperEtiqueta}>Estilo del mensaje (WhatsApp)</Text>
+              <Text style={s.meta}>
+                Elige el tono; ClearCuent completa cliente, monto, fecha y cuentas automáticamente.
+              </Text>
+            </View>
+
+            <View style={s.listaTonos}>
+              {TONOS_RECORDATORIO.map((tono) => {
+                const activo = vm.plantillaMensaje.trim() === tono.plantilla.trim();
+                return (
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: activo, disabled: !vm.online }}
+                    disabled={!vm.online}
+                    key={tono.clave}
+                    onPress={() => vm.setPlantillaMensaje(tono.plantilla)}
+                    style={[
+                      s.tonoOpcion,
+                      activo && s.tonoOpcionActiva,
+                      !vm.online && s.deshabilitado,
+                    ]}
+                  >
+                    <View style={s.tonoTexto}>
+                      <Text style={s.tonoTitulo}>{tono.titulo}</Text>
+                      <Text style={s.tonoDescripcion}>{tono.descripcion}</Text>
+                    </View>
+                    <View style={[s.tonoRadio, activo && s.tonoRadioActivo]}>
+                      {activo ? <IconoLinea color="#FFFFFF" nombre="check" size={12} /> : null}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={s.vistaPreviaCaja}>
+              <Text style={s.vistaPreviaEtiqueta}>Vista previa del mensaje</Text>
+              <Text style={s.vistaPreviaTexto}>
+                {previsualizarPlantillaRecordatorio(vm.plantillaMensaje)}
+              </Text>
+            </View>
           </Tarjeta>
         </ScrollView>
 
@@ -330,7 +361,57 @@ function crearEstilos(tema: PaletaTema) {
       paddingVertical: 10,
     },
     horaTexto: { color: tema.primario, fontWeight: '800', fontSize: 16 },
-    variables: { color: tema.textoSecundario, ...tipografia.apoyo },
+    listaTonos: { gap: espaciado.sm },
+    tonoOpcion: {
+      alignItems: 'center',
+      backgroundColor: tema.superficieSecundaria,
+      borderColor: tema.borde,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: espaciado.md,
+      justifyContent: 'space-between',
+      padding: espaciado.md,
+    },
+    tonoOpcionActiva: {
+      backgroundColor: tema.exitoFondo,
+      borderColor: tema.primario,
+    },
+    tonoTexto: { flex: 1 },
+    tonoTitulo: { color: tema.textoPrincipal, fontWeight: '800', ...tipografia.cuerpoGrande },
+    tonoDescripcion: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
+    tonoRadio: {
+      alignItems: 'center',
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1.5,
+      height: 22,
+      justifyContent: 'center',
+      width: 22,
+    },
+    tonoRadioActivo: {
+      backgroundColor: tema.primario,
+      borderColor: tema.primario,
+    },
+    vistaPreviaCaja: {
+      backgroundColor: tema.superficieTerciaria,
+      borderColor: tema.bordeSuave,
+      borderRadius: radios.lg,
+      borderWidth: 1,
+      gap: 6,
+      padding: espaciado.md,
+    },
+    vistaPreviaEtiqueta: {
+      color: tema.primario,
+      fontSize: 12,
+      fontWeight: '800',
+      textTransform: 'uppercase',
+    },
+    vistaPreviaTexto: {
+      color: tema.textoPrincipal,
+      ...tipografia.cuerpo,
+      lineHeight: 20,
+    },
     deshabilitado: { opacity: 0.45 },
     pie: { backgroundColor: tema.fondo, borderTopColor: tema.borde, borderTopWidth: 1, padding: espaciado.lg },
   });
