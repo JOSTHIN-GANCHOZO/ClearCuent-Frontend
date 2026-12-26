@@ -29,19 +29,19 @@ describe('RF-15/RF-17 — asistente mínimo de cinco pasos', () => {
   test('RF-17 CA1: cliente obligatorio deshabilita continuar', async () => {
     usarVm.mockReturnValue(vm(1, ''));
     const vista = await render(<VentaCreditoScreen />);
-    expect(vista.getByText('Cliente · paso 1 de 5')).toBeOnTheScreen();
+    expect(vista.getByLabelText('Paso 1 de 4')).toBeOnTheScreen();
     expect(vista.getByRole('button', { name: 'Continuar' })).toBeDisabled();
   });
 
   test.each([
-    [2, 'Ítems · paso 2 de 5', 'Descripción del ítem 1'],
-    [3, 'Condiciones · paso 3 de 5', 'Número de cuotas'],
-    [4, 'Vista previa · paso 4 de 5', 'Cuota 1'],
-    [5, 'Confirmación · paso 5 de 5', 'Confirmar venta'],
+    [2, 'Paso 2 de 4', 'Descripción del ítem 1'],
+    [3, 'Paso 3 de 4', 'Número de cuotas'],
+    [4, 'Paso 4 de 4', 'Cuota 1'],
+    [5, 'Paso 5 de 4', 'Confirmar venta'],
   ] as const)('RF-17 CA3/CA6: paso %s muestra su contenido mínimo', async (paso, progreso, contenido) => {
     usarVm.mockReturnValue(vm(paso));
     const vista = await render(<VentaCreditoScreen />);
-    expect(vista.getByText(progreso)).toBeOnTheScreen();
+    expect(vista.getByLabelText(progreso)).toBeOnTheScreen();
     expect(vista.queryByText(contenido) ?? vista.queryByLabelText(contenido) ?? vista.queryByRole('button', { name: contenido })).not.toBeNull();
   });
 

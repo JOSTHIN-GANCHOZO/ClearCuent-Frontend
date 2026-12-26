@@ -69,19 +69,17 @@ describe('RF-19 CA2 / B-2 — hoja de filtros detallados', () => {
   test('B-2: «Aplicar filtros» aplica el borrador seleccionado', async () => {
     const { vista, onAplicar } = await montar();
 
-    await elegir(vista, 'Al contado');
     await elegir(vista, 'Pagada');
     await pulsar(vista, 'Aplicar filtros');
 
     expect(onAplicar).toHaveBeenCalledWith(
-      expect.objectContaining({ modalidad: 'contado', estado: 'pagada' }),
+      expect.objectContaining({ estado: 'pagada' }),
     );
   });
 
   test('B-2: «Limpiar» solo resetea el borrador y Aplicar envía los filtros iniciales', async () => {
     const { vista, onAplicar } = await montar();
 
-    await elegir(vista, 'A crédito');
     await elegir(vista, 'Vencida');
     await pulsar(vista, 'Limpiar');
 
@@ -94,7 +92,7 @@ describe('RF-19 CA2 / B-2 — hoja de filtros detallados', () => {
   test('B-2: «Cerrar» descarta el borrador sin aplicarlo', async () => {
     const { vista, onAplicar, onCerrar } = await montar();
 
-    await elegir(vista, 'Al contado');
+    await elegir(vista, 'Pendiente');
     await pulsar(vista, 'Cerrar');
 
     expect(onCerrar).toHaveBeenCalledTimes(1);
@@ -115,7 +113,7 @@ describe('RF-19 CA2 / B-2 — hoja de filtros detallados', () => {
   test('B-2: aplicar tras Limpiar no conserva el estado anterior', async () => {
     const { vista, onAplicar } = await montar();
 
-    await elegir(vista, 'Al contado');
+    await elegir(vista, 'Anulada');
     await pulsar(vista, 'Limpiar');
     await pulsar(vista, 'Aplicar filtros');
 

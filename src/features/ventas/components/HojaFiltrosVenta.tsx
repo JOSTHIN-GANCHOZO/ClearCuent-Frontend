@@ -9,9 +9,9 @@ import {
   FILTROS_DETALLADOS_INICIALES,
   type EstadoFiltro,
   type FiltrosDetallados,
-  type ModalidadFiltro,
 } from '@/features/ventas/hooks/useListaVentasViewModel';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { BotonCerrarModal } from '@/shared/components/ui/ModalImagenAmpliada';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
@@ -20,12 +20,6 @@ type Props = {
   onAplicar: (filtros: FiltrosDetallados) => void;
   onCerrar: () => void;
 };
-
-const MODALIDADES: { clave: ModalidadFiltro; etiqueta: string }[] = [
-  { clave: 'todas', etiqueta: 'Todas' },
-  { clave: 'contado', etiqueta: 'Al contado' },
-  { clave: 'credito', etiqueta: 'A crédito' },
-];
 
 const ESTADOS: { clave: EstadoFiltro; etiqueta: string }[] = [
   { clave: 'todos', etiqueta: 'Todos' },
@@ -104,30 +98,10 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
           <Text accessibilityRole="header" style={styles.titulo}>
             Filtrar ventas
           </Text>
-          <Pressable accessibilityRole="button" onPress={onCerrar} style={styles.cerrar}>
-            <Text style={styles.cerrarTexto}>Cerrar</Text>
-          </Pressable>
+          <BotonCerrarModal onPress={onCerrar} />
         </View>
 
         <ScrollView contentContainerStyle={styles.contenido} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <Text style={styles.seccion}>Modalidad</Text>
-          <View style={styles.opciones}>
-            {MODALIDADES.map(({ clave, etiqueta }) => {
-              const activa = borrador.modalidad === clave;
-              return (
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: activa }}
-                  key={clave}
-                  onPress={() => setBorrador((actual) => ({ ...actual, modalidad: clave }))}
-                  style={[styles.opcion, activa && styles.opcionActiva]}
-                >
-                  <Text style={styles.opcionTexto}>{etiqueta}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
           <Text style={styles.seccion}>Estado</Text>
           <View style={styles.opcionesEnvolventes}>
             {ESTADOS.map(({ clave, etiqueta }) => {
@@ -147,14 +121,14 @@ export function HojaFiltrosVenta({ valorInicial, onAplicar, onCerrar }: Props) {
           </View>
 
           <Text style={styles.seccion}>Cliente</Text>
-          <View style={styles.clienteFila}>
-            <Text style={styles.clienteTexto}>{borrador.clienteNombre || 'Todos los clientes'}</Text>
-            {borrador.clienteId ? (
+          {borrador.clienteId ? (
+            <View style={styles.clienteFila}>
+              <Text style={styles.clienteTexto}>{borrador.clienteNombre}</Text>
               <Pressable accessibilityRole="button" onPress={quitarCliente}>
                 <Text style={styles.quitar}>Quitar</Text>
               </Pressable>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
           <SelectorClienteVenta
             cargando={cargandoClientes}
             busqueda={busqueda}
@@ -271,8 +245,6 @@ function crearEstilos(tema: PaletaTema) {
       paddingVertical: 14,
     },
     titulo: { color: tema.textoPrincipal, fontSize: 20, fontWeight: '800' },
-    cerrar: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 6 },
-    cerrarTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
     contenido: { padding: espaciado.xl, paddingBottom: 8 },
     seccion: {
       color: tema.textoPrincipal,

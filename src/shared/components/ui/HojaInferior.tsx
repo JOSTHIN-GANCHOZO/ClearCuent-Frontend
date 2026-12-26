@@ -14,9 +14,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { IconoLinea } from '@/shared/components/IconoLinea';
+import { BotonCerrarModal } from '@/shared/components/ui/ModalImagenAmpliada';
 import { useTema } from '@/shared/theme/TemaContext';
-import { espaciado, radios, movimiento, tipografia } from '@/shared/theme/tema';
+import { espaciado, movimiento, tipografia } from '@/shared/theme/tema';
 
 export function HojaInferior({
   visible,
@@ -99,14 +99,7 @@ export function HojaInferior({
               <Text accessibilityRole="header" style={[styles.titulo, { color: tema.textoPrincipal }]}>
                 {titulo}
               </Text>
-              <Pressable
-                accessibilityLabel="Cerrar"
-                accessibilityRole="button"
-                onPress={cerrar}
-                style={[styles.cerrar, { backgroundColor: tema.superficieSecundaria }]}
-              >
-                <IconoLinea color={tema.textoSecundario} nombre="mas" size={16} />
-              </Pressable>
+              <BotonCerrarModal accessibilityLabel="Cerrar" onPress={cerrar} />
             </View>
           ) : null}
           <ScrollView
@@ -143,14 +136,6 @@ const styles = StyleSheet.create({
   },
   cabecera: { alignItems: 'center', flexDirection: 'row', marginBottom: espaciado.md },
   titulo: { ...tipografia.subtitulo, flex: 1, fontWeight: '800' },
-  cerrar: {
-    alignItems: 'center',
-    borderRadius: radios.sm,
-    height: 32,
-    justifyContent: 'center',
-    transform: [{ rotate: '45deg' }],
-    width: 32,
-  },
   cuerpoScroll: { flexGrow: 0 },
   pie: { borderTopWidth: 1, marginTop: espaciado.md, paddingTop: espaciado.md },
 });

@@ -281,9 +281,6 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
             );
           })}
         </View>
-        <Text accessibilityLiveRegion="polite" style={styles.progreso}>
-          {TITULOS_PASOS[pasoActual - 1]} · paso {pasoActual} de {TITULOS_PASOS.length}
-        </Text>
       </View>
       ) : null}
 
@@ -577,7 +574,7 @@ function crearEstilos(tema: PaletaTema) {
     progresoFila: { flexDirection: 'row', marginTop: 14 },
     progresoEtapa: { alignItems: 'center', flex: 1 },
     progresoLineaFila: { alignItems: 'center', flexDirection: 'row', height: 28, width: '100%' },
-    progresoLinea: { backgroundColor: tema.superficieSecundaria, flex: 1, height: 2 },
+    progresoLinea: { backgroundColor: tema.borde, flex: 1, height: 2 },
     progresoLineaActiva: { backgroundColor: tema.primario },
     progresoLineaOculta: { backgroundColor: 'transparent' },
     progresoNodo: {
