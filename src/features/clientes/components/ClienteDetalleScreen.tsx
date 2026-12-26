@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useClienteViewModel } from '@/features/clientes/hooks/useClienteViewModel';
+import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import {
   ETIQUETA_ESTADO_CLIENTE,
   type ClasificacionCliente,
@@ -65,6 +67,7 @@ function tituloMovimiento(tipo: 'venta' | 'pago', tipoPago: string | null): stri
 
 export function ClienteDetalleScreen({ id }: { id: string }) {
   const { estado, cargar, cambiarRecordatorios } = useClienteViewModel(id);
+  const identidad = useIdentidadPanel();
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoCliente>('resumen');
@@ -149,6 +152,47 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                     {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
                   </Text>
                 </View>
+                {estado.comportamientoPago ? (
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor:
+                          estado.comportamientoPago === 'moroso'
+                            ? tema.errorFondo
+                            : estado.comportamientoPago === 'con_atrasos'
+                              ? tema.advertenciaFondo
+                              : estado.comportamientoPago === 'puntual'
+                                ? tema.exitoFondo
+                                : tema.superficieSecundaria,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.badgeTexto,
+                        {
+                          color:
+                            estado.comportamientoPago === 'moroso'
+                              ? tema.error
+                              : estado.comportamientoPago === 'con_atrasos'
+                                ? tema.advertencia
+                                : estado.comportamientoPago === 'puntual'
+                                  ? tema.exito
+                                  : tema.textoSecundario,
+                        },
+                      ]}
+                    >
+                      {estado.comportamientoPago === 'puntual'
+                        ? 'Pago puntual'
+                        : estado.comportamientoPago === 'con_atrasos'
+                          ? 'Con atrasos'
+                          : estado.comportamientoPago === 'moroso'
+                            ? 'Moroso'
+                            : 'Sin créditos'}
+                    </Text>
+                  </View>
+                ) : null}
                 <View
                   style={[
                     styles.badge,
@@ -260,8 +304,56 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                       <Text style={styles.resumenEtiqueta}>Última actividad</Text>
                       <Text style={styles.resumenValor}>{etiquetaActividad(estado.resumen.ultimaActividad)}</Text>
                     </View>
+                    {estado.cliente.limiteCredito !== null && estado.cliente.limiteCredito !== undefined ? (
+                      <View style={styles.resumenBloque}>
+                        <Text style={styles.resumenEtiqueta}>Límite</Text>
+                        <Text style={styles.resumenValor}>
+                          {formatearDinero(estado.cliente.limiteCredito)}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </TarjetaHero>
+                {estado.resumen.saldoPendiente > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const tel = estado.cliente.telefono.replace(/\D/g, '');
+                      if (!tel) return;
+                      const creditosActivos = estado.creditos ?? [];
+                      const cuentas = estado.cuentasCobro ?? [];
+                      const detalleCreditos =
+                        creditosActivos.length > 0
+                          ? '\n\n*Detalle de créditos pendientes:*\n' +
+                            creditosActivos
+                              .slice(0, 6)
+                              .map(
+                                (c) =>
+                                  `• ${formatearFechaVisible(c.fecha)} · Saldo ${formatearDinero(c.saldo)}`,
+                              )
+                              .join('\n')
+                          : '';
+                      const detalleCuentas =
+                        cuentas.length > 0
+                          ? '\n\n*Cuentas para transferir:*\n' +
+                            cuentas
+                              .map(
+                                (cta, i) =>
+                                  `${i + 1}. ${cta.banco} (${cta.tipoCuenta}) - ${cta.numeroCuenta} · ${cta.titular}`,
+                              )
+                              .join('\n')
+                          : '';
+                      const nombreComercio =
+                        identidad?.negocio?.trim() || identidad?.nombre?.trim() || 'ClearCuent';
+                      const msg = `*${nombreComercio}*\n*Estado de cuenta*\n\nHola *${estado.cliente.nombre}*, te compartimos el resumen de tu cuenta:\n\n• *Total adeudado:* ${formatearDinero(estado.resumen.saldoPendiente)}${detalleCreditos}${detalleCuentas}\n\n¡Muchas gracias por tu preferencia!`;
+                      void Linking.openURL(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`);
+                    }}
+                    style={styles.editar}
+                  >
+                    <IconoLinea color={tema.primario} nombre="venta" size={18} />
+                    <Text style={styles.editarTexto}>Enviar estado de cuenta (WhatsApp)</Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : null}
 

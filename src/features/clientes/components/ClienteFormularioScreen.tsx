@@ -72,13 +72,14 @@ export function ClienteFormularioScreen(props: Props) {
   const telefonoRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const { control, getValues, reset } = useForm<ClienteFormulario>({
-    defaultValues: { nombre: '', numeroNacional: '', direccion: '', notas: '' },
+    defaultValues: { nombre: '', numeroNacional: '', direccion: '', notas: '', limiteCredito: '' },
   });
   // Contadores accesibles sin `watch()`: React Compiler no puede memoizarlo (A6/H-1).
   const nombre = useWatch({ control, name: 'nombre' }) ?? '';
   const numeroNacional = useWatch({ control, name: 'numeroNacional' }) ?? '';
   const direccion = useWatch({ control, name: 'direccion' }) ?? '';
   const notas = useWatch({ control, name: 'notas' }) ?? '';
+  const limiteCredito = useWatch({ control, name: 'limiteCredito' }) ?? '';
 
   const hayCambios = useMemo(() => {
     if (!editando || !clienteOriginal) return true;
@@ -87,13 +88,16 @@ export function ClienteFormularioScreen(props: Props) {
     const telefonoModificado = telefono
       ? telefono !== clienteOriginal.telefono
       : numeroNacional.trim() !== numeroOriginal;
+    const limiteTxt = limiteCredito.trim();
+    const limiteCentavos = limiteTxt ? Math.round(Number(limiteTxt.replace(',', '.')) * 100) : null;
     return (
       nombre.trim() !== clienteOriginal.nombre ||
       telefonoModificado ||
       (direccion.trim() || null) !== clienteOriginal.direccion ||
-      (notas.trim() || null) !== clienteOriginal.notas
+      (notas.trim() || null) !== clienteOriginal.notas ||
+      limiteCentavos !== (clienteOriginal.limiteCredito ?? null)
     );
-  }, [clienteOriginal, direccion, editando, nombre, notas, numeroNacional, pais]);
+  }, [clienteOriginal, direccion, editando, limiteCredito, nombre, notas, numeroNacional, pais]);
 
   useEffect(() => {
     if (props.modo !== 'editar') return;
@@ -114,6 +118,10 @@ export function ClienteFormularioScreen(props: Props) {
           numeroNacional: nacional,
           direccion: cliente.direccion ?? '',
           notas: cliente.notas ?? '',
+          limiteCredito:
+            cliente.limiteCredito !== null && cliente.limiteCredito !== undefined
+              ? (cliente.limiteCredito / 100).toFixed(2)
+              : '',
         });
         setCargando(false);
       })
@@ -163,11 +171,16 @@ export function ClienteFormularioScreen(props: Props) {
       setMensaje({ tono: 'error', titulo: 'Revisa los campos indicados' });
       return null;
     }
+    const limiteTxt = (validacion.data.limiteCredito ?? '').trim();
+    const limite_credito = limiteTxt
+      ? Math.round(Number(limiteTxt.replace(',', '.')) * 100)
+      : null;
     return {
       nombre: validacion.data.nombre,
       telefono,
       direccion: validacion.data.direccion ? validacion.data.direccion : null,
       notas: validacion.data.notas ? validacion.data.notas : null,
+      limite_credito,
     };
   }, [pais]);
 
@@ -217,6 +230,9 @@ export function ClienteFormularioScreen(props: Props) {
       if (normalizados.telefono !== clienteOriginal.telefono) cambios.telefono = normalizados.telefono;
       if ((normalizados.direccion ?? null) !== clienteOriginal.direccion) cambios.direccion = normalizados.direccion;
       if ((normalizados.notas ?? null) !== clienteOriginal.notas) cambios.notas = normalizados.notas;
+      if ((normalizados.limite_credito ?? null) !== (clienteOriginal.limiteCredito ?? null)) {
+        cambios.limite_credito = normalizados.limite_credito ?? null;
+      }
       if (Object.keys(cambios).length === 0) {
         setMensaje({ tono: 'advertencia', titulo: 'No hay cambios para guardar.' });
         return;
@@ -403,6 +419,10 @@ export function ClienteFormularioScreen(props: Props) {
 
             <Campo etiqueta="Notas (opcional)" error={errores.notas} estilos={styles} icono="nota" maximo={MAXIMOS.notas} multiline valor={notas}>
               <Controller control={control} name="notas" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Notas (opcional)" multiline onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('notas', texto); }} placeholder="Ej. Prefiere contacto por la tarde" placeholderTextColor={tema.textoPlaceholder} style={[styles.entradaTexto, styles.areaGrande]} value={value} />} />
+            </Campo>
+
+            <Campo etiqueta="Límite de crédito (opcional, USD)" error={errores.limiteCredito} estilos={styles} icono="nota" maximo={16} valor={limiteCredito}>
+              <Controller control={control} name="limiteCredito" render={({ field: { onChange, onBlur, value } }) => <TextInput accessibilityLabel="Límite de crédito" keyboardType="decimal-pad" onBlur={onBlur} onChangeText={(texto) => { onChange(texto); validarCampoTiempoReal('limiteCredito', texto); }} placeholder="Sin límite (ej. 150.00)" placeholderTextColor={tema.textoPlaceholder} style={styles.entradaTexto} value={value ?? ''} />} />
             </Campo>
           </View>
         </ScrollView>

@@ -9,6 +9,7 @@ import {
 import { exigirRegistroOfflinePermitido } from '@/sync/estadoOffline.service';
 
 export type EstadoSyncCliente = 'pendiente' | 'sincronizado' | 'error';
+export type ComportamientoPagoCliente = 'puntual' | 'con_atrasos' | 'moroso' | 'sin_creditos';
 
 export type ClienteLocal = {
   id: string;
@@ -18,6 +19,7 @@ export type ClienteLocal = {
   direccion: string | null;
   notas: string | null;
   recordatoriosActivos: boolean;
+  limiteCredito?: number | null;
   creadoEn: string;
   actualizadoEn: string;
   estadoSync: EstadoSyncCliente;
@@ -36,6 +38,7 @@ export type ClienteResumen = ClienteLocal & {
   proximaCuota?: ProximaCuotaCliente | null;
   tieneCuotaVencida?: boolean;
   datosIncompletos?: boolean;
+  comportamientoPago?: ComportamientoPagoCliente;
 };
 
 type ClienteFilaResumen = ClienteFila & {
@@ -45,15 +48,26 @@ type ClienteFilaResumen = ClienteFila & {
 
 type ClienteFila = {
   id: string; usuario_id: string; nombre: string; telefono: string; direccion: string | null;
-  notas: string | null; recordatorios_activos: number; creado_en: string; actualizado_en: string;
+  notas: string | null; recordatorios_activos: number; limite_credito?: number | null;
+  creado_en: string; actualizado_en: string;
   estado_sync: EstadoSyncCliente;
 };
 
-export type DatosCliente = { nombre: string; telefono: string; direccion?: string | null; notas?: string | null };
+export type DatosCliente = {
+  nombre: string;
+  telefono: string;
+  direccion?: string | null;
+  notas?: string | null;
+  limite_credito?: number | null;
+};
 
 const convertir = (fila: ClienteFila): ClienteLocal => ({
   id: fila.id, usuarioId: fila.usuario_id, nombre: fila.nombre, telefono: fila.telefono,
   direccion: fila.direccion, notas: fila.notas, recordatoriosActivos: fila.recordatorios_activos === 1,
+  limiteCredito:
+    fila.limite_credito === null || fila.limite_credito === undefined
+      ? null
+      : Number(fila.limite_credito),
   creadoEn: fila.creado_en, actualizadoEn: fila.actualizado_en, estadoSync: fila.estado_sync,
 });
 
@@ -215,6 +229,12 @@ export async function listarClientes(
   return filas.map((fila) => {
     const creditosCliente = creditosPorCliente.get(fila.id) ?? [];
     const resumen = resumirCreditos(creditosCliente, pendientesPorVenta, hoy);
+    const comportamientoPago: ComportamientoPagoCliente =
+      creditosCliente.length === 0
+        ? 'sin_creditos'
+        : resumen.tieneCuotaVencida
+          ? 'moroso'
+          : 'puntual';
     return {
       ...convertir(fila),
       saldoPendiente: Math.max(0, Number(fila.saldo_pendiente) || 0),
@@ -222,6 +242,7 @@ export async function listarClientes(
       proximaCuota: resumen.proximaCuota,
       tieneCuotaVencida: resumen.tieneCuotaVencida,
       datosIncompletos: resumen.datosIncompletos,
+      comportamientoPago,
     };
   });
 }
@@ -402,6 +423,36 @@ export async function obtenerResumenCliente(id: string): Promise<ResumenCliente>
   };
 }
 
+export async function obtenerComportamientoCliente(
+  id: string,
+  hoy: string = format(new Date(), 'yyyy-MM-dd'),
+): Promise<ComportamientoPagoCliente> {
+  const db = await obtenerBaseDatosLocal();
+  const usuarioId = await obtenerUsuarioIdActivo();
+  const filas = await db.getAllAsync<{
+    estado: string;
+    fecha_vencimiento: string;
+    actualizado_en: string;
+  }>(
+    `SELECT c.estado, c.fecha_vencimiento, c.actualizado_en
+     FROM cuotas c
+     INNER JOIN ventas v ON v.id = c.venta_id
+     WHERE c.usuario_id = ? AND v.usuario_id = ? AND v.cliente_id = ?
+       AND v.modalidad = 'credito' AND v.estado <> 'anulada'`,
+    usuarioId,
+    usuarioId,
+    id,
+  );
+  if (filas.length === 0) return 'sin_creditos';
+  if (filas.some((c) => c.estado === 'vencida' || (c.estado !== 'pagada' && c.fecha_vencimiento < hoy))) {
+    return 'moroso';
+  }
+  if (filas.some((c) => c.estado === 'pagada' && c.actualizado_en.slice(0, 10) > c.fecha_vencimiento)) {
+    return 'con_atrasos';
+  }
+  return 'puntual';
+}
+
 export async function obtenerCliente(id: string): Promise<ClienteLocal | null> {
   const db = await obtenerBaseDatosLocal();
   const usuarioId = await obtenerUsuarioIdActivo();
@@ -429,9 +480,10 @@ export async function crearClienteLocal(datos: DatosCliente): Promise<ClienteLoc
   // serializa para no anidar `BEGIN` con otra escritura en curso.
   await conTransaccionLocal(async (db) => {
     await db.runAsync(
-      `INSERT INTO clientes(id,usuario_id,nombre,telefono,direccion,notas,recordatorios_activos,creado_en,actualizado_en,estado_sync)
-       VALUES(?,?,?,?,?,?,1,?,?, 'pendiente')`,
-      id, usuarioId, datos.nombre, datos.telefono, datos.direccion ?? null, datos.notas ?? null, ahora, ahora,
+      `INSERT INTO clientes(id,usuario_id,nombre,telefono,direccion,notas,recordatorios_activos,limite_credito,creado_en,actualizado_en,estado_sync)
+       VALUES(?,?,?,?,?,?,1,?,?,?, 'pendiente')`,
+      id, usuarioId, datos.nombre, datos.telefono, datos.direccion ?? null, datos.notas ?? null,
+      datos.limite_credito ?? null, ahora, ahora,
     );
     await db.runAsync(
       `INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado)
@@ -446,7 +498,7 @@ export async function crearClienteLocal(datos: DatosCliente): Promise<ClienteLoc
 
 export async function aplicarClienteServidor(cliente: {
   id: string; usuario_id: string; nombre: string; telefono: string; direccion: string | null; notas: string | null;
-  recordatorios_activos: boolean; creado_en: string; actualizado_en: string;
+  recordatorios_activos: boolean; limite_credito?: number | null; creado_en: string; actualizado_en: string;
 }, opciones: { protegerPendientes?: boolean } = {}): Promise<void> {
   const db = await obtenerBaseDatosLocal();
   const usuarioId = await obtenerUsuarioIdActivo();
@@ -456,12 +508,12 @@ export async function aplicarClienteServidor(cliente: {
     ? " WHERE clientes.estado_sync <> 'pendiente'"
     : '';
   await db.runAsync(
-    `INSERT INTO clientes(id,usuario_id,nombre,telefono,direccion,notas,recordatorios_activos,creado_en,actualizado_en,estado_sync)
-     VALUES(?,?,?,?,?,?,?,?,?,'sincronizado')
+    `INSERT INTO clientes(id,usuario_id,nombre,telefono,direccion,notas,recordatorios_activos,limite_credito,creado_en,actualizado_en,estado_sync)
+     VALUES(?,?,?,?,?,?,?,?,?,?,'sincronizado')
      ON CONFLICT(id) DO UPDATE SET nombre=excluded.nombre,telefono=excluded.telefono,direccion=excluded.direccion,
-       notas=excluded.notas,recordatorios_activos=excluded.recordatorios_activos,creado_en=excluded.creado_en,
-       actualizado_en=excluded.actualizado_en,estado_sync='sincronizado'${guardaPendientes}`,
+       notas=excluded.notas,recordatorios_activos=excluded.recordatorios_activos,limite_credito=excluded.limite_credito,
+       creado_en=excluded.creado_en,actualizado_en=excluded.actualizado_en,estado_sync='sincronizado'${guardaPendientes}`,
     cliente.id, cliente.usuario_id, cliente.nombre, cliente.telefono, cliente.direccion, cliente.notas,
-    cliente.recordatorios_activos ? 1 : 0, cliente.creado_en, cliente.actualizado_en,
+    cliente.recordatorios_activos ? 1 : 0, cliente.limite_credito ?? null, cliente.creado_en, cliente.actualizado_en,
   );
 }

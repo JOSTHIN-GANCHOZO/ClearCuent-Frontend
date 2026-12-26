@@ -5,13 +5,16 @@ import { useFocusEffect } from 'expo-router';
 import {
   listarHistorialCliente,
   obtenerCliente,
+  obtenerComportamientoCliente,
   obtenerCreditosActivosCliente,
   obtenerResumenCliente,
   type ClienteLocal,
+  type ComportamientoPagoCliente,
   type CreditoActivoCliente,
   type EventoHistorialCliente,
   type ResumenCliente,
 } from '@/db/clientes.repository';
+import { listarCuentasCobroLocal, type CuentaCobroLocal } from '@/db/cuentasCobro.repository';
 import { obtenerConfigRecordatoriosLocal } from '@/db/recordatorios.repository';
 import {
   clasificarEstadoCliente,
@@ -37,6 +40,8 @@ type Estado =
       historial?: EventoHistorialCliente[];
       /** RF-13: opcional en el tipo por compatibilidad con consumidores previos. */
       clasificacion?: ClasificacionCliente;
+      comportamientoPago?: ComportamientoPagoCliente;
+      cuentasCobro?: CuentaCobroLocal[];
       online: boolean;
       guardandoRecordatorios: boolean;
       errorRecordatorios: string | null;
@@ -110,13 +115,15 @@ export function useClienteViewModel(id: string) {
     try {
       const hoy = await obtenerHoyNegocio();
       hoyRef.current = hoy;
-      const [cliente, resumen, creditosCargados, historialCargado, online, configRecordatorios] = await Promise.all([
+      const [cliente, resumen, creditosCargados, historialCargado, online, configRecordatorios, comportamientoPago, cuentasCobro] = await Promise.all([
         obtenerCliente(id),
         intentarLectura(() => obtenerResumenCliente(id)),
         intentarLectura(() => obtenerCreditosActivosCliente(id)),
         intentarLectura(() => listarHistorialCliente(id)),
         hayConexion(),
         intentarLectura(() => obtenerConfigRecordatoriosLocal()),
+        intentarLectura(() => obtenerComportamientoCliente(id, hoy)),
+        intentarLectura(() => listarCuentasCobroLocal()),
       ]);
       const creditos = creditosCargados ?? [];
       const historial = historialCargado ?? [];
@@ -133,6 +140,8 @@ export function useClienteViewModel(id: string) {
           resumen?.saldoPendiente ?? 0,
           configRecordatorios?.diasAntes ?? null,
         ),
+        comportamientoPago: comportamientoPago ?? 'sin_creditos',
+        cuentasCobro: cuentasCobro ?? [],
         online,
         guardandoRecordatorios: false,
         errorRecordatorios: null,
