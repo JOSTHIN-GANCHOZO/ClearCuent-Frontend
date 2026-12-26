@@ -17,10 +17,13 @@ async function obtenerContextoCuenta(): Promise<{ usuarioId: string; correo: str
 }
 
 const TABLAS_COLUMNAS_OPCIONALES: readonly (readonly [string, string, string])[] = [
+  ['clientes', 'limite_credito', 'INTEGER NULL'],
   ['venta_items', 'producto_id', 'TEXT NULL'],
   ['ventas', 'codigo_provisional', 'TEXT NULL'],
   ['abonos', 'codigo_provisional', 'TEXT NULL'],
   ['abonos', 'comprobante_imagen_url', 'TEXT NULL'],
+  ['productos', 'codigo', 'TEXT NULL'],
+  ['productos', 'precio_costo', 'INTEGER NULL'],
   ['productos', 'imagen_url', 'TEXT NULL'],
   ['productos', 'stock', 'INTEGER NULL'],
   ['productos', 'stock_minimo', 'INTEGER NULL'],
@@ -95,6 +98,7 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
       direccion TEXT NULL CHECK(direccion IS NULL OR length(trim(direccion)) BETWEEN 1 AND 300),
       notas TEXT NULL CHECK(notas IS NULL OR length(trim(notas)) BETWEEN 1 AND 1000),
       recordatorios_activos INTEGER NOT NULL DEFAULT 1 CHECK(recordatorios_activos IN (0,1)),
+      limite_credito INTEGER NULL,
       creado_en TEXT NOT NULL,
       actualizado_en TEXT NOT NULL,
       estado_sync TEXT NOT NULL CHECK(estado_sync IN ('pendiente','sincronizado','error'))
@@ -208,8 +212,10 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     CREATE TABLE IF NOT EXISTS productos (
       id TEXT PRIMARY KEY,
       usuario_id TEXT NOT NULL,
+      codigo TEXT NULL,
       nombre TEXT NOT NULL CHECK(length(trim(nombre)) BETWEEN 1 AND 120),
       precio INTEGER NOT NULL CHECK(precio > 0),
+      precio_costo INTEGER NULL,
       categoria TEXT NULL,
       activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0,1)),
       imagen_url TEXT NULL,

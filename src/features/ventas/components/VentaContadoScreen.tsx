@@ -387,6 +387,7 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
               onActualizar={vm.actualizarItem}
               onQuitar={vm.quitarItem}
               onAgregar={vm.agregarItem}
+              onReemplazarItems={vm.setItems}
               total={vm.total}
             />
 
