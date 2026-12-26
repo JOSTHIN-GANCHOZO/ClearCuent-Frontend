@@ -18,6 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ESTADOS_VENTA } from '@/features/ventas/estadoVenta';
 import { HojaFiltrosVenta } from '@/features/ventas/components/HojaFiltrosVenta';
+import { TarjetaBordeRotatorio } from '@/features/ventas/components/TarjetaBordeRotatorio';
 import {
   FILTROS_DETALLADOS_INICIALES,
   FILTROS_VENTAS,
@@ -30,7 +31,6 @@ import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
 import { BotonFlotante } from '@/shared/components/ui/BotonFlotante';
 import { EstadoVacio, IndicadorSync, ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
-import { Degradado } from '@/shared/components/ui/Degradado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { inicialesNombre } from '@/shared/iniciales';
 import { useTema } from '@/shared/theme/TemaContext';
@@ -156,68 +156,81 @@ export function ListaVentasScreen() {
               accessibilityViewIsModal
               style={[
                 estilos.modalTarjeta,
-                { backgroundColor: tema.heroInicio, borderColor: tema.heroBorde },
+                { backgroundColor: tema.superficie, borderColor: tema.bordeSuave },
                 sombra.alta,
               ]}
             >
-              <Degradado fin={tema.heroFin} inicio={tema.heroInicio} medio={tema.primario} />
+              <View style={[estilos.modalAsidero, { backgroundColor: tema.borde }]} />
               <View style={estilos.modalCabecera}>
                 <View style={[estilos.opcionIcono, { backgroundColor: tema.exitoFondo }]}>
                   <IconoLinea color={tema.primario} nombre="venta" size={19} />
                 </View>
                 <View style={estilos.opcionTexto}>
-                  <Text accessibilityRole="header" style={[estilos.modalTitulo, { color: tema.heroTexto }]}>
+                  <Text accessibilityRole="header" style={[estilos.modalTitulo, { color: tema.textoPrincipal }]}>
                     Nueva venta
                   </Text>
-                  <Text style={[estilos.modalDescripcion, { color: tema.heroTextoSuave }]}>
+                  <Text style={[estilos.modalDescripcion, { color: tema.textoSecundario }]}>
                     Elige el tipo de venta que deseas registrar.
                   </Text>
                 </View>
               </View>
 
               <View style={estilos.opciones}>
-                <Pressable
-                  accessibilityLabel="Registrar venta a crédito"
-                  accessibilityRole="button"
-                  onPress={() => irANueva('/ventas/nueva')}
-                  style={({ pressed }) => [
-                    estilos.opcion,
-                    { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
-                    pressed && { backgroundColor: tema.superficieSecundaria },
-                  ]}
+                <TarjetaBordeRotatorio
+                  activo={mostrarModalNueva}
+                  colorBase={tema.bordeSuave}
+                  colorBrillo={tema.menta}
                 >
-                  <View style={[estilos.opcionIcono, { backgroundColor: tema.exitoFondo }]}>
-                    <IconoLinea color={tema.primario} nombre="venta" size={18} />
-                  </View>
-                  <View style={estilos.opcionTexto}>
-                    <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>A crédito</Text>
-                    <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
-                      Cuotas y pagos parciales
-                    </Text>
-                  </View>
-                  <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Registrar venta al contado"
-                  accessibilityRole="button"
-                  onPress={() => irANueva('/ventas/nueva-contado')}
-                  style={({ pressed }) => [
-                    estilos.opcion,
-                    { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
-                    pressed && { backgroundColor: tema.superficieSecundaria },
-                  ]}
+                  <Pressable
+                    accessibilityLabel="Registrar venta a crédito"
+                    accessibilityRole="button"
+                    onPress={() => irANueva('/ventas/nueva')}
+                    style={({ pressed }) => [
+                      estilos.opcion,
+                      { backgroundColor: tema.superficieElevada, borderWidth: 0 },
+                      pressed && { backgroundColor: tema.superficieSecundaria },
+                    ]}
+                  >
+                    <View style={[estilos.opcionIcono, { backgroundColor: tema.exitoFondo }]}>
+                      <IconoLinea color={tema.primario} nombre="venta" size={18} />
+                    </View>
+                    <View style={estilos.opcionTexto}>
+                      <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>A crédito</Text>
+                      <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
+                        Cuotas y pagos parciales
+                      </Text>
+                    </View>
+                    <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
+                  </Pressable>
+                </TarjetaBordeRotatorio>
+                <TarjetaBordeRotatorio
+                  activo={mostrarModalNueva}
+                  colorBase={tema.bordeSuave}
+                  colorBrillo={tema.informacion}
+                  desfaseInicial={180}
                 >
-                  <View style={[estilos.opcionIcono, { backgroundColor: tema.informacionFondo }]}>
-                    <IconoLinea color={tema.informacion} nombre="wallet" size={18} />
-                  </View>
-                  <View style={estilos.opcionTexto}>
-                    <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>Al contado</Text>
-                    <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
-                      Pago completo en el momento
-                    </Text>
-                  </View>
-                  <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
-                </Pressable>
+                  <Pressable
+                    accessibilityLabel="Registrar venta al contado"
+                    accessibilityRole="button"
+                    onPress={() => irANueva('/ventas/nueva-contado')}
+                    style={({ pressed }) => [
+                      estilos.opcion,
+                      { backgroundColor: tema.superficieElevada, borderWidth: 0 },
+                      pressed && { backgroundColor: tema.superficieSecundaria },
+                    ]}
+                  >
+                    <View style={[estilos.opcionIcono, { backgroundColor: tema.informacionFondo }]}>
+                      <IconoLinea color={tema.informacion} nombre="wallet" size={18} />
+                    </View>
+                    <View style={estilos.opcionTexto}>
+                      <Text style={[estilos.opcionTitulo, { color: tema.textoPrincipal }]}>Al contado</Text>
+                      <Text style={[estilos.opcionDetalle, { color: tema.textoSecundario }]}>
+                        Pago completo en el momento
+                      </Text>
+                    </View>
+                    <IconoLinea color={tema.textoApagado} nombre="chevron" size={18} />
+                  </Pressable>
+                </TarjetaBordeRotatorio>
               </View>
 
               <Pressable
@@ -225,8 +238,8 @@ export function ListaVentasScreen() {
                 onPress={() => setMostrarModalNueva(false)}
                 style={({ pressed }) => [
                   estilos.cancelarVenta,
-                  { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
-                  pressed && { backgroundColor: tema.superficieSecundaria },
+                  { backgroundColor: tema.superficieSecundaria, borderColor: tema.bordeSuave },
+                  pressed && { opacity: 0.78 },
                 ]}
               >
                 <Text style={[estilos.cancelarVentaTexto, { color: tema.textoSecundario }]}>Cancelar</Text>
@@ -288,10 +301,26 @@ export function ListaVentasScreen() {
         </Pressable>
         {vm.filtrosActivos ? (
           <View style={estilos.resumenFila}>
-            <Text numberOfLines={2} style={[estilos.resumenTexto, { color: tema.textoSecundario }]}>
-              {vm.resumenFiltros}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => vm.limpiarFiltrosDetallados?.()}>
+            <View
+              style={[
+                estilos.resumenPill,
+                { backgroundColor: tema.exitoFondo, borderColor: tema.bordeSuave },
+              ]}
+            >
+              <Text numberOfLines={2} style={[estilos.resumenTexto, { color: tema.primario }]}>
+                {vm.resumenFiltros}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => vm.limpiarFiltrosDetallados?.()}
+              style={({ pressed }) => [
+                estilos.quitarFiltrosBoton,
+                { backgroundColor: tema.errorFondo, borderColor: tema.bordeSuave },
+                pressed && { opacity: 0.78 },
+              ]}
+            >
               <Text style={[estilos.quitarFiltros, { color: tema.error }]}>Quitar filtros</Text>
             </Pressable>
           </View>
@@ -514,7 +543,8 @@ function crearEstilos(tema: PaletaTema) {
     filtrosDetalladosFila: {
       alignItems: 'center',
       flexDirection: 'row',
-      gap: espaciado.md,
+      flexWrap: 'wrap',
+      gap: espaciado.sm,
       marginTop: 10,
       paddingHorizontal: espaciado.xl,
     },
@@ -529,9 +559,32 @@ function crearEstilos(tema: PaletaTema) {
       paddingHorizontal: 14,
     },
     filtrosBotonTexto: { ...tipografia.cuerpo, fontSize: 12, fontWeight: '700' },
-    resumenFila: { flex: 1 },
-    resumenTexto: { fontSize: 12, fontWeight: '600' },
-    quitarFiltros: { fontSize: 12, fontWeight: '700', marginTop: 2 },
+    resumenFila: {
+      alignItems: 'center',
+      flex: 1,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: espaciado.sm,
+    },
+    resumenPill: {
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexShrink: 1,
+      justifyContent: 'center',
+      minHeight: 34,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    resumenTexto: { fontSize: 12, fontWeight: '700' },
+    quitarFiltrosBoton: {
+      alignItems: 'center',
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 34,
+      paddingHorizontal: 12,
+    },
+    quitarFiltros: { fontSize: 12, fontWeight: '700' },
     syncFila: { marginHorizontal: espaciado.xl, marginTop: espaciado.sm },
     filtrosContenido: { gap: espaciado.sm, paddingHorizontal: espaciado.xl },
     chip: {
@@ -577,16 +630,22 @@ function crearEstilos(tema: PaletaTema) {
       justifyContent: 'flex-end',
     },
     modalTarjeta: {
-      borderColor: tema.borde,
-      borderTopLeftRadius: radios.lg,
-      borderTopRightRadius: radios.lg,
+      borderTopLeftRadius: radios.xxl,
+      borderTopRightRadius: radios.xxl,
       borderWidth: 1,
       gap: espaciado.lg,
       overflow: 'hidden',
       paddingHorizontal: espaciado.xl,
-      paddingTop: espaciado.xl,
+      paddingTop: espaciado.sm,
       paddingBottom: espaciado.xxl,
       position: 'relative',
+    },
+    modalAsidero: {
+      alignSelf: 'center',
+      borderRadius: 999,
+      height: 4,
+      marginBottom: espaciado.xs,
+      width: 44,
     },
     modalCabecera: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md },
     modalTitulo: { ...tipografia.subtitulo, fontWeight: '800' },
