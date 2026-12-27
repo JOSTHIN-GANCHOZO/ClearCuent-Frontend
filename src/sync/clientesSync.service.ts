@@ -9,6 +9,7 @@ import { sincronizarVentas } from '@/sync/ventasSync.service';
 const clienteServidorSchema = z.object({
   id: z.string().uuid(), usuario_id: z.string().uuid(), nombre: z.string(), telefono: z.string(),
   direccion: z.string().nullable(), notas: z.string().nullable(), recordatorios_activos: z.boolean(),
+  limite_credito: z.number().int().min(0).nullable().optional(),
   creado_en: z.string(), actualizado_en: z.string(),
 }).strict();
 
@@ -85,9 +86,9 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
           const cliente = resultado.registros?.cliente;
           if (!cliente) return;
           await db.runAsync(
-            `UPDATE clientes SET nombre=?,telefono=?,direccion=?,notas=?,recordatorios_activos=?,creado_en=?,actualizado_en=?,estado_sync='sincronizado' WHERE id=?`,
+            `UPDATE clientes SET nombre=?,telefono=?,direccion=?,notas=?,recordatorios_activos=?,limite_credito=?,creado_en=?,actualizado_en=?,estado_sync='sincronizado' WHERE id=?`,
             cliente.nombre, cliente.telefono, cliente.direccion, cliente.notas, cliente.recordatorios_activos ? 1 : 0,
-            cliente.creado_en, cliente.actualizado_en, cliente.id,
+            cliente.limite_credito ?? null, cliente.creado_en, cliente.actualizado_en, cliente.id,
           );
           await db.runAsync('DELETE FROM cola_operaciones WHERE id_operacion=?', resultado.id_operacion);
         });
