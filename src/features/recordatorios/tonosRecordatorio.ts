@@ -11,26 +11,33 @@ export const TONOS_RECORDATORIO: readonly TonoRecordatorio[] = [
     titulo: 'Amable',
     descripcion: 'Cercano y cordial para clientes frecuentes',
     plantilla:
-      'Hola {cliente}, te saludamos cordialmente. Te recordamos que tu cuota #{cuota} por {saldo} vence el {fecha}.\n\nPuedes transferir a:\n{cuentas}\n\n¡Muchas gracias!',
+      '*{negocio}*\n*Recordatorio de pago*\n\nHola *{cliente}*, te saludamos cordialmente. Te recordamos tu cuota #{cuota}:\n\n• *Monto:* {saldo}\n• *Vencimiento:* {fecha}\n\n*Puedes transferir a:*\n{cuentas}\n\n¡Muchas gracias!',
   },
   {
     clave: 'directo',
     titulo: 'Directo',
     descripcion: 'Claro, breve y al punto',
     plantilla:
-      'Hola {cliente}, tienes pendiente la cuota #{cuota} por {saldo} (vence el {fecha}).\n\nDatos para pago:\n{cuentas}',
+      '*{negocio}*\n*Recordatorio de pago*\n\nHola *{cliente}*, tienes pendiente la cuota #{cuota}:\n\n• *Monto:* {saldo}\n• *Vencimiento:* {fecha}\n\n*Datos para pago:*\n{cuentas}',
   },
   {
     clave: 'formal',
     titulo: 'Formal',
     descripcion: 'Tono profesional y respetuoso',
     plantilla:
-      'Estimado(a) {cliente}, le recordamos amablemente que su cuota #{cuota} por un valor de {saldo} tiene fecha de vencimiento el {fecha}.\n\nCuentas habilitadas:\n{cuentas}\n\nAgradecemos su puntualidad.',
+      '*{negocio}*\n*Recordatorio de pago*\n\nEstimado(a) *{cliente}*, le recordamos amablemente su cuota #{cuota}:\n\n• *Monto:* {saldo}\n• *Vencimiento:* {fecha}\n\n*Cuentas habilitadas:*\n{cuentas}\n\nAgradecemos su puntualidad.',
   },
 ];
 
-export function previsualizarPlantillaRecordatorio(plantilla: string): string {
-  return plantilla
+export function previsualizarPlantillaRecordatorio(
+  plantilla: string,
+  nombreNegocio = 'Mi Negocio',
+): string {
+  const base = plantilla.includes('{negocio}')
+    ? plantilla
+    : `*{negocio}*\n*Recordatorio de pago*\n\n${plantilla}`;
+  return base
+    .replace(/\{negocio\}/g, nombreNegocio)
     .replace(/\{cliente\}/g, 'María López')
     .replace(/\{saldo\}/g, '$25,00')
     .replace(/\{cuota\}/g, '2')

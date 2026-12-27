@@ -16,6 +16,7 @@ import {
 } from '@/db/clientes.repository';
 import { listarCuentasCobroLocal, type CuentaCobroLocal } from '@/db/cuentasCobro.repository';
 import { obtenerConfigRecordatoriosLocal } from '@/db/recordatorios.repository';
+import { listarCuentasCobroOnline } from '@/services/cuentasCobro.service';
 import {
   clasificarEstadoCliente,
   type ClasificacionCliente,
@@ -115,7 +116,7 @@ export function useClienteViewModel(id: string) {
     try {
       const hoy = await obtenerHoyNegocio();
       hoyRef.current = hoy;
-      const [cliente, resumen, creditosCargados, historialCargado, online, configRecordatorios, comportamientoPago, cuentasCobro] = await Promise.all([
+      const [cliente, resumen, creditosCargados, historialCargado, online, configRecordatorios, comportamientoPago, cuentasLocales, cuentasOnline] = await Promise.all([
         obtenerCliente(id),
         intentarLectura(() => obtenerResumenCliente(id)),
         intentarLectura(() => obtenerCreditosActivosCliente(id)),
@@ -124,7 +125,9 @@ export function useClienteViewModel(id: string) {
         intentarLectura(() => obtenerConfigRecordatoriosLocal()),
         intentarLectura(() => obtenerComportamientoCliente(id, hoy)),
         intentarLectura(() => listarCuentasCobroLocal()),
+        listarCuentasCobroOnline().catch(() => null),
       ]);
+      const cuentasCobro = cuentasOnline?.tipo === 'exito' ? cuentasOnline.cuentas : cuentasLocales;
       const creditos = creditosCargados ?? [];
       const historial = historialCargado ?? [];
       setEstado(cliente ? {
