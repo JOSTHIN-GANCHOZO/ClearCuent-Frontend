@@ -10,7 +10,7 @@ export default function LoginRoute() {
   // RF-03 CA2/CA3: el correo permanece solo en memoria para precargar Login; no viaja en la ruta.
   const correoRecuperado = flujo.finalizado ? (flujo.correo ?? undefined) : undefined;
 
-  const { iniciarSesion } = useAutenticacionViewModel({
+  const { iniciarSesion, iniciarSesionGoogle } = useAutenticacionViewModel({
     // RF-02 CA1: un login válido reemplaza el formulario por el panel aprobado.
     onAutenticado: () => {
       flujo.limpiar();
@@ -29,6 +29,7 @@ export default function LoginRoute() {
         router.push('/registro');
       }}
       onIniciarSesion={iniciarSesion}
+      onIniciarSesionGoogle={iniciarSesionGoogle}
       onRecuperarContrasena={() => {
         flujo.limpiar();
         router.push('/recuperar-contrasena' as Href);
