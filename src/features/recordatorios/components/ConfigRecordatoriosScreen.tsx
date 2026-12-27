@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import { useConfigRecordatoriosViewModel } from '@/features/recordatorios/hooks/useConfigRecordatoriosViewModel';
 import {
   previsualizarPlantillaRecordatorio,
@@ -87,6 +88,7 @@ const horaADate = (hhmm: string): Date => {
 // RF-40 CA1-CA4: configuración de recordatorios en Ajustes → Recordatorios.
 export function ConfigRecordatoriosScreen() {
   const vm = useConfigRecordatoriosViewModel();
+  const identidad = useIdentidadPanel();
   const { tema } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
   const [mostrarHora, setMostrarHora] = useState(false);
@@ -251,7 +253,7 @@ export function ConfigRecordatoriosScreen() {
             <View>
               <Text style={s.stepperEtiqueta}>Estilo del mensaje (WhatsApp)</Text>
               <Text style={s.meta}>
-                Elige el tono; ClearCuent completa cliente, monto, fecha y cuentas automáticamente.
+                Elige el tono; ClearCuent completa negocio, cliente, monto, fecha y cuentas automáticamente.
               </Text>
             </View>
 
@@ -286,7 +288,10 @@ export function ConfigRecordatoriosScreen() {
             <View style={s.vistaPreviaCaja}>
               <Text style={s.vistaPreviaEtiqueta}>Vista previa del mensaje</Text>
               <Text style={s.vistaPreviaTexto}>
-                {previsualizarPlantillaRecordatorio(vm.plantillaMensaje)}
+                {previsualizarPlantillaRecordatorio(
+                  vm.plantillaMensaje,
+                  identidad?.negocio?.trim() || identidad?.nombre?.trim() || 'Mi Negocio',
+                )}
               </Text>
             </View>
           </Tarjeta>

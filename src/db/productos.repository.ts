@@ -2,8 +2,10 @@ import { obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 
 export type ProductoCatalogoLocal = {
   id: string;
+  codigo: string | null;
   nombre: string;
   precio: number;
+  precioCosto: number | null;
   categoria: string | null;
   activo: boolean;
   imagenUrl: string | null;
@@ -18,8 +20,10 @@ export async function listarProductosActivosCatalogo(): Promise<ProductoCatalogo
   const usuarioId = await obtenerUsuarioIdActivo();
   const filas = await db.getAllAsync<{
     id: string;
+    codigo: string | null;
     nombre: string;
     precio: number;
+    precio_costo: number | null;
     categoria: string | null;
     activo: number;
     imagen_url: string | null;
@@ -27,7 +31,7 @@ export async function listarProductosActivosCatalogo(): Promise<ProductoCatalogo
     stock_minimo: number | null;
     actualizado_en: string;
   }>(
-    `SELECT id, nombre, precio, categoria, activo, imagen_url, stock, stock_minimo, actualizado_en
+    `SELECT id, codigo, nombre, precio, precio_costo, categoria, activo, imagen_url, stock, stock_minimo, actualizado_en
      FROM productos
      WHERE usuario_id = ? AND activo = 1
      ORDER BY nombre COLLATE NOCASE ASC`,
@@ -36,8 +40,13 @@ export async function listarProductosActivosCatalogo(): Promise<ProductoCatalogo
 
   return filas.map((fila) => ({
     id: fila.id,
+    codigo: fila.codigo ?? null,
     nombre: fila.nombre,
     precio: Number(fila.precio),
+    precioCosto:
+      fila.precio_costo === null || fila.precio_costo === undefined
+        ? null
+        : Number(fila.precio_costo),
     categoria: fila.categoria,
     activo: fila.activo === 1,
     imagenUrl: fila.imagen_url,

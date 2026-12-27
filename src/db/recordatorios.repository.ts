@@ -1,7 +1,7 @@
 import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 
 export const PLANTILLA_RECORDATORIO_DEFECTO =
-  'Hola {cliente}, te recordamos tu cuota #{cuota} por {saldo} con vencimiento el {fecha}.\n\nDatos para transferir:\n{cuentas}';
+  '*{negocio}*\n*Recordatorio de pago*\n\nHola *{cliente}*, te recordamos tu cuota #{cuota}:\n\n• *Monto:* {saldo}\n• *Vencimiento:* {fecha}\n\n*Cuentas para transferir:*\n{cuentas}\n\n¡Muchas gracias!';
 
 export type ConfiguracionRecordatorios = {
   id: string | null;

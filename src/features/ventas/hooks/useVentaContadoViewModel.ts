@@ -162,6 +162,7 @@ export function useVentaContadoViewModel(clienteInicial?: string) {
     errorClientes,
     recargarClientes: () => void cargarClientes(busqueda),
     items,
+    setItems,
     actualizarItem,
     agregarItem,
     quitarItem,

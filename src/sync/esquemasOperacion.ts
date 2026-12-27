@@ -61,6 +61,7 @@ const clienteCrearSchema = z
     telefono: z.string().trim().min(1).max(32),
     direccion: z.string().trim().min(1).max(300).nullable().optional(),
     notas: z.string().trim().min(1).max(1000).nullable().optional(),
+    limite_credito: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   })
   .strict();
 

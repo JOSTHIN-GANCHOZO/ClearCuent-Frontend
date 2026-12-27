@@ -16,6 +16,8 @@ import {
 } from '@/db/recordatorios.repository';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
 import { hayConexion } from '@/services/conexion.service';
+import { listarCuentasCobroOnline } from '@/services/cuentasCobro.service';
+import { obtenerPerfilSeguro } from '@/services/sesion.service';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 
@@ -141,12 +143,21 @@ export async function construirMensajeWhatsApp(cuotaId: string): Promise<{
   telefono: string | null;
   clienteId: string | null;
 } | null> {
-  const [datos, config, cuentas] = await Promise.all([
+  const [datos, config, cuentasLocales, cuentasOnline, perfil] = await Promise.all([
     obtenerDatosCuotaParaRecordatorio(cuotaId),
     obtenerConfigRecordatoriosLocal(),
     listarCuentasCobroLocal().catch(() => []),
+    listarCuentasCobroOnline().catch(() => null),
+    obtenerPerfilSeguro().catch(() => null),
   ]);
   if (!datos) return null;
+
+  const cuentas = cuentasOnline?.tipo === 'exito' ? cuentasOnline.cuentas : cuentasLocales;
+
+  const nombreComercio =
+    perfil?.tipo === 'perfil'
+      ? perfil.perfil.negocio.trim() || perfil.perfil.nombre.trim() || 'ClearCuent'
+      : 'ClearCuent';
 
   const textoCuentas =
     cuentas.length > 0
@@ -158,7 +169,15 @@ export async function construirMensajeWhatsApp(cuotaId: string): Promise<{
           .join('\n')
       : 'Solicita los datos de transferencia al comerciante.';
 
-  const mensaje = config.plantillaMensaje
+  let plantillaBase = config.plantillaMensaje.includes('{negocio}')
+    ? config.plantillaMensaje
+    : `*{negocio}*\n*Recordatorio de pago*\n\n${config.plantillaMensaje}`;
+  if (cuentas.length > 0 && !plantillaBase.includes('{cuentas}')) {
+    plantillaBase = `${plantillaBase}\n\n*Cuentas para transferir:*\n{cuentas}`;
+  }
+
+  const mensaje = plantillaBase
+    .replace(/\{negocio\}/g, nombreComercio)
     .replace(/\{cliente\}/g, datos.clienteNombre)
     .replace(/\{saldo\}/g, formatearDinero(datos.saldoCuota))
     .replace(/\{cuota\}/g, String(datos.numeroCuota))

@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useClienteViewModel } from '@/features/clientes/hooks/useClienteViewModel';
+import { useIdentidadPanel } from '@/features/panel/hooks/useIdentidadPanel';
 import {
   ETIQUETA_ESTADO_CLIENTE,
   type ClasificacionCliente,
@@ -22,7 +24,7 @@ import { IconoLinea } from '@/shared/components/IconoLinea';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { EstadoVacio } from '@/shared/components/ui/Estado';
 import { Halos } from '@/shared/components/ui/Fondo';
-import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
+import { TarjetaHero, TarjetaPresionable } from '@/shared/components/ui/Tarjeta';
 import { formatearDinero } from '@/shared/dinero';
 import { formatearFechaVisible } from '@/shared/fechas';
 import { inicialesNombre } from '@/shared/iniciales';
@@ -65,6 +67,7 @@ function tituloMovimiento(tipo: 'venta' | 'pago', tipoPago: string | null): stri
 
 export function ClienteDetalleScreen({ id }: { id: string }) {
   const { estado, cargar, cambiarRecordatorios } = useClienteViewModel(id);
+  const identidad = useIdentidadPanel();
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoCliente>('resumen');
@@ -149,6 +152,47 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                     {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
                   </Text>
                 </View>
+                {estado.comportamientoPago ? (
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor:
+                          estado.comportamientoPago === 'moroso'
+                            ? tema.errorFondo
+                            : estado.comportamientoPago === 'con_atrasos'
+                              ? tema.advertenciaFondo
+                              : estado.comportamientoPago === 'puntual'
+                                ? tema.exitoFondo
+                                : tema.superficieSecundaria,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.badgeTexto,
+                        {
+                          color:
+                            estado.comportamientoPago === 'moroso'
+                              ? tema.error
+                              : estado.comportamientoPago === 'con_atrasos'
+                                ? tema.advertencia
+                                : estado.comportamientoPago === 'puntual'
+                                  ? tema.exito
+                                  : tema.textoSecundario,
+                        },
+                      ]}
+                    >
+                      {estado.comportamientoPago === 'puntual'
+                        ? 'Pago puntual'
+                        : estado.comportamientoPago === 'con_atrasos'
+                          ? 'Con atrasos'
+                          : estado.comportamientoPago === 'moroso'
+                            ? 'Moroso'
+                            : 'Sin créditos'}
+                    </Text>
+                  </View>
+                ) : null}
                 <View
                   style={[
                     styles.badge,
@@ -260,8 +304,56 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                       <Text style={styles.resumenEtiqueta}>Última actividad</Text>
                       <Text style={styles.resumenValor}>{etiquetaActividad(estado.resumen.ultimaActividad)}</Text>
                     </View>
+                    {estado.cliente.limiteCredito !== null && estado.cliente.limiteCredito !== undefined ? (
+                      <View style={styles.resumenBloque}>
+                        <Text style={styles.resumenEtiqueta}>Límite</Text>
+                        <Text style={styles.resumenValor}>
+                          {formatearDinero(estado.cliente.limiteCredito)}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </TarjetaHero>
+                {estado.resumen.saldoPendiente > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const tel = estado.cliente.telefono.replace(/\D/g, '');
+                      if (!tel) return;
+                      const creditosActivos = estado.creditos ?? [];
+                      const cuentas = estado.cuentasCobro ?? [];
+                      const detalleCreditos =
+                        creditosActivos.length > 0
+                          ? '\n\n*Detalle de créditos pendientes:*\n' +
+                            creditosActivos
+                              .slice(0, 6)
+                              .map(
+                                (c) =>
+                                  `• ${formatearFechaVisible(c.fecha)} · Saldo ${formatearDinero(c.saldo)}`,
+                              )
+                              .join('\n')
+                          : '';
+                      const detalleCuentas =
+                        cuentas.length > 0
+                          ? '\n\n*Cuentas para transferir:*\n' +
+                            cuentas
+                              .map(
+                                (cta, i) =>
+                                  `${i + 1}. ${cta.banco} (${cta.tipoCuenta}) - ${cta.numeroCuenta} · ${cta.titular}`,
+                              )
+                              .join('\n')
+                          : '';
+                      const nombreComercio =
+                        identidad?.negocio?.trim() || identidad?.nombre?.trim() || 'ClearCuent';
+                      const msg = `*${nombreComercio}*\n*Estado de cuenta*\n\nHola *${estado.cliente.nombre}*, te compartimos el resumen de tu cuenta:\n\n• *Total adeudado:* ${formatearDinero(estado.resumen.saldoPendiente)}${detalleCreditos}${detalleCuentas}\n\n¡Muchas gracias por tu preferencia!`;
+                      void Linking.openURL(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`);
+                    }}
+                    style={styles.editar}
+                  >
+                    <IconoLinea color={tema.primario} nombre="venta" size={18} />
+                    <Text style={styles.editarTexto}>Enviar estado de cuenta (WhatsApp)</Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : null}
 
@@ -348,24 +440,25 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                   <EstadoVacio descripcion="Los créditos activos aparecerán aquí." icono="abono" titulo="Sin créditos activos" />
                 ) : (
                   creditos.map((credito) => (
-                    <Pressable
+                    <TarjetaPresionable
                       accessibilityLabel={`Crédito del ${formatearFechaVisible(credito.fecha)}, saldo ${formatearDinero(credito.saldo)}, ${
                         credito.datosIncompletos || !credito.proximaCuota
                           ? 'datos incompletos'
                           : `próxima cuota ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} por ${formatearDinero(credito.proximaCuota.pendiente)}`
                       }`}
-                      accessibilityRole="button"
+                      estilo={styles.credito}
                       key={credito.ventaId}
                       onPress={() => empujarRutaUnica(router, `/ventas/${credito.ventaId}`)}
-                      style={({ pressed }) => [
-                        styles.credito,
-                        pressed && { backgroundColor: tema.superficieSecundaria },
-                      ]}
                     >
                       <View style={styles.creditoCabecera}>
-                        <Text style={styles.creditoTitulo}>
-                          Crédito del {formatearFechaVisible(credito.fecha)}
-                        </Text>
+                        <View style={styles.creditoTituloFila}>
+                          <View style={styles.datoIcono}>
+                            <IconoLinea color={tema.primario} nombre="abono" size={18} />
+                          </View>
+                          <Text style={styles.creditoTitulo}>
+                            Crédito del {formatearFechaVisible(credito.fecha)}
+                          </Text>
+                        </View>
                         <IconoLinea color={tema.textoApagado} nombre="chevron" size={16} />
                       </View>
                       <Text style={styles.creditoSaldo}>{formatearDinero(credito.saldo)}</Text>
@@ -374,7 +467,7 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                           ? 'Datos incompletos'
                           : `Próxima cuota #${credito.proximaCuota.numero} · ${formatearFechaVisible(credito.proximaCuota.fechaVencimiento)} · ${formatearDinero(credito.proximaCuota.pendiente)}`}
                       </Text>
-                    </Pressable>
+                    </TarjetaPresionable>
                   ))
                 )}
               </>
@@ -564,7 +657,7 @@ function crearEstilos(tema: PaletaTema) {
     avisoTitulo: { color: tema.informacion, fontWeight: '700' },
     avisoTexto: { color: tema.textoPrincipal, marginTop: 3 },
     apartadosScroll: { flexGrow: 0, marginTop: espaciado.md },
-    apartados: { alignItems: 'center', gap: 8, paddingHorizontal: espaciado.xl, paddingVertical: 4 },
+    apartados: { alignItems: 'center', gap: 8, paddingVertical: 4 },
     apartadoBoton: {
       alignItems: 'center',
       backgroundColor: tema.superficieElevada,
@@ -641,16 +734,10 @@ function crearEstilos(tema: PaletaTema) {
     reintentarRecordatorios: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
     reintentarRecordatoriosTexto: { color: tema.error, fontWeight: '700' },
     credito: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderLeftColor: tema.esmeralda,
-      borderLeftWidth: 4,
-      borderRadius: radios.xl,
-      borderWidth: 1,
       marginBottom: espaciado.sm,
-      padding: espaciado.lg,
     },
     creditoCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    creditoTituloFila: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: espaciado.sm },
     creditoTitulo: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
     creditoSaldo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', marginTop: 6 },
     creditoDetalle: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 4 },

@@ -42,16 +42,25 @@ type Props = {
   onActualizar: (indice: number, cambio: Partial<ItemVentaManual>) => void;
   onQuitar: (indice: number) => void;
   onAgregar: () => void;
+  onReemplazarItems?: (items: ItemVentaManual[]) => void;
 };
 
 // RF-15 CA1-CA3 / RF-39: editor de ítems con soporte opcional de catálogo sincronizado.
-export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgregar }: Props) {
+export function EditorItemsVenta({
+  items,
+  total,
+  onActualizar,
+  onQuitar,
+  onAgregar,
+  onReemplazarItems,
+}: Props) {
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
 
   const [catalogo, setCatalogo] = useState<ProductoCatalogoLocal[]>([]);
   const [indiceCatalogo, setIndiceCatalogo] = useState<number | null>(null);
   const [busquedaCatalogo, setBusquedaCatalogo] = useState('');
+  const [seleccionados, setSeleccionados] = useState<Record<string, number>>({});
   const [actualizandoCatalogo, setActualizandoCatalogo] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState<{ nombre: string; uri: string } | null>(null);
   const [preciosTexto, setPreciosTexto] = useState<Record<number, string>>({});
@@ -101,21 +110,76 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
     return catalogo.filter(
       (p) =>
         p.nombre.toLowerCase().includes(q) ||
+        (p.codigo ?? '').toLowerCase().includes(q) ||
         (p.categoria ?? '').toLowerCase().includes(q),
     );
   }, [busquedaCatalogo, catalogo]);
 
-  const seleccionarProducto = (producto: ProductoCatalogoLocal) => {
-    if (indiceCatalogo === null) return;
-    onActualizar(indiceCatalogo, {
-      productoId: producto.id,
-      concepto: producto.nombre,
-      precioUnitario: producto.precio,
+  const totalProductosSeleccionados = useMemo(
+    () => Object.values(seleccionados).filter((c) => c > 0).length,
+    [seleccionados],
+  );
+
+  const alternarProducto = (producto: ProductoCatalogoLocal) => {
+    setSeleccionados((prev) => {
+      const actual = prev[producto.id] ?? 0;
+      if (actual > 0) {
+        const copia = { ...prev };
+        delete copia[producto.id];
+        return copia;
+      }
+      return { ...prev, [producto.id]: 1 };
     });
-    setPreciosTexto((prev) => ({
-      ...prev,
-      [indiceCatalogo]: (producto.precio / 100).toFixed(2),
-    }));
+  };
+
+  const cambiarCantidadSeleccionada = (productoId: string, delta: number) => {
+    setSeleccionados((prev) => {
+      const siguiente = (prev[productoId] ?? 0) + delta;
+      if (siguiente <= 0) {
+        const copia = { ...prev };
+        delete copia[productoId];
+        return copia;
+      }
+      return { ...prev, [productoId]: siguiente };
+    });
+  };
+
+  const confirmarSeleccionCatalogo = () => {
+    if (indiceCatalogo === null) return;
+    const elegidos = catalogo
+      .filter((p) => (seleccionados[p.id] ?? 0) > 0)
+      .map((p) => ({
+        productoId: p.id,
+        concepto: p.nombre,
+        cantidad: seleccionados[p.id],
+        precioUnitario: p.precio,
+      }));
+    if (elegidos.length === 0) return;
+
+    if (onReemplazarItems) {
+      const base = [...items];
+      base[indiceCatalogo] = elegidos[0];
+      const restantes = elegidos.slice(1);
+      if (restantes.length > 0) {
+        base.splice(indiceCatalogo + 1, 0, ...restantes);
+      }
+      onReemplazarItems(base);
+      const nuevosPrecios: Record<number, string> = {};
+      base.forEach((it, idx) => {
+        if (it.precioUnitario > 0) {
+          nuevosPrecios[idx] = (it.precioUnitario / 100).toFixed(2);
+        }
+      });
+      setPreciosTexto(nuevosPrecios);
+    } else {
+      const primero = elegidos[0];
+      onActualizar(indiceCatalogo, primero);
+      setPreciosTexto((prev) => ({
+        ...prev,
+        [indiceCatalogo]: (primero.precioUnitario / 100).toFixed(2),
+      }));
+    }
+    setSeleccionados({});
     setIndiceCatalogo(null);
     setBusquedaCatalogo('');
   };
@@ -137,6 +201,7 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
 
   const abrirCatalogo = (indice: number) => {
     setBusquedaCatalogo('');
+    setSeleccionados({});
     setIndiceCatalogo(indice);
     setActualizandoCatalogo(true);
     void (async () => {
@@ -305,7 +370,7 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
             <TextInput
               accessibilityLabel="Buscar producto en catálogo"
               onChangeText={setBusquedaCatalogo}
-              placeholder="Buscar producto o categoría..."
+              placeholder="Buscar por nombre, código o categoría..."
               placeholderTextColor={tema.textoPlaceholder}
               style={styles.modalBuscador}
               value={busquedaCatalogo}
@@ -327,11 +392,14 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
               }
               renderItem={({ item }) => {
                 const uriImagen = resolverImagenUrl(item.imagenUrl);
+                const cantSel = seleccionados[item.id] ?? 0;
+                const marcado = cantSel > 0;
                 return (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => seleccionarProducto(item)}
-                  style={styles.productoFila}
+                  accessibilityState={{ selected: marcado }}
+                  onPress={() => alternarProducto(item)}
+                  style={[styles.productoFila, marcado && styles.productoFilaMarcada]}
                 >
                   {uriImagen ? (
                     <Pressable
@@ -351,11 +419,18 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
                     <Text numberOfLines={1} style={styles.productoNombre}>
                       {item.nombre}
                     </Text>
-                    {item.categoria ? (
-                      <Text numberOfLines={1} style={styles.productoCategoria}>
-                        {item.categoria}
-                      </Text>
-                    ) : null}
+                    <View style={styles.productoMetaFila}>
+                      {item.codigo ? (
+                        <Text numberOfLines={1} style={styles.productoCodigo}>
+                          {item.codigo}
+                        </Text>
+                      ) : null}
+                      {item.categoria ? (
+                        <Text numberOfLines={1} style={styles.productoCategoria}>
+                          {item.categoria}
+                        </Text>
+                      ) : null}
+                    </View>
                     {item.stock !== null ? (
                       <Text
                         numberOfLines={1}
@@ -372,12 +447,49 @@ export function EditorItemsVenta({ items, total, onActualizar, onQuitar, onAgreg
                       </Text>
                     ) : null}
                   </View>
-                  <Text style={styles.productoPrecio}>{formatearDinero(item.precio)}</Text>
+                  <View style={styles.productoDerecha}>
+                    <Text style={styles.productoPrecio}>{formatearDinero(item.precio)}</Text>
+                    {marcado ? (
+                      <View style={styles.cantidadStepper}>
+                        <Pressable
+                          accessibilityLabel={`Disminuir ${item.nombre}`}
+                          accessibilityRole="button"
+                          hitSlop={6}
+                          onPress={() => cambiarCantidadSeleccionada(item.id, -1)}
+                          style={styles.stepperMini}
+                        >
+                          <Text style={styles.stepperMiniTexto}>-</Text>
+                        </Pressable>
+                        <Text style={styles.stepperMiniValor}>{cantSel}</Text>
+                        <Pressable
+                          accessibilityLabel={`Aumentar ${item.nombre}`}
+                          accessibilityRole="button"
+                          hitSlop={6}
+                          onPress={() => cambiarCantidadSeleccionada(item.id, 1)}
+                          style={styles.stepperMini}
+                        >
+                          <Text style={styles.stepperMiniTexto}>+</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
                 </Pressable>
                 );
               }}
               style={styles.modalLista}
             />
+            {totalProductosSeleccionados > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={confirmarSeleccionCatalogo}
+                style={styles.confirmarCatalogoBoton}
+              >
+                <Text style={styles.confirmarCatalogoTexto}>
+                  Agregar {totalProductosSeleccionados}{' '}
+                  {totalProductosSeleccionados === 1 ? 'producto' : 'productos'}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -555,9 +667,14 @@ function crearEstilos(tema: PaletaTema) {
       alignItems: 'center',
       borderBottomColor: tema.borde,
       borderBottomWidth: 1,
+      borderRadius: radios.md,
       flexDirection: 'row',
       gap: espaciado.md,
+      paddingHorizontal: 6,
       paddingVertical: 10,
+    },
+    productoFilaMarcada: {
+      backgroundColor: tema.exitoFondo,
     },
     productoImagen: {
       borderRadius: radios.md,
@@ -574,8 +691,50 @@ function crearEstilos(tema: PaletaTema) {
     },
     productoInfo: { flex: 1 },
     productoNombre: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
-    productoCategoria: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
+    productoMetaFila: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+    productoCodigo: {
+      backgroundColor: tema.fondo,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      color: tema.textoSecundario,
+      fontSize: 11,
+      fontWeight: '700',
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+    },
+    productoCategoria: { color: tema.textoSecundario, fontSize: 12 },
+    productoDerecha: { alignItems: 'flex-end', gap: 6 },
     productoPrecio: { color: tema.primario, fontSize: 15, fontWeight: '800' },
+    cantidadStepper: {
+      alignItems: 'center',
+      backgroundColor: tema.superficie,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    },
+    stepperMini: {
+      alignItems: 'center',
+      height: 22,
+      justifyContent: 'center',
+      width: 22,
+    },
+    stepperMiniTexto: { color: tema.primario, fontSize: 16, fontWeight: '800' },
+    stepperMiniValor: { color: tema.textoPrincipal, fontSize: 13, fontWeight: '800', minWidth: 14, textAlign: 'center' },
+    confirmarCatalogoBoton: {
+      alignItems: 'center',
+      backgroundColor: tema.primario,
+      borderRadius: radios.pill,
+      justifyContent: 'center',
+      marginTop: espaciado.md,
+      minHeight: 46,
+      paddingHorizontal: espaciado.lg,
+    },
+    confirmarCatalogoTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
     stockTexto: {
       color: tema.exito,
       fontSize: 12,

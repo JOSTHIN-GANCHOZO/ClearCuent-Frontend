@@ -285,6 +285,7 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
                   onAgregar={() =>
                     vm.setItems([...vm.items, { concepto: '', cantidad: 1, precioUnitario: 0 }])
                   }
+                  onReemplazarItems={vm.setItems}
                 />
               </>
             ) : null}
@@ -489,6 +490,40 @@ export function VentaCreditoScreen({ clienteInicial }: Props) {
                     </Text>
                   </View>
                 ) : null}
+                {(() => {
+                  const cli = vm.clientes.find((c) => c.id === vm.clienteId);
+                  const saldoActual =
+                    cli && 'saldoPendiente' in cli ? Number((cli as { saldoPendiente?: number }).saldoPendiente ?? 0) : 0;
+                  if (
+                    cli &&
+                    cli.limiteCredito !== null &&
+                    cli.limiteCredito !== undefined &&
+                    saldoActual + vm.total > cli.limiteCredito
+                  ) {
+                    return (
+                      <View
+                        style={[
+                          styles.tarjeta,
+                          {
+                            backgroundColor: tema.advertenciaFondo,
+                            borderColor: tema.advertencia,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.tarjetaTitulo, { color: tema.advertencia }]}>
+                          Límite de crédito superado
+                        </Text>
+                        <Text style={styles.ayuda}>
+                          Límite configurado: {formatearDinero(cli.limiteCredito)}. Con esta venta la
+                          deuda total sería{' '}
+                          {formatearDinero(saldoActual + vm.total)}. Puedes continuar bajo tu
+                          autorización.
+                        </Text>
+                      </View>
+                    );
+                  }
+                  return null;
+                })()}
                 {vm.resultado === 'error' ? (
                   <Text style={styles.error}>
                     No se confirmó la venta. Tus datos siguen aquí para reintentar.

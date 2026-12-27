@@ -6,6 +6,14 @@ export const clienteFormularioSchema = z.object({
   numeroNacional: z.string().trim().min(1, 'Ingresa el teléfono.'),
   direccion: z.string().trim().max(300, 'La dirección no puede superar 300 caracteres.'),
   notas: z.string().trim().max(1000, 'Las notas no pueden superar 1000 caracteres.'),
+  limiteCredito: z
+    .string()
+    .trim()
+    .refine(
+      (v) => !v || /^\d+(?:[.,]\d{1,2})?$/.test(v),
+      'Ingresa un monto válido (ej. 150.00).',
+    )
+    .optional(),
 });
 
 export type ClienteFormulario = z.infer<typeof clienteFormularioSchema>;
