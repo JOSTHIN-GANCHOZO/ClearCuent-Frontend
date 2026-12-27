@@ -116,7 +116,13 @@ const respuestaConfirmacionVerificacionSchema = z
   })
   .strict();
 
-type CredencialesPendientes = LoginForm;
+type CredencialesPendientes =
+  | ({ modo: 'password' } & LoginForm)
+  | { modo: 'google'; idToken: string; correoHint?: string; negocio?: string };
+
+export type ResultadoAutenticacionGoogle =
+  | ResultadoAutenticacion
+  | { tipo: 'requiereRegistro'; perfilGoogle: { nombre: string; correo: string } };
 
 export type ResultadoAutenticacion =
   | { tipo: 'exito' }
@@ -471,7 +477,18 @@ class AuthService {
   async iniciarSesion(credenciales: LoginForm): Promise<ResultadoAutenticacion> {
     const resultado = await this.solicitarLogin(credenciales, false);
     this.credencialesPendientes =
-      resultado.tipo === 'otraSesionActiva' ? { ...credenciales } : null;
+      resultado.tipo === 'otraSesionActiva' ? { modo: 'password', ...credenciales } : null;
+    return resultado;
+  }
+
+  async iniciarSesionGoogle(datos: {
+    idToken: string;
+    correoHint?: string;
+    negocio?: string;
+  }): Promise<ResultadoAutenticacionGoogle> {
+    const resultado = await this.solicitarLoginGoogle(datos, false);
+    this.credencialesPendientes =
+      resultado.tipo === 'otraSesionActiva' ? { modo: 'google', ...datos } : null;
     return resultado;
   }
 
@@ -480,7 +497,10 @@ class AuthService {
       return { tipo: 'errorTecnico' };
     }
 
-    const resultado = await this.solicitarLogin(this.credencialesPendientes, true);
+    const resultado: ResultadoAutenticacion =
+      this.credencialesPendientes.modo === 'google'
+        ? ((await this.solicitarLoginGoogle(this.credencialesPendientes, true)) as ResultadoAutenticacion)
+        : await this.solicitarLogin(this.credencialesPendientes, true);
     if (resultado.tipo === 'exito' || resultado.tipo === 'credencialesIncorrectas') {
       this.credencialesPendientes = null;
     }
@@ -655,6 +675,59 @@ class AuthService {
       }
 
       await guardarDispositivoIdCuenta(credenciales.correo, dispositivoId);
+      await guardarAutenticacionSegura(
+        validacion.data.datos.sesion,
+        validacion.data.datos.usuario,
+      );
+      return { tipo: 'exito' };
+    } catch (error) {
+      return mapearError(error);
+    }
+  }
+
+  private async solicitarLoginGoogle(
+    datos: { idToken: string; correoHint?: string; negocio?: string },
+    confirmarCambioDispositivo: boolean,
+  ): Promise<ResultadoAutenticacionGoogle> {
+    try {
+      const claveDispositivo = datos.correoHint?.trim().toLowerCase() || 'google';
+      const dispositivoId = await obtenerDispositivoIdLogin(claveDispositivo);
+      const cliente = crearClienteApi();
+      const respuesta = await cliente.post(obtenerUrlEndpoint('/api/v1/auth/google'), {
+        idToken: datos.idToken,
+        dispositivoId,
+        tokenExpo: null,
+        ...(datos.negocio ? { negocio: datos.negocio, zonaHoraria: 'America/Guayaquil' } : {}),
+        ...(confirmarCambioDispositivo ? { confirmar_cambio_dispositivo: true } : {}),
+      });
+
+      const cuerpo = respuesta.data as {
+        datos?:
+          | { requiereRegistro: true; perfilGoogle: { nombre: string; correo: string } }
+          | {
+              requiereRegistro?: false;
+              usuario: z.infer<typeof respuestaLoginSchema>['datos']['usuario'];
+              sesion: z.infer<typeof respuestaLoginSchema>['datos']['sesion'];
+            };
+      };
+
+      if (cuerpo?.datos && 'requiereRegistro' in cuerpo.datos && cuerpo.datos.requiereRegistro) {
+        return { tipo: 'requiereRegistro', perfilGoogle: cuerpo.datos.perfilGoogle };
+      }
+
+      const validacion = respuestaLoginSchema.safeParse({
+        datos: cuerpo?.datos
+          ? {
+              usuario: (cuerpo.datos as { usuario: unknown }).usuario,
+              sesion: (cuerpo.datos as { sesion: unknown }).sesion,
+            }
+          : undefined,
+      });
+      if (!validacion.success || validacion.data.datos.sesion.dispositivoId !== dispositivoId) {
+        return { tipo: 'errorTecnico' };
+      }
+
+      await guardarDispositivoIdCuenta(validacion.data.datos.usuario.correo, dispositivoId);
       await guardarAutenticacionSegura(
         validacion.data.datos.sesion,
         validacion.data.datos.usuario,

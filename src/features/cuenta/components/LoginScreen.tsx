@@ -7,6 +7,7 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -16,6 +17,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
 import type { LoginForm } from '@/features/cuenta/schemas/login.schema';
 import { loginSchema } from '@/features/cuenta/schemas/login.schema';
@@ -24,6 +26,7 @@ import {
   type ResultadoLoginUi,
   useLoginViewModel,
 } from '@/features/cuenta/hooks/useLoginViewModel';
+import { seleccionarCuentaGoogle } from '@/services/googleSignIn.service';
 import { IconoCandado } from '@/shared/components/IconoCandado';
 import { IconoCorreo } from '@/shared/components/IconoCorreo';
 import { IconoOjo } from '@/shared/components/IconoOjo';
@@ -40,6 +43,15 @@ type LoginScreenProps = {
   correoInicial?: string;
   onCrearCuenta?: () => void;
   onIniciarSesion: (datos: LoginForm) => Promise<ResultadoLoginUi>;
+  onIniciarSesionGoogle?: (datos: {
+    idToken: string;
+    correoHint?: string;
+    negocio?: string;
+  }) => Promise<
+    | { tipo: 'exito' }
+    | { tipo: 'requiereRegistro'; perfilGoogle: { nombre: string; correo: string } }
+    | { tipo: 'ui'; resultado: ResultadoLoginUi }
+  >;
   onRecuperarContrasena?: () => void;
 };
 
@@ -165,11 +177,35 @@ function colorIconoGuia(estado: EstadoCampo, tema: PaletaTema): string {
   }
 }
 
+function IconoGoogle() {
+  return (
+    <Svg accessible={false} height={19} viewBox="0 0 24 24" width={19}>
+      <Path
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+        fill="#4285F4"
+      />
+      <Path
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+        fill="#34A853"
+      />
+      <Path
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+        fill="#FBBC05"
+      />
+      <Path
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+        fill="#EA4335"
+      />
+    </Svg>
+  );
+}
+
 export function LoginScreen({
   contrasenaActualizada = false,
   correoInicial,
   onCrearCuenta,
   onIniciarSesion,
+  onIniciarSesionGoogle,
   onRecuperarContrasena,
 }: LoginScreenProps) {
   const { tema, sombra, movimientoReducido, modoResuelto } = useTema();
@@ -184,6 +220,74 @@ export function LoginScreen({
   } = useLoginViewModel({ correoInicial, onIniciarSesion });
 
   const [correoEnfocado, setCorreoEnfocado] = useState(false);
+  const [procesandoGoogle, setProcesandoGoogle] = useState(false);
+  const [errorGoogle, setErrorGoogle] = useState<string | null>(null);
+  const [registroGooglePendiente, setRegistroGooglePendiente] = useState<{
+    idToken: string;
+    nombre: string;
+    correo: string;
+  } | null>(null);
+  const [negocioGoogle, setNegocioGoogle] = useState('');
+
+  const iniciarConGoogle = async () => {
+    if (!onIniciarSesionGoogle || procesandoGoogle || procesando) return;
+    setErrorGoogle(null);
+    setProcesandoGoogle(true);
+    try {
+      const seleccion = await seleccionarCuentaGoogle();
+      if (seleccion.tipo === 'cancelado') return;
+      if (seleccion.tipo === 'noConfigurado') {
+        setErrorGoogle('Falta configurar el Client ID de Google en esta compilación.');
+        return;
+      }
+      if (seleccion.tipo === 'error') {
+        setErrorGoogle('No pudimos iniciar sesión con Google. Intenta nuevamente.');
+        return;
+      }
+      const resp = await onIniciarSesionGoogle({
+        idToken: seleccion.idToken,
+        correoHint: seleccion.correo,
+      });
+      if (resp.tipo === 'requiereRegistro') {
+        setNegocioGoogle('');
+        setRegistroGooglePendiente({
+          idToken: seleccion.idToken,
+          nombre: resp.perfilGoogle.nombre,
+          correo: resp.perfilGoogle.correo,
+        });
+      } else if (resp.tipo === 'ui') {
+        if (resp.resultado === 'sinConexion') {
+          setErrorGoogle('Iniciar sesión con Google requiere conexión a internet.');
+        } else if (resp.resultado !== 'cambioDispositivo' && resp.resultado !== 'sesionRevocada') {
+          setErrorGoogle('No pudimos completar el acceso con Google.');
+        }
+      }
+    } finally {
+      setProcesandoGoogle(false);
+    }
+  };
+
+  const completarRegistroGoogle = async () => {
+    if (!onIniciarSesionGoogle || !registroGooglePendiente) return;
+    const negocioLimpio = negocioGoogle.trim();
+    if (negocioLimpio.length < 2) return;
+    setProcesandoGoogle(true);
+    setErrorGoogle(null);
+    try {
+      const resp = await onIniciarSesionGoogle({
+        idToken: registroGooglePendiente.idToken,
+        correoHint: registroGooglePendiente.correo,
+        negocio: negocioLimpio,
+      });
+      if (resp.tipo === 'exito' || (resp.tipo === 'ui' && (resp.resultado === 'cambioDispositivo' || resp.resultado === 'sesionRevocada'))) {
+        setRegistroGooglePendiente(null);
+      } else if (resp.tipo === 'ui') {
+        setErrorGoogle('No pudimos completar tu registro con Google.');
+      }
+    } finally {
+      setProcesandoGoogle(false);
+    }
+  };
   const [contrasenaEnfocada, setContrasenaEnfocada] = useState(false);
   const [correoValor, setCorreoValor] = useState(correoInicial ?? '');
   const [contrasenaConTexto, setContrasenaConTexto] = useState(false);
@@ -594,6 +698,45 @@ export function LoginScreen({
               <Text style={estilos.botonPrincipalTexto}>{textoBoton}</Text>
             </Pressable>
 
+            {onIniciarSesionGoogle ? (
+              <>
+                <View style={estilos.divisorGoogle}>
+                  <View style={estilos.divisorLinea} />
+                  <Text style={estilos.divisorTexto}>o</Text>
+                  <View style={estilos.divisorLinea} />
+                </View>
+
+                <Pressable
+                  accessibilityLabel="Continuar con Google"
+                  accessibilityRole="button"
+                  disabled={procesando || procesandoGoogle}
+                  onPress={() => void iniciarConGoogle()}
+                  style={({ pressed }) => [
+                    estilos.botonGoogle,
+                    {
+                      backgroundColor:
+                        modoResuelto === 'oscuro' ? tema.superficieSecundaria : tema.superficieElevada,
+                      borderColor: tema.primario,
+                    },
+                    (procesando || procesandoGoogle) && { opacity: 0.55 },
+                    pressed && !procesandoGoogle && { backgroundColor: tema.exitoFondo, transform: [{ scale: 0.985 }] },
+                  ]}
+                >
+                  {procesandoGoogle ? (
+                    <ActivityIndicator color={tema.textoPrincipal} size="small" />
+                  ) : (
+                    <IconoGoogle />
+                  )}
+                  <Text style={estilos.botonGoogleTexto}>Continuar con Google</Text>
+                </Pressable>
+                {errorGoogle ? (
+                  <Text style={[estilos.errorCampo, { color: tema.error, marginTop: 8 }]}>
+                    {errorGoogle}
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+
             <View style={estilos.divisorFila}>
               <View style={estilos.divisorLinea} />
               <Text style={estilos.divisorTexto}>¿Aún no tienes una cuenta?</Text>
@@ -615,6 +758,54 @@ export function LoginScreen({
               <Text style={estilos.botonSecundarioTexto}>Crear una cuenta</Text>
             </Pressable>
           </Animated.View>
+
+          <Modal
+            animationType="fade"
+            onRequestClose={() => setRegistroGooglePendiente(null)}
+            transparent
+            visible={registroGooglePendiente !== null}
+          >
+            <View style={estilos.modalFondo}>
+              <View style={[estilos.modalCaja, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
+                <Text style={[estilos.modalTitulo, { color: tema.textoPrincipal }]}>
+                  Completa tu negocio
+                </Text>
+                <Text style={[estilos.modalDetalle, { color: tema.textoSecundario }]}>
+                  Hola {registroGooglePendiente?.nombre}, escribe el nombre de tu negocio para crear tu cuenta de comerciante.
+                </Text>
+                <TextInput
+                  autoFocus
+                  maxLength={160}
+                  onChangeText={setNegocioGoogle}
+                  placeholder="Ej. Tienda La Esquina"
+                  placeholderTextColor={tema.textoApagado}
+                  style={[estilos.modalInput, { backgroundColor: tema.fondo, borderColor: tema.borde, color: tema.textoPrincipal }]}
+                  value={negocioGoogle}
+                />
+                <View style={estilos.modalAcciones}>
+                  <Pressable
+                    onPress={() => setRegistroGooglePendiente(null)}
+                    style={[estilos.modalBtnSec, { borderColor: tema.borde }]}
+                  >
+                    <Text style={{ color: tema.textoSecundario, fontWeight: '700' }}>Cancelar</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={negocioGoogle.trim().length < 2 || procesandoGoogle}
+                    onPress={() => void completarRegistroGoogle()}
+                    style={[
+                      estilos.modalBtnPri,
+                      { backgroundColor: tema.primario },
+                      (negocioGoogle.trim().length < 2 || procesandoGoogle) && { opacity: 0.5 },
+                    ]}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontWeight: '800' }}>
+                      {procesandoGoogle ? 'Creando...' : 'Continuar'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Modal>
 
           <Animated.View style={entradaPie.estilo}>
             <Text style={estilos.pie}>ClearCuent Merchant</Text>
@@ -743,6 +934,51 @@ function crearEstilos(tema: PaletaTema) {
       paddingHorizontal: 18,
     },
     botonSecundarioTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '800' },
+    divisorGoogle: {
+      alignItems: 'center',
+      flexDirection: 'row',
+      gap: espaciado.sm,
+      marginTop: espaciado.md,
+      marginBottom: espaciado.sm,
+    },
+    botonGoogle: {
+      alignItems: 'center',
+      borderColor: tema.primario,
+      borderRadius: radios.pill,
+      borderWidth: 1.5,
+      flexDirection: 'row',
+      gap: 10,
+      justifyContent: 'center',
+      minHeight: 50,
+      paddingHorizontal: 18,
+    },
+    botonGoogleTexto: { color: tema.textoPrincipal, ...tipografia.cuerpoGrande, fontWeight: '700' },
+    modalFondo: {
+      alignItems: 'center',
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      flex: 1,
+      justifyContent: 'center',
+      padding: espaciado.xl,
+    },
+    modalCaja: {
+      borderRadius: radios.xl,
+      borderWidth: 1,
+      gap: 12,
+      padding: espaciado.xl,
+      width: '100%',
+    },
+    modalTitulo: { ...tipografia.subtitulo, fontWeight: '800' },
+    modalDetalle: { ...tipografia.cuerpo },
+    modalInput: {
+      borderRadius: radios.md,
+      borderWidth: 1,
+      fontSize: 15,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    modalAcciones: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end', marginTop: 4 },
+    modalBtnSec: { borderRadius: radios.md, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 10 },
+    modalBtnPri: { borderRadius: radios.md, paddingHorizontal: 18, paddingVertical: 10 },
     pie: {
       color: tema.textoApagado,
       ...tipografia.micro,

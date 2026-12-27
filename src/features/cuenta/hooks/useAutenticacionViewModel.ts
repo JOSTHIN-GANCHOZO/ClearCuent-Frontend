@@ -76,9 +76,33 @@ export function useAutenticacionViewModel({
 
   const cancelarCambio = useCallback(() => authService.cancelarCambioDispositivo(), []);
 
+  const iniciarSesionGoogle = useCallback(
+    async (datos: { idToken: string; correoHint?: string; negocio?: string }) => {
+      const resultado = await authService.iniciarSesionGoogle(datos);
+      if (resultado.tipo === 'exito') {
+        onAutenticado?.();
+        return { tipo: 'exito' as const };
+      }
+      if (resultado.tipo === 'requiereRegistro') {
+        return resultado;
+      }
+      if (resultado.tipo === 'otraSesionActiva') {
+        onRequiereCambioDispositivo?.();
+        return { tipo: 'ui' as const, resultado: 'cambioDispositivo' as const };
+      }
+      if (resultado.tipo === 'sesionRevocada') {
+        onSesionRevocada?.();
+        return { tipo: 'ui' as const, resultado: 'sesionRevocada' as const };
+      }
+      return { tipo: 'ui' as const, resultado: resultadoParaLogin(resultado) };
+    },
+    [onAutenticado, onRequiereCambioDispositivo, onSesionRevocada],
+  );
+
   return {
     cancelarCambio,
     confirmarCambio,
     iniciarSesion,
+    iniciarSesionGoogle,
   };
 }
