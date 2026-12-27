@@ -89,7 +89,7 @@ function FilaAjuste({
   tituloError = false,
   estilos,
 }: {
-  icono: 'privacidad' | 'logout' | 'wallet' | 'panel' | 'reloj' | 'usuario';
+  icono: 'apariencia' | 'privacidad' | 'logout' | 'wallet' | 'panel' | 'reloj' | 'usuario';
   titulo: string;
   detalle: string;
   deshabilitada?: boolean;
@@ -502,7 +502,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           <View style={estilos.divisor} />
           <FilaAjuste
             estilos={estilos}
-            icono="panel"
+            icono="apariencia"
             titulo="Apariencia"
             detalle="Claro, oscuro o sistema"
             onPress={() => empujarRutaUnica(router, '/cuenta/tema' as never)}

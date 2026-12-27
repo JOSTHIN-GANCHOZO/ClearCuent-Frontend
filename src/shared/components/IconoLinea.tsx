@@ -2,9 +2,11 @@ import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
 type NombreIcono =
   | 'abono'
+  | 'apariencia'
   | 'buscar'
   | 'calendario'
   | 'campana'
+  | 'celular'
   | 'check'
   | 'catalogo'
   | 'chevron'
@@ -13,12 +15,14 @@ type NombreIcono =
   | 'egreso'
   | 'info'
   | 'logout'
+  | 'luna'
   | 'mas'
   | 'nota'
   | 'panel'
   | 'perfil'
   | 'privacidad'
   | 'reloj'
+  | 'sol'
   | 'telefono'
   | 'ubicacion'
   | 'usuario'
@@ -56,6 +60,10 @@ export function IconoLinea({ color, nombre, size = 20 }: IconoLineaProps) {
       {nombre === 'ubicacion' && <><Path {...comunes} d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><Circle {...comunes} cx="12" cy="10" r="2.5" /></>}
       {nombre === 'nota' && <><Path {...comunes} d="M5 3h14v18H5z" /><Line {...comunes} x1="8" x2="16" y1="8" y2="8" /><Line {...comunes} x1="8" x2="16" y1="12" y2="12" /><Line {...comunes} x1="8" x2="13" y1="16" y2="16" /></>}
       {nombre === 'mas' && <><Line {...comunes} x1="12" x2="12" y1="5" y2="19" /><Line {...comunes} x1="5" x2="19" y1="12" y2="12" /></>}
+      {nombre === 'sol' && <><Circle {...comunes} cx="12" cy="12" r="4" /><Line {...comunes} x1="12" x2="12" y1="2" y2="4" /><Line {...comunes} x1="12" x2="12" y1="20" y2="22" /><Line {...comunes} x1="4.93" x2="6.34" y1="4.93" y2="6.34" /><Line {...comunes} x1="17.66" x2="19.07" y1="17.66" y2="19.07" /><Line {...comunes} x1="2" x2="4" y1="12" y2="12" /><Line {...comunes} x1="20" x2="22" y1="12" y2="12" /><Line {...comunes} x1="6.34" x2="4.93" y1="17.66" y2="19.07" /><Line {...comunes} x1="19.07" x2="17.66" y1="4.93" y2="6.34" /></>}
+      {nombre === 'luna' && <Path {...comunes} d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />}
+      {nombre === 'celular' && <><Rect {...comunes} height="18" rx="2.5" width="12" x="6" y="3" /><Line {...comunes} x1="10" x2="14" y1="17.5" y2="17.5" /></>}
+      {nombre === 'apariencia' && <><Circle {...comunes} cx="12" cy="12" r="9" /><Path d="M12 3a9 9 0 0 0 0 18Z" fill={color} /></>}
     </Svg>
   );
 }

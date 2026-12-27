@@ -9,10 +9,10 @@ import { Tarjeta } from '@/shared/components/ui/Tarjeta';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PreferenciaTema } from '@/shared/theme/tema';
 
-const OPCIONES: { clave: PreferenciaTema; titulo: string; detalle: string; icono: 'panel' | 'perfil' | 'reloj' }[] = [
-  { clave: 'claro', titulo: 'Claro', detalle: 'Limpio y luminoso', icono: 'panel' },
-  { clave: 'oscuro', titulo: 'Oscuro', detalle: 'Cómodo con poca luz', icono: 'perfil' },
-  { clave: 'sistema', titulo: 'Sistema', detalle: 'Sigue la configuración del teléfono', icono: 'reloj' },
+const OPCIONES: { clave: PreferenciaTema; titulo: string; detalle: string; icono: 'sol' | 'luna' | 'celular' }[] = [
+  { clave: 'claro', titulo: 'Claro', detalle: 'Limpio y luminoso', icono: 'sol' },
+  { clave: 'oscuro', titulo: 'Oscuro', detalle: 'Cómodo con poca luz', icono: 'luna' },
+  { clave: 'sistema', titulo: 'Sistema', detalle: 'Sigue la configuración del teléfono', icono: 'celular' },
 ];
 
 export function TemaScreen() {
