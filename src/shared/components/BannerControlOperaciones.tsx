@@ -95,21 +95,34 @@ export function BannerControlOperaciones() {
 
       {!esSolicitudPendiente && (
         <View style={styles.contenedor} accessibilityRole="alert">
-          <Text style={styles.titulo}>{titulo}</Text>
-          {Boolean(mensaje) && <Text style={styles.mensaje}>{mensaje}</Text>}
-          {Boolean(error) && <Text style={styles.error}>{error}</Text>}
-          {(estado.estado === 'web_activo' || estado.estado === 'devolucion_en_curso') && (
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.boton, styles.botonPrimario]}
-              disabled={procesando}
-              onPress={() => void recuperarControl()}
-            >
-              <Text style={styles.textoPrimario}>
-                {procesando ? 'Sincronizando...' : 'Volver a operar en el celular'}
+          <View style={styles.filaCompacta}>
+            <View style={styles.textoCompacto}>
+              <Text style={styles.titulo} numberOfLines={1}>
+                {titulo}
               </Text>
-            </Pressable>
-          )}
+              {Boolean(error) ? (
+                <Text style={styles.error} numberOfLines={2}>
+                  {error}
+                </Text>
+              ) : Boolean(mensaje) ? (
+                <Text style={styles.mensaje} numberOfLines={1}>
+                  {mensaje}
+                </Text>
+              ) : null}
+            </View>
+            {(estado.estado === 'web_activo' || estado.estado === 'devolucion_en_curso') && (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.botonCompacto, styles.botonPrimario]}
+                disabled={procesando}
+                onPress={() => void recuperarControl()}
+              >
+                <Text style={styles.textoCompactoBoton}>
+                  {procesando ? 'Sincronizando...' : 'Recuperar'}
+                </Text>
+              </Pressable>
+            )}
+          </View>
         </View>
       )}
     </>
@@ -120,16 +133,30 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     contenedor: {
       marginHorizontal: 14,
-      marginTop: 8,
-      padding: 12,
+      marginBottom: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: tema.primario,
       backgroundColor: tema.superficie,
-      gap: 6,
     },
-    titulo: { color: tema.primario, fontWeight: '700', fontSize: 13 },
-    mensaje: { color: tema.textoSecundario, fontSize: 12, lineHeight: 17 },
+    filaCompacta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    textoCompacto: { flex: 1, gap: 2 },
+    botonCompacto: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    textoCompactoBoton: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
+    titulo: { color: tema.primario, fontWeight: '700', fontSize: 12 },
+    mensaje: { color: tema.textoSecundario, fontSize: 11 },
     error: { color: tema.error, fontSize: 12, fontWeight: '600' },
     modalFondo: {
       flex: 1,
