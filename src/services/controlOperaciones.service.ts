@@ -229,13 +229,13 @@ export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
 
   const syncRes = await sincronizarCuenta();
   if (syncRes.estado !== 'ok') {
-    throw new Error('sync_incompleta_devolucion');
+    throw new Error(`sync_${syncRes.estado}`);
   }
 
   const ahora = new Date().toISOString();
   const resConfirma = await api.post<RespuestaControlServidor>(
     '/api/v1/control/confirmar-movil',
-    { solicitud_id: solicitudId, cursor_alcanzado: ahora, ultima_sync_en: ahora },
+    { solicitud_id: solicitudId, ultima_sync_en: ahora },
     { reintentoSesionAutorizado: true },
   );
 

@@ -98,8 +98,21 @@ export function useControlOperaciones() {
     setError(null);
     try {
       setEstado(await recuperarControlEnCelular());
-    } catch {
-      setError('Debes sincronizar completamente con conexión para recuperar el control.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      const serverMsg = (err as { response?: { data?: { error?: { mensaje?: string } } } })?.response
+        ?.data?.error?.mensaje;
+      if (serverMsg) {
+        setError(serverMsg);
+      } else if (msg === 'sync_sinConexion') {
+        setError('Sin conexión a internet. Conéctate para recuperar el control.');
+      } else if (msg === 'sync_sesion') {
+        setError('Tu sesión expiró. Inicia sesión nuevamente para continuar.');
+      } else if (msg === 'sync_parcial') {
+        setError('No se pudo completar la descarga de cambios desde la web. Reintenta.');
+      } else {
+        setError('No pudimos recuperar el control. Verifica tu conexión e intenta de nuevo.');
+      }
     } finally {
       enProgresoRef.current = false;
       setProcesando(false);
