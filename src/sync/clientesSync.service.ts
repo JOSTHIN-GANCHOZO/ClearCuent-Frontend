@@ -71,8 +71,13 @@ export async function sincronizarClientes(): Promise<ResultadoSincronizacionClie
   }
 
   if (validas.length > 0) {
+    const filaControl = await db.getFirstAsync<{ estado: string }>(
+      'SELECT estado FROM control_operaciones WHERE id = 1',
+    );
     const respuesta = await clienteApi.post('/api/v1/sync/push', {
-      version_contrato: 1, dispositivo_id: estado.dispositivo_id,
+      version_contrato: 1,
+      dispositivo_id: estado.dispositivo_id,
+      ...(filaControl?.estado === 'cesion_en_curso' ? { pre_corte_cesion: true } : {}),
       operaciones: validas.map(({ operacion, datosParseados }) => ({
         id_operacion: operacion.id_operacion, tipo: operacion.tipo, entidad_id: operacion.entidad_id,
         creado_en: operacion.creado_en, datos: datosParseados,

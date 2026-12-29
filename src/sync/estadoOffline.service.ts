@@ -43,6 +43,27 @@ export async function obtenerEstadoOffline(): Promise<EstadoOffline> {
 }
 
 export async function exigirRegistroOfflinePermitido(): Promise<void> {
+  try {
+    const db = await obtenerBaseDatosLocal();
+    const control = await db.getFirstAsync<{
+      bloqueado_escritura: number;
+      estado: string;
+      titular: string;
+    }>('SELECT bloqueado_escritura, estado, titular FROM control_operaciones WHERE id = 1');
+    if (
+      control &&
+      (control.bloqueado_escritura === 1 ||
+        control.titular !== 'movil' ||
+        control.estado !== 'movil_activo')
+    ) {
+      throw new Error('control_en_web');
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message === 'control_en_web') {
+      throw error;
+    }
+  }
+
   const { nivel } = await obtenerEstadoOffline();
   if (nivel === 'bloqueado') {
     throw new Error('bloqueo_offline_7_dias');

@@ -227,6 +227,19 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     );
     CREATE INDEX IF NOT EXISTS productos_usuario_activo_nombre_idx ON productos(usuario_id, activo, nombre COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS recordatorios_cuota_idx ON recordatorios(usuario_id, cuota_id, fecha_envio DESC);
+    CREATE TABLE IF NOT EXISTS control_operaciones (
+      id INTEGER PRIMARY KEY CHECK(id = 1),
+      estado TEXT NOT NULL DEFAULT 'movil_activo',
+      titular TEXT NOT NULL DEFAULT 'movil',
+      version INTEGER NOT NULL DEFAULT 1,
+      solicitud_id TEXT NULL,
+      bloqueado_escritura INTEGER NOT NULL DEFAULT 0 CHECK(bloqueado_escritura IN (0,1)),
+      punto_corte_cursor TEXT NULL,
+      ultima_sync_en TEXT NULL,
+      actualizado_en TEXT NOT NULL DEFAULT ''
+    );
+    INSERT OR IGNORE INTO control_operaciones(id, estado, titular, version, bloqueado_escritura)
+    VALUES(1, 'movil_activo', 'movil', 1, 0);
   `);
     await asegurarColumnasExistentes(db);
   } catch (error) {

@@ -1,0 +1,252 @@
+import { randomUUID } from 'expo-crypto';
+
+import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
+import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
+import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+
+export type EstadoControlLocal = {
+  estado:
+    | 'movil_activo'
+    | 'solicitud_web_pendiente'
+    | 'cesion_en_curso'
+    | 'web_activo'
+    | 'devolucion_en_curso'
+    | 'recuperacion_pendiente';
+  titular: 'movil' | 'web' | 'ninguno';
+  version: number;
+  solicitudId: string | null;
+  bloqueadoEscritura: boolean;
+  puntoCorteCursor: string | null;
+  ultimaSyncEn: string | null;
+  actualizadoEn: string;
+};
+
+type FilaControl = {
+  estado: EstadoControlLocal['estado'];
+  titular: EstadoControlLocal['titular'];
+  version: number;
+  solicitud_id: string | null;
+  bloqueado_escritura: number;
+  punto_corte_cursor: string | null;
+  ultima_sync_en: string | null;
+  actualizado_en: string;
+};
+
+type RespuestaControlServidor = {
+  estado: EstadoControlLocal['estado'];
+  titular: EstadoControlLocal['titular'];
+  version: number;
+  solicitud_id: string | null;
+  punto_corte_cursor: string | null;
+  ultima_sync_completa_en: string | null;
+  actualizado_en: string;
+};
+
+const mapearFila = (fila: FilaControl | null | undefined): EstadoControlLocal => ({
+  estado: fila?.estado ?? 'movil_activo',
+  titular: fila?.titular ?? 'movil',
+  version: Number(fila?.version ?? 1),
+  solicitudId: fila?.solicitud_id ?? null,
+  bloqueadoEscritura: Boolean(fila?.bloqueado_escritura) || (fila?.titular ?? 'movil') !== 'movil',
+  puntoCorteCursor: fila?.punto_corte_cursor ?? null,
+  ultimaSyncEn: fila?.ultima_sync_en ?? null,
+  actualizadoEn: fila?.actualizado_en ?? '',
+});
+
+export async function obtenerEstadoControlLocal(): Promise<EstadoControlLocal> {
+  const db = await obtenerBaseDatosLocal();
+  const fila = await db.getFirstAsync<FilaControl>(
+    `SELECT estado, titular, version, solicitud_id, bloqueado_escritura, punto_corte_cursor, ultima_sync_en, actualizado_en
+     FROM control_operaciones WHERE id = 1`,
+  );
+  return mapearFila(fila);
+}
+
+async function persistirEstadoControlLocal(datos: {
+  estado: EstadoControlLocal['estado'];
+  titular: EstadoControlLocal['titular'];
+  version: number;
+  solicitudId: string | null;
+  bloqueadoEscritura: boolean;
+  puntoCorteCursor: string | null;
+  ultimaSyncEn: string | null;
+  actualizadoEn: string;
+}): Promise<EstadoControlLocal> {
+  await conTransaccionLocal(async (db) => {
+    await db.runAsync(
+      `INSERT INTO control_operaciones(
+         id, estado, titular, version, solicitud_id, bloqueado_escritura, punto_corte_cursor, ultima_sync_en, actualizado_en
+       ) VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         estado = excluded.estado,
+         titular = excluded.titular,
+         version = excluded.version,
+         solicitud_id = excluded.solicitud_id,
+         bloqueado_escritura = excluded.bloqueado_escritura,
+         punto_corte_cursor = excluded.punto_corte_cursor,
+         ultima_sync_en = excluded.ultima_sync_en,
+         actualizado_en = excluded.actualizado_en`,
+      datos.estado,
+      datos.titular,
+      datos.version,
+      datos.solicitudId,
+      datos.bloqueadoEscritura ? 1 : 0,
+      datos.puntoCorteCursor,
+      datos.ultimaSyncEn,
+      datos.actualizadoEn,
+    );
+  });
+  return obtenerEstadoControlLocal();
+}
+
+export async function consultarEstadoControlServidor(): Promise<EstadoControlLocal> {
+  const api = crearClienteAutenticado();
+  const res = await api.get<RespuestaControlServidor>('/api/v1/control/estado', {
+    reintentoSesionAutorizado: true,
+  });
+  const srv = res.data;
+  const local = await obtenerEstadoControlLocal();
+  // Nunca desbloquear localmente por una consulta si el servidor aún está en traspaso o en web.
+  const bloqueado =
+    srv.titular !== 'movil' ||
+    srv.estado !== 'movil_activo' ||
+    (local.bloqueadoEscritura && srv.estado !== 'movil_activo');
+
+  return persistirEstadoControlLocal({
+    estado: srv.estado,
+    titular: srv.titular,
+    version: srv.version,
+    solicitudId: srv.solicitud_id,
+    bloqueadoEscritura: bloqueado,
+    puntoCorteCursor: srv.punto_corte_cursor,
+    ultimaSyncEn: srv.ultima_sync_completa_en,
+    actualizadoEn: srv.actualizado_en,
+  });
+}
+
+export async function rechazarSolicitudWebMovil(solicitudId: string): Promise<EstadoControlLocal> {
+  const api = crearClienteAutenticado();
+  const res = await api.post<RespuestaControlServidor>(
+    '/api/v1/control/responder-movil',
+    { solicitud_id: solicitudId, accion: 'rechazar' },
+    { reintentoSesionAutorizado: true },
+  );
+  const srv = res.data;
+  return persistirEstadoControlLocal({
+    estado: srv.estado,
+    titular: srv.titular,
+    version: srv.version,
+    solicitudId: srv.solicitud_id,
+    bloqueadoEscritura: false,
+    puntoCorteCursor: null,
+    ultimaSyncEn: srv.ultima_sync_completa_en,
+    actualizadoEn: srv.actualizado_en,
+  });
+}
+
+// C.3: Aceptar solicitud web -> bloquear escrituras locales en SQLite -> sincronizar cola -> confirmar en servidor.
+export async function aceptarYTransferirControlAWeb(
+  solicitudId: string,
+): Promise<{ estado: EstadoControlLocal; pendientesSinResolver: number }> {
+  const api = crearClienteAutenticado();
+  const resAcepta = await api.post<RespuestaControlServidor>(
+    '/api/v1/control/responder-movil',
+    { solicitud_id: solicitudId, accion: 'aceptar' },
+    { reintentoSesionAutorizado: true },
+  );
+
+  // Paso 3: bloqueo local persistente e inmediato dentro de transacción SQLite.
+  await persistirEstadoControlLocal({
+    estado: resAcepta.data.estado,
+    titular: 'ninguno',
+    version: resAcepta.data.version,
+    solicitudId,
+    bloqueadoEscritura: true,
+    puntoCorteCursor: resAcepta.data.punto_corte_cursor,
+    ultimaSyncEn: resAcepta.data.ultima_sync_completa_en,
+    actualizadoEn: resAcepta.data.actualizado_en,
+  });
+
+  // Paso 4: vaciar cola previa y descargar cambios.
+  const syncRes = await sincronizarCuenta();
+  const db = await obtenerBaseDatosLocal();
+  const pendientes = await db.getFirstAsync<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM cola_operaciones WHERE estado IN ('pendiente', 'error')",
+  );
+  const totalPendientes = pendientes?.total ?? 0;
+
+  if ((syncRes.estado !== 'ok' && syncRes.estado !== 'parcial') || totalPendientes > 0) {
+    return {
+      estado: await obtenerEstadoControlLocal(),
+      pendientesSinResolver: totalPendientes,
+    };
+  }
+
+  const ahora = new Date().toISOString();
+  const resConfirma = await api.post<RespuestaControlServidor>(
+    '/api/v1/control/confirmar-web',
+    { solicitud_id: solicitudId, ultima_sync_en: ahora },
+    { reintentoSesionAutorizado: true },
+  );
+
+  const final = await persistirEstadoControlLocal({
+    estado: resConfirma.data.estado,
+    titular: resConfirma.data.titular,
+    version: resConfirma.data.version,
+    solicitudId: null,
+    bloqueadoEscritura: true,
+    puntoCorteCursor: null,
+    ultimaSyncEn: resConfirma.data.ultima_sync_completa_en ?? ahora,
+    actualizadoEn: resConfirma.data.actualizado_en,
+  });
+
+  return { estado: final, pendientesSinResolver: 0 };
+}
+
+// C.4: Solicitar devolución desde el celular, descargar cambios hasta el punto de corte y activar permiso local.
+export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
+  const api = crearClienteAutenticado();
+  const actual = await consultarEstadoControlServidor();
+  const solicitudId = actual.solicitudId ?? randomUUID();
+
+  if (actual.estado === 'web_activo') {
+    const resDev = await api.post<RespuestaControlServidor>(
+      '/api/v1/control/devolver-movil',
+      { solicitud_id: solicitudId },
+      { reintentoSesionAutorizado: true },
+    );
+    await persistirEstadoControlLocal({
+      estado: resDev.data.estado,
+      titular: 'ninguno',
+      version: resDev.data.version,
+      solicitudId: resDev.data.solicitud_id ?? solicitudId,
+      bloqueadoEscritura: true,
+      puntoCorteCursor: resDev.data.punto_corte_cursor,
+      ultimaSyncEn: resDev.data.ultima_sync_completa_en,
+      actualizadoEn: resDev.data.actualizado_en,
+    });
+  }
+
+  const syncRes = await sincronizarCuenta();
+  if (syncRes.estado !== 'ok') {
+    throw new Error('sync_incompleta_devolucion');
+  }
+
+  const ahora = new Date().toISOString();
+  const resConfirma = await api.post<RespuestaControlServidor>(
+    '/api/v1/control/confirmar-movil',
+    { solicitud_id: solicitudId, cursor_alcanzado: ahora, ultima_sync_en: ahora },
+    { reintentoSesionAutorizado: true },
+  );
+
+  return persistirEstadoControlLocal({
+    estado: resConfirma.data.estado,
+    titular: resConfirma.data.titular,
+    version: resConfirma.data.version,
+    solicitudId: null,
+    bloqueadoEscritura: false,
+    puntoCorteCursor: null,
+    ultimaSyncEn: resConfirma.data.ultima_sync_completa_en ?? ahora,
+    actualizadoEn: resConfirma.data.actualizado_en,
+  });
+}

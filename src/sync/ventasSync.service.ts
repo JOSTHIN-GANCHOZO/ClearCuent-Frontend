@@ -237,7 +237,10 @@ export async function sincronizarVentas(): Promise<void> {
     }
     if (validas.length === 0) break;
 
-    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, operaciones: validas.map(({ id_operacion, tipo, entidad_id, creado_en, datos }) => ({ id_operacion, tipo, entidad_id, creado_en, datos: JSON.parse(datos) as unknown })) }, { reintentoSesionAutorizado: true });
+    const filaControl = await db.getFirstAsync<{ estado: string }>(
+      'SELECT estado FROM control_operaciones WHERE id = 1',
+    );
+    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, ...(filaControl?.estado === 'cesion_en_curso' ? { pre_corte_cesion: true } : {}), operaciones: validas.map(({ id_operacion, tipo, entidad_id, creado_en, datos }) => ({ id_operacion, tipo, entidad_id, creado_en, datos: JSON.parse(datos) as unknown })) }, { reintentoSesionAutorizado: true });
     const resultados = z.object({ resultados: z.array(resultado) }).parse(respuesta.data).resultados;
     let ventaAceptada = false;
     let huboReintentar = false;
