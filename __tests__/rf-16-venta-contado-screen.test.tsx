@@ -13,266 +13,131 @@ jest.mock('@/features/ventas/hooks/useVentaContadoViewModel', () => ({
 }));
 
 const usarVm = useVentaContadoViewModel as jest.MockedFunction<typeof useVentaContadoViewModel>;
-const ITEM = { concepto: 'Producto', cantidad: 1, precioUnitario: 500 };
 
-const vm = (cambios: Record<string, unknown> = {}) =>
+const baseVm = (paso: 1 | 2 | 3 = 1, clienteId = '11111111-1111-4111-8111-111111111111') =>
   ({
-    clientes: [],
+    paso,
+    setPaso: jest.fn(),
+    clientes: [{ id: clienteId, nombre: 'Ana Pérez', telefono: '0991112222', estadoSync: 'sincronizado' }],
     busqueda: '',
     buscar: jest.fn(),
-    clienteId: '',
-    clienteNombre: '',
-    seleccionarCliente: jest.fn(),
-    quitarCliente: jest.fn(),
+    cargarClientes: jest.fn(),
     cargandoClientes: false,
     errorClientes: false,
-    recargarClientes: jest.fn(),
-    items: [ITEM],
+    clienteId,
+    seleccionarCliente: jest.fn(),
+    items: [{ lineaId: 'c-1', concepto: 'Colonia', cantidad: 1, precioUnitario: 250 }],
+    setItems: jest.fn(),
     actualizarItem: jest.fn(),
     agregarItem: jest.fn(),
     quitarItem: jest.fn(),
+    eliminadoReciente: null,
+    deshacerEliminacion: jest.fn(),
+    limpiarEliminadoReciente: jest.fn(),
     metodoPago: 'efectivo' as const,
     setMetodoPago: jest.fn(),
+    dineroRecibido: 500,
+    usoExacto: false,
+    cambiarDineroRecibido: jest.fn(),
+    aplicarMontoExacto: jest.fn(),
+    cambioEfectivo: 250,
+    faltanteEfectivo: 0,
+    efectivoListo: true,
     referencia: '',
     setReferencia: jest.fn(),
-    total: 500,
-    puedeRevisar: true,
-    datos: {},
-    mostrarResumen: false,
-    irAResumen: jest.fn(),
-    volverAEditar: jest.fn(),
-    online: true,
+    comprobanteUri: null,
+    setComprobanteUri: jest.fn(),
+    total: 250,
+    validacion: { success: true, data: {} },
+    puedeConfirmar: true,
+    online: false,
     guardando: false,
     resultado: null,
-    ventaId: null,
+    ventaRegistrada: null,
     confirmar: jest.fn(),
-    ...cambios,
+    editandoDesdeRevision: false,
+    iniciarEdicionDesdeRevision: jest.fn(),
+    cancelarEdicionDesdeRevision: jest.fn(),
+    guardarEdicionDesdeRevision: jest.fn(),
+    reiniciarNuevaVenta: jest.fn(),
+    tieneCambios: true,
   }) as unknown as ReturnType<typeof useVentaContadoViewModel>;
 
-describe('RF-16 — pantalla de venta al contado (VTA-06)', () => {
-  afterEach(async () => cleanup());
-
-  test('RF-16 CA1/CA5: muestra el formulario, ambos métodos y cliente opcional', async () => {
-    usarVm.mockReturnValue(vm({ puedeRevisar: false }));
-    const vista = await render(<VentaContadoScreen />);
-
-    expect(vista.getByRole('header', { name: 'Nueva venta al contado' })).toBeOnTheScreen();
-    expect(vista.getByText('Cliente (opcional)')).toBeOnTheScreen();
-    expect(vista.getByText('Sin cliente')).toBeOnTheScreen();
-    expect(vista.getByRole('radio', { name: 'Efectivo' })).toBeOnTheScreen();
-    expect(vista.getByRole('radio', { name: 'Transferencia' })).toBeOnTheScreen();
-    expect(vista.getByText('Agregar ítem')).toBeOnTheScreen();
-    expect(vista.getByRole('button', { name: 'Revisar venta' })).toBeDisabled();
+describe('RF-16 — pantalla de venta al contado en 3 pasos', () => {
+  afterEach(async () => {
+    jest.clearAllMocks();
+    await cleanup();
   });
 
-  test('RF-16 CA5: elegir un método de pago delega al ViewModel', async () => {
-    const estado = vm();
+  test('Caso 01: paso 1 sin selección deshabilita continuar y no muestra opciones genéricas', async () => {
+    usarVm.mockReturnValue(baseVm(1, ''));
+    const vista = await render(<VentaContadoScreen />);
+    expect(vista.getByLabelText('Paso 1 de 3')).toBeOnTheScreen();
+    expect(vista.getByText('¿A quién le vendes?')).toBeOnTheScreen();
+    expect(vista.getByText('Elige o crea un cliente para continuar.')).toBeOnTheScreen();
+    expect(vista.queryByText('Sin cliente')).toBeNull();
+    expect(vista.queryByText('Consumidor final')).toBeNull();
+    expect(vista.getByRole('button', { name: 'Continuar a productos' })).toBeDisabled();
+  });
+
+  test('Caso 10 y 11: paso 3 muestra Total a cobrar, calculadora de cambio y diálogo único', async () => {
+    const estado = baseVm(3);
     usarVm.mockReturnValue(estado);
     const vista = await render(<VentaContadoScreen />);
 
-    fireEvent.press(vista.getByRole('radio', { name: 'Transferencia' }));
-    expect(estado.setMetodoPago).toHaveBeenCalledWith('transferencia');
-  });
+    expect(vista.getByLabelText('Paso 3 de 3')).toBeOnTheScreen();
+    expect(vista.getByText('Total a cobrar')).toBeOnTheScreen();
+    expect(vista.getByText('Entregar $2,50 de cambio')).toBeOnTheScreen();
 
-  test('RF-16 CA1: sin método se muestra el aviso correspondiente', async () => {
-    usarVm.mockReturnValue(vm({ metodoPago: undefined }));
-    const vista = await render(<VentaContadoScreen />);
-    expect(vista.getByText('Selecciona el método de pago.')).toBeOnTheScreen();
-  });
-
-  test('RF-16 CA3: en transferencia la referencia es opcional y editable', async () => {
-    const estado = vm({ metodoPago: 'transferencia' });
-    usarVm.mockReturnValue(estado);
-    const vista = await render(<VentaContadoScreen />);
-
-    fireEvent.changeText(vista.getByLabelText('Referencia de transferencia'), 'REF-1');
-    expect(estado.setReferencia).toHaveBeenCalledWith('REF-1');
-  });
-
-  test('RF-16: «Revisar venta» habilitado delega ir al resumen', async () => {
-    const estado = vm({ puedeRevisar: true });
-    usarVm.mockReturnValue(estado);
-    const vista = await render(<VentaContadoScreen />);
-
-    fireEvent.press(vista.getByRole('button', { name: 'Revisar venta' }));
-    expect(estado.irAResumen).toHaveBeenCalledTimes(1);
-  });
-
-  test('RF-46/RF-50: sin conexión muestra el aviso de guardado pendiente', async () => {
-    usarVm.mockReturnValue(vm({ online: false }));
-    const vista = await render(<VentaContadoScreen />);
-    expect(vista.getByText('Sin conexión · se guardará como pendiente')).toBeOnTheScreen();
-  });
-
-  test('RF-16 CA2: el cliente seleccionado se muestra y se puede quitar', async () => {
-    const estado = vm({ clienteId: 'cliente-1', clienteNombre: 'Ana Cliente' });
-    usarVm.mockReturnValue(estado);
-    const vista = await render(<VentaContadoScreen />);
-
-    expect(vista.getByText('Ana Cliente')).toBeOnTheScreen();
-    fireEvent.press(vista.getByText('Quitar'));
-    expect(estado.quitarCliente).toHaveBeenCalledTimes(1);
-  });
-
-  test('RF-16 CA2: sin cliente no aparece «Quitar»', async () => {
-    usarVm.mockReturnValue(vm());
-    const vista = await render(<VentaContadoScreen />);
-    expect(vista.queryByText('Quitar')).toBeNull();
-  });
-
-  test('H-1: «Crear cliente» vuelve a contado conservando la modalidad', async () => {
-    usarVm.mockReturnValue(vm());
-    const vista = await render(<VentaContadoScreen />);
     await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Crear cliente' }));
+      fireEvent.press(vista.getByRole('button', { name: 'Revisar cobro' }));
     });
-    expect(router.push).toHaveBeenCalledWith(
-      '/clientes/nuevo?volverAVenta=1&ventaModalidad=contado' as never,
-    );
-  });
+    expect(vista.getByText('¿Registrar esta venta al contado?')).toBeOnTheScreen();
 
-  test('RF-16 CA4: el resumen muestra cliente, ítems, total, método y aviso de pagada', async () => {
-    usarVm.mockReturnValue(
-      vm({
-        mostrarResumen: true,
-        metodoPago: 'transferencia',
-        referencia: 'REF-7',
-        total: 1000,
-        items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
-      }),
-    );
-    const vista = await render(<VentaContadoScreen />);
-
-    expect(vista.getByText('Resumen')).toBeOnTheScreen();
-    expect(vista.getByText('Sin cliente')).toBeOnTheScreen();
-    expect(vista.getByText('Transferencia')).toBeOnTheScreen();
-    expect(vista.getByText('REF-7')).toBeOnTheScreen();
-    expect(vista.getByText('La venta quedará registrada como Pagada.')).toBeOnTheScreen();
-    expect(vista.getAllByText('$10,00').length).toBeGreaterThan(0);
-    expect(vista.getByRole('button', { name: 'Volver a editar' })).toBeOnTheScreen();
-    expect(vista.getByRole('button', { name: 'Confirmar venta' })).toBeOnTheScreen();
-  });
-
-  test('B-5: el resumen muestra «—» cuando el subtotal no es seguro', async () => {
-    usarVm.mockReturnValue(
-      vm({
-        mostrarResumen: true,
-        total: 0,
-        items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: Number.MAX_SAFE_INTEGER }],
-      }),
-    );
-    const vista = await render(<VentaContadoScreen />);
-    expect(vista.getByText('—')).toBeOnTheScreen();
-  });
-
-  test('RF-16 CA4: confirmar en el resumen delega al ViewModel', async () => {
-    const estado = vm({ mostrarResumen: true });
-    usarVm.mockReturnValue(estado);
-    const vista = await render(<VentaContadoScreen />);
-
-    fireEvent.press(vista.getByRole('button', { name: 'Confirmar venta' }));
+    await act(async () => {
+      fireEvent.press(vista.getByRole('button', { name: 'Registrar venta' }));
+    });
     expect(estado.confirmar).toHaveBeenCalledTimes(1);
   });
 
-  test('RF-16 CA4: mientras guarda muestra el texto y deshabilita le botón', async () => {
-    usarVm.mockReturnValue(vm({ mostrarResumen: true, guardando: true }));
+  test('Transferencia: exige confirmar recepción explícita en el botón del diálogo', async () => {
+    usarVm.mockReturnValue({
+      ...baseVm(3),
+      metodoPago: 'transferencia',
+      referencia: 'TRF-88',
+    } as unknown as ReturnType<typeof useVentaContadoViewModel>);
+
     const vista = await render(<VentaContadoScreen />);
-
-    expect(vista.getByText('Registrando venta…')).toBeOnTheScreen();
-    expect(vista.getByRole('button', { name: 'Registrando venta…' })).toBeDisabled();
-  });
-
-  test('RF-16: un error conserva los datos y ofrece reintentar sin salir', async () => {
-    const estado = vm({ mostrarResumen: true, resultado: 'error' });
-    usarVm.mockReturnValue(estado);
-    const vista = await render(<VentaContadoScreen />);
-
     expect(
-      vista.getByText('No pudimos registrar la venta. Tus datos siguen aquí para reintentar.'),
+      vista.getByText('Verifica que recibiste la transferencia antes de registrar la venta.'),
     ).toBeOnTheScreen();
-    fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
-    expect(estado.confirmar).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.press(vista.getByRole('button', { name: 'Revisar cobro' }));
+    });
+    expect(vista.getByRole('button', { name: 'Recibí $2,50 · Registrar venta' })).toBeOnTheScreen();
   });
 
-  test('M-1: el éxito ofrece detalle, comprobante y volver a Ventas', async () => {
-    usarVm.mockReturnValue(vm({ resultado: 'exito', ventaId: 'venta-1' }));
-    const vista = await render(<VentaContadoScreen />);
+  test('Resultado de éxito: muestra Venta registrada, Ver comprobante, Nueva venta y Finalizar', async () => {
+    const estado = {
+      ...baseVm(3),
+      resultado: 'exito',
+      ventaRegistrada: {
+        id: 'v-77',
+        clienteNombre: 'Ana Pérez',
+        total: 250,
+        metodoPago: 'efectivo',
+        cambio: 250,
+        guardadaOffline: true,
+      },
+    } as unknown as ReturnType<typeof useVentaContadoViewModel>;
+    usarVm.mockReturnValue(estado);
 
+    const vista = await render(<VentaContadoScreen />);
     expect(vista.getByText('Venta registrada')).toBeOnTheScreen();
-    expect(vista.queryByText('¿Descartar esta venta?')).toBeNull();
-    expect(vista.getByRole('button', { name: 'Ver detalle' })).toBeOnTheScreen();
-    expect(vista.getByRole('button', { name: 'Ver comprobante' })).toBeOnTheScreen();
+    expect(vista.getByText('Cambio entregado')).toBeOnTheScreen();
 
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Ver detalle' }));
-    });
-    expect(router.replace).toHaveBeenCalledWith('/ventas/venta-1' as never);
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Ver comprobante' }));
-    });
-    expect(router.replace).toHaveBeenCalledWith('/ventas/venta-1/comprobante' as never);
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Volver a Ventas' }));
-    });
-    expect(router.replace).toHaveBeenCalledWith('/ventas');
-  });
-
-  test('B-6: volver con datos abre el modal y «Seguir editando» conserva', async () => {
-    usarVm.mockReturnValue(vm());
-    const vista = await render(<VentaContadoScreen />);
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Volver a ventas' }));
-    });
-    expect(vista.getByText('¿Descartar esta venta?')).toBeOnTheScreen();
-    expect(router.replace).not.toHaveBeenCalled();
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Seguir editando' }));
-    });
-    expect(vista.queryByText('¿Descartar esta venta?')).toBeNull();
-    expect(router.replace).not.toHaveBeenCalled();
-    expect(vista.getByText('Agregar ítem')).toBeOnTheScreen();
-  });
-
-  test('B-6: «Sí, descartar» navega a Ventas', async () => {
-    usarVm.mockReturnValue(vm());
-    const vista = await render(<VentaContadoScreen />);
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Volver a ventas' }));
-    });
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Sí, descartar' }));
-    });
-    expect(router.replace).toHaveBeenCalledWith('/ventas');
-  });
-
-  test('B-6: volver sin datos navega directo sin modal', async () => {
-    usarVm.mockReturnValue(
-      vm({
-        clienteId: '',
-        metodoPago: undefined,
-        referencia: '',
-        items: [{ concepto: '', cantidad: 1, precioUnitario: 0 }],
-      }),
-    );
-    const vista = await render(<VentaContadoScreen />);
-
-    await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Volver a ventas' }));
-    });
-    expect(vista.queryByText('¿Descartar esta venta?')).toBeNull();
-    expect(router.replace).toHaveBeenCalledWith('/ventas');
-  });
-
-  test('RF-16 CA3: esta pantalla no ofrece fotos ni adjuntos de comprobante', async () => {
-    usarVm.mockReturnValue(vm());
-    const vista = await render(<VentaContadoScreen />);
-    expect(vista.queryByText(/foto/i)).toBeNull();
-    expect(vista.queryByLabelText(/foto/i)).toBeNull();
-    expect(vista.queryByText(/imagen/i)).toBeNull();
+    fireEvent.press(vista.getByRole('button', { name: 'Ver comprobante' }));
+    expect(router.replace).toHaveBeenCalledWith('/ventas/v-77/comprobante');
   });
 });

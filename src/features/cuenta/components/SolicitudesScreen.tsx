@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,9 +21,9 @@ import {
   type EstadoSolicitud,
   type SolicitudMejora,
 } from '@/services/solicitudes.service';
+import { IconoLinea } from '@/shared/components/IconoLinea';
 import { Boton } from '@/shared/components/ui/Boton';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
-import { EncabezadoPantalla } from '@/shared/components/ui/Encabezado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { Tarjeta } from '@/shared/components/ui/Tarjeta';
 import { formatearFechaVisible } from '@/shared/fechas';
@@ -48,7 +51,7 @@ const tonoEstado = (estado: EstadoSolicitud, tema: PaletaTema): { fondo: string;
 };
 
 export function SolicitudesScreen() {
-  const { tema } = useTema();
+  const { tema, movimientoReducido } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
 
   const [cargando, setCargando] = useState(true);
@@ -59,22 +62,26 @@ export function SolicitudesScreen() {
   const [descripcion, setDescripcion] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
-
-  const cargar = useCallback(async () => {
-    setCargando(true);
-    const resp = await listarMisSolicitudesOnline();
-    if (resp.tipo === 'sinConexion') {
-      setSinConexion(true);
-    } else if (resp.tipo === 'exito') {
-      setSinConexion(false);
-      setSolicitudes(resp.solicitudes);
-    }
-    setCargando(false);
-  }, []);
+  const [nuevaSolicitudId, setNuevaSolicitudId] = useState<string | null>(null);
+  const [opacidadNueva] = useState(() => new Animated.Value(1));
+  const animNuevaRef = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
-    void cargar();
-  }, [cargar]);
+    let activo = true;
+    void listarMisSolicitudesOnline().then((resp) => {
+      if (!activo) return;
+      if (resp.tipo === 'sinConexion') {
+        setSinConexion(true);
+      } else if (resp.tipo === 'exito') {
+        setSinConexion(false);
+        setSolicitudes(resp.solicitudes);
+      }
+      setCargando(false);
+    });
+    return () => {
+      activo = false;
+    };
+  }, []);
 
   const valido = titulo.trim().length >= 3 && descripcion.trim().length >= 10;
 
@@ -90,6 +97,21 @@ export function SolicitudesScreen() {
     setEnviando(false);
     if (resp.tipo === 'exito') {
       setSolicitudes((prev) => [resp.solicitud, ...prev]);
+      setNuevaSolicitudId(resp.solicitud.id);
+      animNuevaRef.current?.stop();
+      if (movimientoReducido) {
+        opacidadNueva.setValue(1);
+      } else {
+        opacidadNueva.setValue(0);
+        const anim = Animated.timing(opacidadNueva, {
+          toValue: 1,
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        });
+        animNuevaRef.current = anim;
+        anim.start();
+      }
       setTitulo('');
       setDescripcion('');
       setAviso({ tipo: 'ok', texto: 'Tu solicitud fue enviada al administrador.' });
@@ -114,11 +136,30 @@ export function SolicitudesScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={s.flex}
       >
-        <ScrollView contentContainerStyle={s.contenido} showsVerticalScrollIndicator={false}>
-          <EncabezadoPantalla
-            subtitulo="Envía ideas o reportes al administrador de ClearCuent."
-            titulo="Sugerencias y mejoras"
-          />
+        <ScrollView
+          contentContainerStyle={s.contenido}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={s.cabecera}>
+            <Pressable
+              accessibilityLabel="Volver a perfil"
+              accessibilityRole="button"
+              onPress={() => router.back()}
+              style={({ pressed }) => [s.volver, pressed && s.volverPresionado]}
+            >
+              <View style={s.volverIcono}>
+                <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+              </View>
+              <Text style={s.volverTexto}>Perfil</Text>
+            </Pressable>
+            <Text accessibilityRole="header" style={s.titulo}>
+              Sugerencias y mejoras
+            </Text>
+            <Text numberOfLines={2} style={s.subtitulo}>
+              Envía ideas o reportes al administrador de ClearCuent.
+            </Text>
+          </View>
 
           {sinConexion ? (
             <Tarjeta estilo={s.avisoTarjeta}>
@@ -151,7 +192,7 @@ export function SolicitudesScreen() {
               maxLength={120}
               onChangeText={setTitulo}
               placeholder="Ej. Exportar resumen mensual"
-              placeholderTextColor={tema.textoApagado}
+              placeholderTextColor={tema.textoSecundario}
               style={s.input}
               value={titulo}
             />
@@ -162,7 +203,7 @@ export function SolicitudesScreen() {
               multiline
               onChangeText={setDescripcion}
               placeholder="Cuéntanos qué necesitas y cómo ayudaría a tu negocio..."
-              placeholderTextColor={tema.textoApagado}
+              placeholderTextColor={tema.textoSecundario}
               style={[s.input, s.textarea]}
               textAlignVertical="top"
               value={descripcion}
@@ -192,8 +233,10 @@ export function SolicitudesScreen() {
           ) : (
             solicitudes.map((item) => {
               const tono = tonoEstado(item.estado, tema);
+              const esNueva = item.id === nuevaSolicitudId;
               return (
-              <Tarjeta estilo={s.itemTarjeta} key={item.id}>
+              <Animated.View key={item.id} style={esNueva ? { opacity: opacidadNueva } : undefined}>
+              <Tarjeta estilo={s.itemTarjeta}>
                 <View style={s.itemCabecera}>
                   <Text style={s.itemTitulo}>{item.titulo}</Text>
                   <View style={[s.badge, { backgroundColor: tono.fondo }]}>
@@ -212,6 +255,7 @@ export function SolicitudesScreen() {
                   {formatearFechaVisible(item.creado_en.slice(0, 10))}
                 </Text>
               </Tarjeta>
+              </Animated.View>
               );
             })
           )}
@@ -225,18 +269,40 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     segura: { backgroundColor: tema.fondo, flex: 1 },
     flex: { flex: 1 },
-    contenido: { gap: espaciado.md, padding: espaciado.xl, paddingBottom: espaciado.xxhuge },
+    contenido: { gap: espaciado.md, padding: espaciado.xl, paddingBottom: espaciado.xxhuge, paddingTop: espaciado.sm },
+    cabecera: { marginBottom: espaciado.xs },
+    volver: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: tema.superficieElevada,
+      borderColor: tema.borde,
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      marginBottom: espaciado.sm,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    volverPresionado: { opacity: 0.72 },
+    volverIcono: { transform: [{ rotate: '180deg' }] },
+    volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
+    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
+    subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, lineHeight: 20, marginTop: 4 },
     tarjeta: { gap: espaciado.sm },
     avisoTarjeta: { backgroundColor: tema.informacionFondo },
     avisoTexto: { color: tema.informacion, ...tipografia.cuerpo, fontWeight: '600' },
     seccionTitulo: { color: tema.textoPrincipal, ...tipografia.subtitulo, fontWeight: '800' },
     categorias: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
     catPill: {
+      alignItems: 'center',
       backgroundColor: tema.superficieSecundaria,
       borderColor: tema.borde,
       borderRadius: radios.pill,
       borderWidth: 1,
-      paddingHorizontal: 14,
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
       paddingVertical: 8,
     },
     catPillActiva: { backgroundColor: tema.primario, borderColor: tema.primario },
@@ -278,6 +344,6 @@ function crearEstilos(tema: PaletaTema) {
       padding: 10,
     },
     notaAdminTexto: { color: tema.textoPrincipal, fontSize: 13 },
-    itemFecha: { color: tema.textoApagado, fontSize: 12 },
+    itemFecha: { color: tema.textoSecundario, fontSize: 12 },
   });
 }

@@ -15,12 +15,16 @@ export function BotonFlotante({
   estilo?: StyleProp<ViewStyle>;
   icono?: 'mas' | 'venta' | 'ventaMas' | 'abono' | 'clientesMas';
 }) {
-  const { tema, sombra } = useTema();
+  const { tema, sombra, movimientoReducido } = useTema();
   const [escala] = useState(() => new Animated.Value(1));
 
-  const animar = (destino: number) => {
+  const animar = (destino: number, duracion: number) => {
+    if (movimientoReducido) {
+      escala.setValue(1);
+      return;
+    }
     Animated.timing(escala, {
-      duration: 130,
+      duration: duracion,
       easing: Easing.out(Easing.quad),
       toValue: destino,
       useNativeDriver: true,
@@ -33,28 +37,28 @@ export function BotonFlotante({
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
         onPress={onPress}
-        onPressIn={() => animar(0.92)}
-        onPressOut={() => animar(1)}
+        onPressIn={() => animar(0.96, 90)}
+        onPressOut={() => animar(1, 140)}
         style={[
           styles.boton,
           { backgroundColor: tema.primario, borderColor: tema.menta, shadowColor: tema.sombra },
-          sombra.alta,
+          sombra.media,
         ]}
       >
-        <IconoLinea color="#FFFFFF" nombre={icono} size={26} />
+        <IconoLinea color="#FFFFFF" nombre={icono} size={24} />
       </Pressable>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  contenedor: { position: 'absolute', right: 22 },
+  contenedor: { position: 'absolute', right: 20 },
   boton: {
     alignItems: 'center',
-    borderRadius: 28,
+    borderRadius: 26,
     borderWidth: 1,
-    height: 56,
+    height: 52,
     justifyContent: 'center',
-    width: 56,
+    width: 52,
   },
 });

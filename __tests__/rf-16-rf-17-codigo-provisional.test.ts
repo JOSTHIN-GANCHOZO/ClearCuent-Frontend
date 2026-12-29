@@ -21,6 +21,7 @@ const obtenerUsuario = obtenerUsuarioIdActivo as jest.MockedFunction<typeof obte
 const obtenerPerfil = obtenerPerfilSeguro as jest.MockedFunction<typeof obtenerPerfilSeguro>;
 
 const CONTADO = {
+  clienteId: CLIENTE,
   items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
   metodoPago: 'efectivo' as const,
 };

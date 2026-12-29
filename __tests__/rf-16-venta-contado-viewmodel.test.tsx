@@ -39,207 +39,145 @@ async function montar(clienteInicial?: string) {
   return vista;
 }
 
-async function completarFormulario(vista: Awaited<ReturnType<typeof montar>>) {
-  await act(() => vista.result.current.actualizarItem(0, { concepto: 'Producto', precioUnitario: 500 }));
-  await act(() => vista.result.current.setMetodoPago('efectivo'));
-}
-
-describe('RF-16 — ViewModel de venta al contado (VTA-06)', () => {
+describe('RF-16 — ViewModel de venta al contado en 3 pasos con cliente obligatorio', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     listar.mockResolvedValue([ANA]);
     conexion.mockResolvedValue(true);
     observar.mockReturnValue(() => undefined);
-    crear.mockResolvedValue({ id: 'venta', idOperacion: 'op', estadoSync: 'pendiente' });
+    crear.mockResolvedValue({ id: 'venta-1', idOperacion: 'op', estadoSync: 'pendiente' });
   });
 
   afterEach(async () => cleanup());
 
-  test('RF-16 CA1/CA2: estado inicial sin cliente, un ítem vacío, sin método y sin poder revisar', async () => {
+  test('Caso 01: sin clienteInicial inicia en Paso 1 sin selección, carrito vacío y sin método', async () => {
     const vista = await montar();
+    expect(vista.result.current.paso).toBe(1);
     expect(vista.result.current.clienteId).toBe('');
-    expect(vista.result.current.items).toHaveLength(1);
+    expect(vista.result.current.items).toHaveLength(0);
     expect(vista.result.current.metodoPago).toBeUndefined();
-    expect(vista.result.current.puedeRevisar).toBe(false);
-    expect(vista.result.current.online).toBe(true);
+    expect(vista.result.current.puedeConfirmar).toBe(false);
     expect(listar).toHaveBeenCalledWith('');
   });
 
-  test('RF-16 CA2: el cliente es opcional: seleccionar y quitar', async () => {
-    const vista = await montar();
-    expect(vista.result.current.clientes).toEqual([ANA]);
-
-    await act(() => vista.result.current.seleccionarCliente(ANA.id));
-    expect(vista.result.current.clienteId).toBe(ANA.id);
-    expect(vista.result.current.clienteNombre).toBe('Ana Cliente');
-
-    await act(() => vista.result.current.quitarCliente());
-    expect(vista.result.current.clienteId).toBe('');
-    expect(vista.result.current.clienteNombre).toBe('');
-  });
-
-  test('RF-16 CA2: la búsqueda vuelve a consultar clientes con el texto', async () => {
-    const vista = await montar();
-    listar.mockResolvedValueOnce([ANA]);
-    await act(async () => {
-      vista.result.current.buscar('Ana');
-      await Promise.resolve();
-    });
-    expect(vista.result.current.busqueda).toBe('Ana');
-    expect(listar).toHaveBeenCalledWith('Ana');
-  });
-
-  test('H-1: el cliente inicial se preselecciona y resuelve su nombre', async () => {
+  test('Caso 05: con clienteInicial inicia directo en Paso 2 (Productos) con cliente elegido', async () => {
     const vista = await montar(ANA.id);
+    expect(vista.result.current.paso).toBe(2);
     expect(vista.result.current.clienteId).toBe(ANA.id);
-    expect(vista.result.current.clienteNombre).toBe('Ana Cliente');
   });
 
-  test('B-3: elegir efectivo limpia la referencia y no la incluye en los datos', async () => {
-    const vista = await montar();
-    await completarFormulario(vista);
+  test('Caso 10: calculadora de efectivo ($2,50 con vacío, $2,00, $2,50 y $5,00) y Exacto', async () => {
+    const vista = await montar(ANA.id);
+    await act(() => {
+      vista.result.current.agregarItem({ concepto: 'Colonia', cantidad: 1, precioUnitario: 250 });
+      vista.result.current.setMetodoPago('efectivo');
+    });
 
-    await act(() => vista.result.current.setMetodoPago('transferencia'));
-    await act(() => vista.result.current.setReferencia('REF-9'));
-    expect(vista.result.current.referencia).toBe('REF-9');
+    expect(vista.result.current.efectivoListo).toBe(false);
+    expect(vista.result.current.puedeConfirmar).toBe(false);
+
+    await act(() => vista.result.current.cambiarDineroRecibido(200));
+    expect(vista.result.current.faltanteEfectivo).toBe(50);
+    expect(vista.result.current.efectivoListo).toBe(false);
+
+    await act(() => vista.result.current.aplicarMontoExacto());
+    expect(vista.result.current.dineroRecibido).toBe(250);
+    expect(vista.result.current.cambioEfectivo).toBe(0);
+    expect(vista.result.current.efectivoListo).toBe(true);
+    expect(vista.result.current.usoExacto).toBe(true);
+
+    // Si sube el total, Exacto se desmarca y exige reconfirmar
+    await act(() => vista.result.current.actualizarItem(0, { cantidad: 2 }));
+    expect(vista.result.current.total).toBe(500);
+    expect(vista.result.current.usoExacto).toBe(false);
+    expect(vista.result.current.efectivoListo).toBe(false);
+
+    // Con $10,00 recibidos para $5,00 -> cambio $5,00, pero pago guardado = total ($5,00)
+    await act(() => vista.result.current.cambiarDineroRecibido(1000));
+    expect(vista.result.current.cambioEfectivo).toBe(500);
+    expect(vista.result.current.puedeConfirmar).toBe(true);
+
+    await act(async () => {
+      await vista.result.current.confirmar();
+    });
+    expect(crear).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clienteId: ANA.id,
+        metodoPago: 'efectivo',
+        items: [expect.objectContaining({ concepto: 'Colonia', cantidad: 2, precioUnitario: 250 })],
+      }),
+    );
+  });
+
+  test('Caso 11: cambiar de transferencia a efectivo limpia referencia y comprobante', async () => {
+    const vista = await montar(ANA.id);
+    await act(() => {
+      vista.result.current.agregarItem({ concepto: 'Colonia', cantidad: 1, precioUnitario: 250 });
+      vista.result.current.setMetodoPago('transferencia');
+      vista.result.current.setReferencia('REF-777');
+      vista.result.current.setComprobanteUri('file://pago.jpg');
+    });
 
     await act(() => vista.result.current.setMetodoPago('efectivo'));
     expect(vista.result.current.referencia).toBe('');
-    expect(vista.result.current.datos.referencia).toBeUndefined();
-
-    await act(async () => {
-      await vista.result.current.confirmar();
-    });
-    const enviado = crear.mock.calls[0]![0];
-    expect(enviado.metodoPago).toBe('efectivo');
-    expect(enviado.referencia).toBeUndefined();
+    expect(vista.result.current.comprobanteUri).toBeNull();
   });
 
-  test('RF-15 CA1: agregar, editar y quitar ítems recalcula el total', async () => {
-    const vista = await montar();
-
-    await act(() => vista.result.current.agregarItem());
-    expect(vista.result.current.items).toHaveLength(2);
-
-    await act(() => vista.result.current.actualizarItem(0, { concepto: 'Producto', precioUnitario: 500 }));
-    await act(() => vista.result.current.actualizarItem(1, { concepto: 'Otro', cantidad: 2, precioUnitario: 300 }));
-    expect(vista.result.current.total).toBe(1100);
-
-    await act(() => vista.result.current.quitarItem(0));
-    expect(vista.result.current.items).toHaveLength(1);
-    expect(vista.result.current.items[0]!.concepto).toBe('Otro');
-    expect(vista.result.current.total).toBe(600);
-  });
-
-  test('RF-16 CA1: el método de pago es obligatorio para revisar', async () => {
-    const vista = await montar();
-    await act(() => vista.result.current.actualizarItem(0, { concepto: 'Producto', precioUnitario: 500 }));
-    expect(vista.result.current.puedeRevisar).toBe(false);
-
-    await act(() => vista.result.current.setMetodoPago('efectivo'));
-    expect(vista.result.current.puedeRevisar).toBe(true);
-  });
-
-  test('RF-15 CA2: un ítem inválido deja el total en 0 y no permite revisar', async () => {
-    const vista = await montar();
-    await act(() => vista.result.current.actualizarItem(0, { concepto: 'Producto', precioUnitario: 0 }));
-    await act(() => vista.result.current.setMetodoPago('efectivo'));
-    expect(vista.result.current.total).toBe(0);
-    expect(vista.result.current.puedeRevisar).toBe(false);
-  });
-
-  test('RF-16 CA3: la referencia es opcional y se normaliza con trim en los datos', async () => {
-    const vista = await montar();
-    await completarFormulario(vista);
-    await act(() => vista.result.current.setMetodoPago('transferencia'));
-    expect(vista.result.current.puedeRevisar).toBe(true);
-
-    await act(() => vista.result.current.setReferencia('  REF-9  '));
-    expect(vista.result.current.datos.referencia).toBe('REF-9');
-  });
-
-  test('RF-16 CA4: confirmar llama a crearVentaContadoLocal y marca éxito', async () => {
-    const vista = await montar();
-    await completarFormulario(vista);
-    await act(async () => {
-      await vista.result.current.confirmar();
+  test('Caso 12: editar desde Cobro -> cancelar restaura snapshot; guardar vuelve a Cobro', async () => {
+    const vista = await montar(ANA.id);
+    await act(() => {
+      vista.result.current.setPaso(3);
+      vista.result.current.agregarItem({ concepto: 'Colonia', cantidad: 1, precioUnitario: 250 });
     });
 
-    expect(crear).toHaveBeenCalledTimes(1);
-    const enviado = crear.mock.calls[0]![0];
-    expect(enviado).toEqual(expect.objectContaining({ metodoPago: 'efectivo' }));
-    expect(enviado.clienteId).toBeUndefined();
-    expect(vista.result.current.resultado).toBe('exito');
-    expect(vista.result.current.guardando).toBe(false);
+    await act(() => vista.result.current.iniciarEdicionDesdeRevision(2));
+    await act(() => vista.result.current.agregarItem({ concepto: 'Extra', cantidad: 1, precioUnitario: 100 }));
+    await act(() => vista.result.current.cancelarEdicionDesdeRevision());
+
+    expect(vista.result.current.paso).toBe(3);
+    expect(vista.result.current.total).toBe(250);
+
+    await act(() => vista.result.current.iniciarEdicionDesdeRevision(2));
+    await act(() => vista.result.current.agregarItem({ concepto: 'Extra', cantidad: 1, precioUnitario: 100 }));
+    await act(() => vista.result.current.guardarEdicionDesdeRevision());
+
+    expect(vista.result.current.paso).toBe(3);
+    expect(vista.result.current.total).toBe(350);
   });
 
-  test('RF-16 CA4: un doble toque no registra dos veces', async () => {
-    const vista = await montar();
-    await completarFormulario(vista);
-
-    let resolver!: (valor: unknown) => void;
-    crear.mockReturnValueOnce(
-      new Promise<unknown>((res) => {
-        resolver = res;
-      }) as never,
+  test('Caso 14: doble toque rápido en confirmar ejecuta una sola venta y reiniciarNuevaVenta limpia todo', async () => {
+    let resolver!: (v: { id: string; idOperacion: string; estadoSync: 'pendiente' }) => void;
+    crear.mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolver = res;
+        }),
     );
 
-    await act(async () => {
-      void vista.result.current.confirmar();
-      void vista.result.current.confirmar();
+    const vista = await montar(ANA.id);
+    await act(() => {
+      vista.result.current.agregarItem({ concepto: 'Colonia', cantidad: 1, precioUnitario: 250 });
+      vista.result.current.setMetodoPago('efectivo');
     });
-    expect(crear).toHaveBeenCalledTimes(1);
-    expect(vista.result.current.guardando).toBe(true);
+    await act(() => {
+      vista.result.current.aplicarMontoExacto();
+    });
 
     await act(async () => {
-      resolver({ id: 'venta', idOperacion: 'op', estadoSync: 'pendiente' });
+      const p1 = vista.result.current.confirmar();
+      const p2 = vista.result.current.confirmar();
+      resolver({ id: 'v-99', idOperacion: 'op-99', estadoSync: 'pendiente' });
+      await Promise.all([p1, p2]);
     });
-    expect(vista.result.current.guardando).toBe(false);
-    expect(vista.result.current.resultado).toBe('exito');
-  });
 
-  test('RF-16: sin conexión se marca offline y el guardado local sigue funcionando', async () => {
-    conexion.mockResolvedValue(false);
-    const vista = await montar();
-    expect(vista.result.current.online).toBe(false);
-
-    await completarFormulario(vista);
-    await act(async () => {
-      await vista.result.current.confirmar();
-    });
     expect(crear).toHaveBeenCalledTimes(1);
     expect(vista.result.current.resultado).toBe('exito');
-  });
+    expect(vista.result.current.ventaRegistrada?.id).toBe('v-99');
 
-  test('RF-16: un error conserva los datos y permite reintentar', async () => {
-    const vista = await montar();
-    await completarFormulario(vista);
-    crear.mockRejectedValueOnce(new Error('sqlite'));
-
-    await act(async () => {
-      await vista.result.current.confirmar();
-    });
-    expect(vista.result.current.resultado).toBe('error');
-    expect(vista.result.current.items[0]!.concepto).toBe('Producto');
-
-    await act(async () => {
-      await vista.result.current.confirmar();
-    });
-    expect(crear).toHaveBeenCalledTimes(2);
-    expect(vista.result.current.resultado).toBe('exito');
-  });
-
-  test('RF-16: revisar exige datos válidos y volver a editar cierra el resumen', async () => {
-    const vista = await montar();
-    await act(() => vista.result.current.irAResumen());
-    expect(vista.result.current.mostrarResumen).toBe(false);
-
-    await completarFormulario(vista);
-    await act(() => vista.result.current.irAResumen());
-    expect(vista.result.current.mostrarResumen).toBe(true);
-
-    await act(() => vista.result.current.volverAEditar());
-    expect(vista.result.current.mostrarResumen).toBe(false);
+    await act(() => vista.result.current.reiniciarNuevaVenta());
+    expect(vista.result.current.paso).toBe(1);
+    expect(vista.result.current.clienteId).toBe('');
+    expect(vista.result.current.items).toHaveLength(0);
     expect(vista.result.current.resultado).toBeNull();
   });
 });

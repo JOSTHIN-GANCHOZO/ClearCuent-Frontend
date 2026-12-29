@@ -5,11 +5,11 @@ import {
   itemVentaSchema,
 } from '@/features/ventas/schemas/ventaCredito.schema';
 
-// RF-16 CA1/CA2/CA5: el método de pago es obligatorio, el cliente es opcional y solo se
-// admiten efectivo y transferencia. La referencia del comprobante es opcional (RF-16 CA3).
+// RF-16 CA1/CA2/CA5: toda venta nueva al contado exige un cliente registrado y método de pago
+// (efectivo o transferencia). La referencia y foto del comprobante son opcionales (RF-16 CA3).
 export const ventaContadoSchema = z
   .object({
-    clienteId: z.string().uuid().optional(),
+    clienteId: z.string().uuid('Selecciona un cliente para continuar.'),
     items: z.array(itemVentaSchema).min(1),
     metodoPago: z.enum(['efectivo', 'transferencia']),
     referencia: z.string().trim().max(120).optional(),

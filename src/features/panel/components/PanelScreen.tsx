@@ -104,7 +104,7 @@ function TarjetaIndicador({
           {noDisponible ? 'No disponible' : formatearDinero(valor)}
         </Text>
         {detalle ? (
-          <Text numberOfLines={1} style={estilos.tarjetaDetalle}>
+          <Text numberOfLines={2} style={estilos.tarjetaDetalle}>
             {detalle}
           </Text>
         ) : null}
@@ -202,30 +202,48 @@ export function PanelScreen() {
   const [saludoProgreso] = useState(() => new Animated.Value(1));
   const saludoVisibleRef = useRef(true);
   const ultimoScrollYRef = useRef(0);
+  const saludoAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const bloqueoScrollHastaRef = useRef(0);
 
   const animarSaludo = useCallback(
     (visible: boolean) => {
       if (saludoVisibleRef.current === visible) return;
       saludoVisibleRef.current = visible;
-      Animated.timing(saludoProgreso, {
+      bloqueoScrollHastaRef.current = Date.now() + 260;
+      saludoAnimRef.current?.stop();
+      const anim = Animated.timing(saludoProgreso, {
         toValue: visible ? 1 : 0,
         duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: false,
-      }).start();
+      });
+      saludoAnimRef.current = anim;
+      anim.start();
     },
     [saludoProgreso],
   );
 
   const manejarScrollPanel = useCallback(
     (evento: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = evento.nativeEvent.contentOffset.y;
+      const { contentOffset, contentSize, layoutMeasurement } = evento.nativeEvent;
+      const y = contentOffset.y;
       const delta = y - ultimoScrollYRef.current;
       ultimoScrollYRef.current = y;
-      if (y <= 10 || delta < -8) {
+      if (Date.now() < bloqueoScrollHastaRef.current) return;
+      const maxScroll = contentSize.height - layoutMeasurement.height;
+      if (y <= 8 || delta < -14) {
         animarSaludo(true);
-      } else if (y > 24 && delta > 6) {
+      } else if (maxScroll > 110 && y > 36 && delta > 8) {
         animarSaludo(false);
+      }
+    },
+    [animarSaludo],
+  );
+
+  const verificarTopeScroll = useCallback(
+    (evento: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (evento.nativeEvent.contentOffset.y <= 8) {
+        animarSaludo(true);
       }
     },
     [animarSaludo],
@@ -388,8 +406,10 @@ export function PanelScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={[estilos.contenido, { paddingBottom: Math.max(28, altura + 24) }]}
+        contentContainerStyle={[estilos.contenido, { paddingBottom: Math.max(32, altura + 28) }]}
+        onMomentumScrollEnd={verificarTopeScroll}
         onScroll={manejarScrollPanel}
+        onScrollEndDrag={verificarTopeScroll}
         refreshControl={
           <RefreshControl
             onRefresh={() => void vm.sincronizar()}
@@ -740,14 +760,14 @@ function crearEstilos(tema: PaletaTema) {
     avatarTexto: { color: tema.primario, fontSize: 12, fontWeight: '800' },
     saludo: {
       color: tema.textoPrincipal,
-      fontSize: 30,
+      fontSize: 28,
       fontWeight: '800',
-      letterSpacing: -0.9,
-      lineHeight: 36,
+      letterSpacing: -0.8,
+      lineHeight: 34,
     },
     negocioFila: { alignItems: 'center', flexDirection: 'row', gap: 4, marginTop: 2 },
     negocioTexto: { color: tema.textoSecundario, ...tipografia.apoyo },
-    periodos: { gap: espaciado.sm, paddingVertical: 2, marginTop: espaciado.lg },
+    periodos: { gap: espaciado.sm, marginTop: espaciado.lg, paddingRight: espaciado.xl, paddingVertical: 2 },
     chip: {
       borderRadius: radios.pill,
       borderWidth: 1,

@@ -296,14 +296,17 @@ export function ClientesScreen() {
                   style={({ pressed }) => [
                     estilos.tarjeta,
                     { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
-                    pressed && { backgroundColor: tema.superficieSecundaria },
+                    pressed && {
+                      backgroundColor: tema.superficieSecundaria,
+                      transform: [{ scale: 0.99 }],
+                    },
                   ]}
                 >
                   <View style={[estilos.avatar, { backgroundColor: tema.exitoFondo }]}>
                     <Text style={[estilos.avatarTexto, { color: tema.primario }]}>{inicialesNombre(item.nombre)}</Text>
                   </View>
                   <View style={estilos.datos}>
-                    <Text numberOfLines={1} style={[estilos.nombre, { color: tema.textoPrincipal }]}>{item.nombre}</Text>
+                    <Text numberOfLines={2} style={[estilos.nombre, { color: tema.textoPrincipal }]}>{item.nombre}</Text>
                     <View style={estilos.telefonoFila}>
                       <IconoLinea color={tema.textoSecundario} nombre="telefono" size={13} />
                       <Text numberOfLines={1} style={[estilos.telefono, { color: tema.textoSecundario }]}>{item.telefono}</Text>
@@ -325,7 +328,13 @@ export function ClientesScreen() {
                     </View>
                   </View>
                   <View style={estilos.derecha}>
-                    <Text numberOfLines={1} style={[estilos.monto, { color: conDeuda ? tema.primarioFuerte : tema.textoPrincipal }]}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        estilos.monto,
+                        { color: conDeuda ? tema.primarioFuerte : tema.textoSecundario },
+                      ]}
+                    >
                       {formatearDinero(item.saldoPendiente)}
                     </Text>
                     <Text style={[estilos.actividad, { color: tema.textoSecundario }]}>{etiquetaActividad(item.ultimaActividad)}</Text>
@@ -454,7 +463,12 @@ function crearEstilos(tema: PaletaTema) {
       paddingHorizontal: espaciado.xxl,
     },
     botonTexto: { color: '#FFFFFF', ...tipografia.cuerpo, fontWeight: '700' },
-    lista: { gap: espaciado.sm, paddingBottom: 8, paddingHorizontal: espaciado.xl, paddingTop: 14 },
+    lista: {
+      gap: espaciado.sm,
+      paddingBottom: 96,
+      paddingHorizontal: espaciado.xl,
+      paddingTop: 14,
+    },
     listaVacia: { flexGrow: 1 },
     listaBusqueda: { paddingBottom: 16, paddingTop: 10 },
     listaContenedor: { flex: 1 },
@@ -469,20 +483,20 @@ function crearEstilos(tema: PaletaTema) {
     avatar: {
       alignItems: 'center',
       borderRadius: 999,
-      height: 46,
+      height: 42,
       justifyContent: 'center',
-      width: 46,
+      width: 42,
     },
-    avatarTexto: { fontSize: 15, fontWeight: '800' },
+    avatarTexto: { fontSize: 14, fontWeight: '800' },
     datos: { flex: 1 },
     nombre: { ...tipografia.cuerpoGrande, fontWeight: '800' },
     telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 5, marginTop: 2 },
     telefono: { flex: 1, ...tipografia.cuerpo },
     etiquetasFila: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-    badge: { borderRadius: radios.pill, paddingHorizontal: 8, paddingVertical: 2 },
+    badge: { borderRadius: radios.pill, paddingHorizontal: 8, paddingVertical: 1.5 },
     badgeTexto: { fontSize: 11, fontWeight: '700' },
     sync: { fontSize: 11, fontWeight: '600' },
-    derecha: { alignItems: 'flex-end', maxWidth: 96 },
+    derecha: { alignItems: 'flex-end', flexShrink: 0, maxWidth: 124 },
     monto: { ...tipografia.cuerpo, fontWeight: '800' },
     actividad: { fontSize: 11, marginTop: 3, textAlign: 'right' },
   });

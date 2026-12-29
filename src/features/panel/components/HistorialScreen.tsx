@@ -49,6 +49,31 @@ function estadoMovimiento(movimiento: MovimientoHistorial): string {
   return ESTADOS_VENTA[movimiento.estado as keyof typeof ESTADOS_VENTA]?.texto ?? movimiento.estado;
 }
 
+function coloresEstadoMovimiento(
+  movimiento: MovimientoHistorial,
+  tema: PaletaTema,
+): { fondo: string; texto: string } {
+  if (movimiento.esAnulado) {
+    return { fondo: tema.superficieSecundaria, texto: tema.textoSecundario };
+  }
+  if (movimiento.tipo === 'abono') {
+    return { fondo: tema.exitoFondo, texto: tema.primario };
+  }
+  if (movimiento.estado === 'pendiente') {
+    return { fondo: tema.advertenciaFondo, texto: tema.advertencia };
+  }
+  if (movimiento.estado === 'vencida') {
+    return { fondo: tema.errorFondo, texto: tema.error };
+  }
+  if (movimiento.estado === 'abonada') {
+    return { fondo: tema.informacionFondo, texto: tema.informacion };
+  }
+  if (movimiento.estado === 'pagada') {
+    return { fondo: tema.exitoFondo, texto: tema.exito };
+  }
+  return { fondo: tema.exitoFondo, texto: tema.primario };
+}
+
 function FilaMovimiento({
   movimiento,
   estilos,
@@ -58,20 +83,21 @@ function FilaMovimiento({
 }) {
   const { tema } = useTema();
   const esVenta = movimiento.tipo === 'venta';
+  const coloresEstado = coloresEstadoMovimiento(movimiento, tema);
   const abrir = () => {
     empujarRutaUnica(router, 
       esVenta ? (`/ventas/${movimiento.ventaId}` as never) : (`/abonos/${movimiento.ventaId}` as never),
     );
   };
   return (
-    <View style={[estilos.movimiento, { backgroundColor: tema.superficieElevada, borderColor: tema.borde }]}>
+    <View style={[estilos.movimiento, { backgroundColor: tema.superficieElevada, borderColor: tema.bordeSuave }]}>
       <Pressable
         accessibilityLabel={`${esVenta ? 'Venta' : 'Abono'} de ${movimiento.clienteNombre}, ${formatearFechaVisible(movimiento.fecha)}, ${formatearDinero(movimiento.importe)}, ${estadoMovimiento(movimiento)}`}
         accessibilityRole="button"
         onPress={abrir}
         style={({ pressed }) => [
           estilos.movPrincipal,
-          pressed && { backgroundColor: tema.superficieSecundaria },
+          pressed && { backgroundColor: tema.superficieSecundaria, transform: [{ scale: 0.99 }] },
         ]}
       >
         <View
@@ -97,20 +123,20 @@ function FilaMovimiento({
             <View
               style={[
                 estilos.estadoChip,
-                { backgroundColor: movimiento.esAnulado ? tema.superficieSecundaria : tema.exitoFondo },
+                { backgroundColor: coloresEstado.fondo },
               ]}
             >
               <Text
                 style={[
                   estilos.estadoChipTexto,
-                  { color: movimiento.esAnulado ? tema.textoSecundario : tema.primario },
+                  { color: coloresEstado.texto },
                 ]}
               >
                 {estadoMovimiento(movimiento)}
               </Text>
             </View>
             {movimiento.codigoComprobante || movimiento.codigoProvisional ? (
-              <Text style={[estilos.codigoTexto, { color: tema.textoApagado }]}>
+              <Text style={[estilos.codigoTexto, { color: tema.textoSecundario }]}>
                 {movimiento.codigoComprobante ?? movimiento.codigoProvisional}
               </Text>
             ) : null}
@@ -140,7 +166,7 @@ function FilaMovimiento({
           onPress={() => empujarRutaUnica(router, `/ventas/${movimiento.ventaId}/comprobante` as never)}
           style={({ pressed }) => [
             estilos.comprobante,
-            { borderTopColor: tema.borde },
+            { borderTopColor: tema.bordeSuave },
             pressed && { backgroundColor: tema.superficieSecundaria },
           ]}
         >
@@ -348,12 +374,12 @@ function crearEstilos(tema: PaletaTema) {
     volverPresionado: { opacity: 0.72 },
     volverIcono: { transform: [{ rotate: '180deg' }] },
     volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
-    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, marginTop: 2 },
+    tituloGrupo: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, marginTop: espaciado.sm },
     tituloTexto: { flex: 1 },
     titulo: { color: tema.textoPrincipal, ...tipografia.tituloGrande, fontWeight: '800', letterSpacing: -0.6 },
     subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
     contenido: { paddingBottom: espaciado.xxhuge, paddingHorizontal: espaciado.xl, paddingTop: espaciado.lg },
-    filtros: { gap: espaciado.sm, paddingRight: espaciado.sm },
+    filtros: { gap: espaciado.sm, paddingRight: espaciado.xl },
     chip: {
       borderRadius: radios.pill,
       borderWidth: 1,
@@ -431,6 +457,7 @@ function crearEstilos(tema: PaletaTema) {
       gap: 6,
       minHeight: 44,
       paddingHorizontal: 14,
+      paddingVertical: 10,
     },
     comprobanteTexto: { ...tipografia.cuerpo, fontWeight: '700' },
   });

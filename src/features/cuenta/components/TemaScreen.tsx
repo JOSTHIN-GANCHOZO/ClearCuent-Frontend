@@ -1,9 +1,10 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { formatearDinero } from '@/shared/dinero';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { EncabezadoPantalla } from '@/shared/components/ui/Encabezado';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { Tarjeta } from '@/shared/components/ui/Tarjeta';
 import { useTema } from '@/shared/theme/TemaContext';
@@ -16,13 +17,57 @@ const OPCIONES: { clave: PreferenciaTema; titulo: string; detalle: string; icono
 ];
 
 export function TemaScreen() {
-  const { modo, modoResuelto, tema, cambiarModo } = useTema();
+  const { modo, modoResuelto, tema, cambiarModo, movimientoReducido } = useTema();
+  const [opacidadTransicion] = useState(() => new Animated.Value(1));
+  const modoPrevioRef = useRef(modoResuelto);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (modoPrevioRef.current === modoResuelto) return;
+    modoPrevioRef.current = modoResuelto;
+    animRef.current?.stop();
+    if (movimientoReducido) {
+      opacidadTransicion.setValue(1);
+      return;
+    }
+    opacidadTransicion.setValue(0.92);
+    const anim = Animated.timing(opacidadTransicion, {
+      toValue: 1,
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animRef.current = anim;
+    anim.start();
+    return () => anim.stop();
+  }, [modoResuelto, movimientoReducido, opacidadTransicion]);
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={[styles.seguro, { backgroundColor: tema.fondo }]}>
       <Halos />
       <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
-        <EncabezadoPantalla subtitulo="Elige cómo quieres ver ClearCuent." titulo="Apariencia" />
+        <Animated.View style={{ opacity: opacidadTransicion }}>
+          <Pressable
+            accessibilityLabel="Volver a perfil"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={({ pressed }) => [
+              styles.volver,
+              { backgroundColor: tema.superficieElevada, borderColor: tema.borde },
+              pressed && styles.volverPresionado,
+            ]}
+          >
+            <View style={styles.volverIcono}>
+              <IconoLinea color={tema.primario} nombre="chevron" size={17} />
+            </View>
+            <Text style={[styles.volverTexto, { color: tema.primario }]}>Perfil</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={[styles.titulo, { color: tema.textoPrincipal }]}>
+            Apariencia
+          </Text>
+          <Text style={[styles.subtitulo, { color: tema.textoSecundario }]}>
+            Elige cómo quieres ver ClearCuent.
+          </Text>
 
         <Tarjeta estilo={styles.preview}>
           <View style={styles.previewFila}>
@@ -63,7 +108,6 @@ export function TemaScreen() {
                   {
                     backgroundColor: tema.superficieElevada,
                     borderColor: activa ? tema.primario : tema.borde,
-                    borderWidth: activa ? 1.5 : 1,
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
@@ -96,6 +140,7 @@ export function TemaScreen() {
             );
           })}
         </View>
+        </Animated.View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -103,8 +148,24 @@ export function TemaScreen() {
 
 const styles = StyleSheet.create({
   seguro: { flex: 1 },
-  contenido: { paddingHorizontal: espaciado.lg, paddingTop: espaciado.md, paddingBottom: espaciado.xxhuge },
-  preview: { marginTop: espaciado.xl },
+  contenido: { paddingHorizontal: espaciado.lg, paddingTop: espaciado.sm, paddingBottom: espaciado.xxhuge },
+  volver: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: radios.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 4,
+    marginBottom: espaciado.sm,
+    minHeight: 44,
+    paddingHorizontal: 12,
+  },
+  volverPresionado: { opacity: 0.72 },
+  volverIcono: { transform: [{ rotate: '180deg' }] },
+  volverTexto: { ...tipografia.cuerpo, fontWeight: '700' },
+  titulo: { ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
+  subtitulo: { ...tipografia.apoyo, marginTop: 4 },
+  preview: { marginTop: espaciado.lg },
   previewFila: { alignItems: 'center', flexDirection: 'row' },
   previewIcono: {
     alignItems: 'center',
@@ -123,6 +184,7 @@ const styles = StyleSheet.create({
   opcion: {
     alignItems: 'center',
     borderRadius: radios.xl,
+    borderWidth: 1.5,
     flexDirection: 'row',
     padding: espaciado.lg,
   },

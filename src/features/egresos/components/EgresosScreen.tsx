@@ -303,11 +303,11 @@ export function EgresosScreen() {
                 s.tarjeta,
                 {
                   backgroundColor: tema.superficieElevada,
-                  borderColor: tema.borde,
+                  borderColor: tema.bordeSuave,
                   shadowColor: tema.sombra,
                 },
                 sombra.suave,
-                pressed && { backgroundColor: tema.superficieSecundaria },
+                pressed && { backgroundColor: tema.superficieSecundaria, transform: [{ scale: 0.99 }] },
               ]}
             >
               <View style={s.tarjetaFila}>
@@ -402,9 +402,9 @@ function crearEstilos(tema: PaletaTema) {
     heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700' },
     heroMonto: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 4 },
     heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 6 },
-    filtrosBloque: { gap: espaciado.sm, marginBottom: espaciado.lg },
+    filtrosBloque: { gap: espaciado.xs, marginBottom: espaciado.md },
     chipsFila: { flexDirection: 'row', gap: espaciado.sm },
-    chipsScroll: { gap: espaciado.sm },
+    chipsScroll: { gap: espaciado.sm, paddingRight: espaciado.xxl },
     filtroChip: {
       alignItems: 'center',
       borderRadius: radios.pill,
@@ -446,7 +446,7 @@ function crearEstilos(tema: PaletaTema) {
     tarjetaDerecha: { alignItems: 'flex-end', gap: 4 },
     monto: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '800' },
     montoAnulado: { color: tema.textoSecundario, textDecorationLine: 'line-through' },
-    chip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 3 },
-    chipTexto: { fontSize: 11, fontWeight: '700' },
+    chip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    chipTexto: { fontSize: 11, fontWeight: '800' },
   });
 }

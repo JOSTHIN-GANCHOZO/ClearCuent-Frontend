@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { router } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
   findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
@@ -12,6 +14,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -53,11 +56,14 @@ const MAXIMOS = { banco: 120, tipoCuenta: 50, numeroCuenta: 80, titular: 160 } a
 // Solo online; la lista se lee de la copia local para los comprobantes.
 export function DatosCobroScreen() {
   const vm = useCuentasCobroViewModel();
-  const { tema } = useTema();
+  const { tema, modoResuelto } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [modal, setModal] = useState<
     { modo: 'crear' } | { modo: 'editar'; cuenta: CuentaCobroLocal } | null
   >(null);
+  const [recienCreadaId, setRecienCreadaId] = useState<string | null>(null);
+  const idsPreviosRef = useRef<Set<string>>(new Set(vm.cuentas.map((c) => c.id)));
+  const esperandoNuevaRef = useRef(false);
 
   const alcanceMaximo = vm.cuentas.length >= 5;
   const deshabilitadoGestion = vm.sinConexion || vm.guardando;
@@ -82,6 +88,11 @@ export function DatosCobroScreen() {
 
   const guardar = useCallback(
     async (datos: DatosCuentaCobro) => {
+      const esCrear = modal?.modo === 'crear';
+      if (esCrear) {
+        idsPreviosRef.current = new Set(vm.cuentas.map((c) => c.id));
+        esperandoNuevaRef.current = true;
+      }
       const exito =
         modal?.modo === 'editar'
           ? await vm.editar(modal.cuenta, datos)
@@ -89,10 +100,25 @@ export function DatosCobroScreen() {
       if (exito) {
         Keyboard.dismiss();
         setModal(null);
+      } else if (esCrear) {
+        esperandoNuevaRef.current = false;
       }
     },
     [modal, vm],
   );
+
+  useEffect(() => {
+    if (!esperandoNuevaRef.current) {
+      idsPreviosRef.current = new Set(vm.cuentas.map((c) => c.id));
+      return;
+    }
+    const nueva = vm.cuentas.find((c) => !idsPreviosRef.current.has(c.id));
+    if (nueva) {
+      esperandoNuevaRef.current = false;
+      idsPreviosRef.current = new Set(vm.cuentas.map((c) => c.id));
+      setRecienCreadaId(nueva.id);
+    }
+  }, [vm.cuentas]);
 
   const confirmarEliminar = useCallback(
     (cuenta: CuentaCobroLocal) => {
@@ -114,6 +140,7 @@ export function DatosCobroScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.seguro}>
+      <StatusBar barStyle={modoResuelto === 'oscuro' ? 'light-content' : 'dark-content'} />
       <Halos />
       <View style={styles.encabezado}>
         <Pressable
@@ -204,6 +231,7 @@ export function DatosCobroScreen() {
               <TarjetaCuenta
                 cuenta={cuenta}
                 deshabilitado={deshabilitadoGestion}
+                esNueva={cuenta.id === recienCreadaId}
                 estilos={styles}
                 key={cuenta.id}
                 onEditar={() => setModal({ modo: 'editar', cuenta })}
@@ -255,35 +283,67 @@ export function DatosCobroScreen() {
 function TarjetaCuenta({
   cuenta,
   deshabilitado,
+  esNueva = false,
   onEditar,
   onEliminar,
   estilos,
 }: {
   cuenta: CuentaCobroLocal;
   deshabilitado: boolean;
+  esNueva?: boolean;
   onEditar: () => void;
   onEliminar: () => void;
   estilos: EstilosDatosCobro;
 }) {
-  const { tema } = useTema();
+  const { tema, movimientoReducido } = useTema();
+  const [progreso] = useState(() => new Animated.Value(esNueva && !movimientoReducido ? 0 : 1));
+
+  useEffect(() => {
+    if (!esNueva || movimientoReducido) {
+      progreso.setValue(1);
+      return;
+    }
+    Animated.timing(progreso, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [esNueva, movimientoReducido, progreso]);
+
   return (
-    <View style={estilos.tarjeta}>
+    <Animated.View
+      style={[
+        estilos.tarjeta,
+        {
+          opacity: progreso,
+          transform: [
+            {
+              translateY: progreso.interpolate({
+                inputRange: [0, 1],
+                outputRange: [8, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
       <View style={estilos.tarjetaCabecera}>
         <View style={estilos.tarjetaIcono}>
           <IconoLinea color={tema.primario} nombre="wallet" size={20} />
         </View>
         <View style={estilos.tarjetaTituloTexto}>
-          <Text style={estilos.tarjetaBanco}>{cuenta.banco}</Text>
+          <Text numberOfLines={2} style={estilos.tarjetaBanco}>{cuenta.banco}</Text>
           <Text style={estilos.tarjetaTipo}>{cuenta.tipoCuenta}</Text>
         </View>
       </View>
       <View style={estilos.tarjetaDato}>
         <Text style={estilos.tarjetaEtiqueta}>Número de cuenta</Text>
-        <Text style={estilos.tarjetaValor}>{cuenta.numeroCuenta}</Text>
+        <Text style={[estilos.tarjetaValor, estilos.tarjetaNumeroCuenta]}>{cuenta.numeroCuenta}</Text>
       </View>
       <View style={estilos.tarjetaDato}>
         <Text style={estilos.tarjetaEtiqueta}>Titular</Text>
-        <Text style={estilos.tarjetaValor}>{cuenta.titular}</Text>
+        <Text numberOfLines={2} style={estilos.tarjetaValor}>{cuenta.titular}</Text>
       </View>
       <View style={estilos.tarjetaAcciones}>
         <Pressable
@@ -309,7 +369,7 @@ function TarjetaCuenta({
           </Text>
         </Pressable>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -696,17 +756,18 @@ function crearEstilos(tema: PaletaTema) {
     tarjetaTituloTexto: { flex: 1 },
     tarjetaBanco: { color: tema.textoPrincipal, fontSize: 17, fontWeight: '800' },
     tarjetaTipo: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
-    tarjetaDato: { marginTop: espaciado.md },
+    tarjetaDato: { marginTop: espaciado.sm },
     tarjetaEtiqueta: { color: tema.textoSecundario, fontSize: 12, fontWeight: '700' },
     tarjetaValor: { color: tema.textoPrincipal, fontSize: 15, marginTop: 2 },
+    tarjetaNumeroCuenta: { fontWeight: '700' },
     tarjetaAcciones: {
       borderTopColor: tema.bordeSuave,
       borderTopWidth: 1,
       flexDirection: 'row',
       gap: espaciado.sm,
       justifyContent: 'flex-end',
-      marginTop: 14,
-      paddingTop: 12,
+      marginTop: 10,
+      paddingTop: 8,
     },
     accionBoton: { justifyContent: 'center', minHeight: 44, paddingHorizontal: espaciado.md },
     accionPresionada: { backgroundColor: tema.superficieSecundaria, borderRadius: 10 },

@@ -1,6 +1,9 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -41,13 +44,41 @@ const ETIQUETA_ESTADO_REC = {
 // RF-34 / RF-42 / RF-43: centro de recordatorios accesible desde la campanita.
 export function RecordatoriosCentroScreen() {
   const vm = useRecordatoriosCentroViewModel();
-  const { tema, sombra } = useTema();
+  const { tema, sombra, movimientoReducido } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
   const [pestana, setPestana] = useState<PestanaCentro>('pendientes');
   const [cuotaSeleccionada, setCuotaSeleccionada] = useState<CuotaAtencion | null>(null);
+  const [refrescoManual, setRefrescoManual] = useState(false);
+  const [opacidadResultado] = useState(() => new Animated.Value(1));
+  const cargaPreviaRef = useRef(vm.cargando);
+  const animRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const totalPendientes =
     vm.cuotas.vencidas.length + vm.cuotas.hoy.length + vm.cuotas.proximas.length;
+  const sinDatosPrevios = totalPendientes === 0 && vm.historial.length === 0;
+  const cargaInicial = vm.cargando && sinDatosPrevios;
+
+  useEffect(() => {
+    const terminoCarga = cargaPreviaRef.current && !vm.cargando;
+    cargaPreviaRef.current = vm.cargando;
+    if (!terminoCarga && !vm.cargando) return;
+    if (vm.cargando) return;
+    animRef.current?.stop();
+    if (movimientoReducido) {
+      opacidadResultado.setValue(1);
+      return;
+    }
+    opacidadResultado.setValue(0);
+    const anim = Animated.timing(opacidadResultado, {
+      toValue: 1,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animRef.current = anim;
+    anim.start();
+    return () => anim.stop();
+  }, [movimientoReducido, opacidadResultado, pestana, vm.cargando]);
 
   const grupos: {
     titulo: string;
@@ -115,8 +146,11 @@ export function RecordatoriosCentroScreen() {
         contentContainerStyle={s.contenido}
         refreshControl={
           <RefreshControl
-            onRefresh={() => void vm.sincronizar()}
-            refreshing={vm.sincronizando}
+            onRefresh={() => {
+              setRefrescoManual(true);
+              void vm.sincronizar().finally(() => setRefrescoManual(false));
+            }}
+            refreshing={refrescoManual && vm.sincronizando}
             tintColor={tema.primario}
           />
         }
@@ -124,11 +158,22 @@ export function RecordatoriosCentroScreen() {
       >
         <TarjetaHero estilo={s.hero}>
           <Text style={s.heroEtiqueta}>Cuotas que requieren atención</Text>
-          <Text style={s.heroNumero}>{totalPendientes}</Text>
-          <Text style={s.heroMeta}>
-            {vm.cuotas.vencidas.length} vencidas · {vm.cuotas.hoy.length} hoy ·{' '}
-            {vm.cuotas.proximas.length} próximas
-          </Text>
+          {cargaInicial ? (
+            <View style={s.heroCargando}>
+              <ActivityIndicator color={tema.heroTexto} size="small" />
+              <Text style={s.heroMeta}>Consultando cuotas pendientes…</Text>
+            </View>
+          ) : vm.error && sinDatosPrevios ? (
+            <Text style={s.heroMeta}>No pudimos verificar tus cuotas en este momento.</Text>
+          ) : (
+            <Animated.View style={{ opacity: opacidadResultado }}>
+              <Text style={s.heroNumero}>{totalPendientes}</Text>
+              <Text style={s.heroMeta}>
+                {vm.cuotas.vencidas.length} vencidas · {vm.cuotas.hoy.length} hoy ·{' '}
+                {vm.cuotas.proximas.length} próximas
+              </Text>
+            </Animated.View>
+          )}
         </TarjetaHero>
 
         <View style={s.filaPestanas}>
@@ -163,16 +208,31 @@ export function RecordatoriosCentroScreen() {
           })}
         </View>
 
-        {vm.cargando && totalPendientes === 0 && vm.historial.length === 0 ? (
+        {cargaInicial ? (
           <ListaTarjetasEsqueleto cantidad={4} />
-        ) : pestana === 'pendientes' ? (
-          totalPendientes === 0 ? (
-            <EstadoVacio
-              descripcion="No tienes cuotas vencidas ni por vencer en los próximos días."
-              icono="campana"
-              titulo="Todo al día"
-            />
-          ) : (
+        ) : vm.error && sinDatosPrevios ? (
+          <View style={[s.avisoError, { backgroundColor: tema.errorFondo, borderLeftColor: tema.error }]}>
+            <Text style={[s.avisoErrorTexto, { color: tema.error }]}>
+              No pudimos cargar los recordatorios.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void vm.cargar()}
+              style={s.reintentarBoton}
+            >
+              <Text style={[s.reintentarTexto, { color: tema.error }]}>Reintentar</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Animated.View style={{ opacity: opacidadResultado }}>
+            {pestana === 'pendientes' ? (
+              totalPendientes === 0 ? (
+                <EstadoVacio
+                  descripcion="No tienes cuotas vencidas ni por vencer en los próximos días."
+                  icono="campana"
+                  titulo="Todo al día"
+                />
+              ) : (
             grupos
               .filter((g) => g.items.length > 0)
               .map((grupo) => (
@@ -287,6 +347,8 @@ export function RecordatoriosCentroScreen() {
             })}
           </View>
         )}
+          </Animated.View>
+        )}
       </ScrollView>
 
       <HojaRecordatorioCuota
@@ -340,9 +402,14 @@ function crearEstilos(tema: PaletaTema) {
     subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 2 },
     contenido: { padding: espaciado.xl, paddingTop: espaciado.sm, paddingBottom: espaciado.xxhuge },
     hero: { marginBottom: espaciado.lg, padding: espaciado.lg },
+    heroCargando: { alignItems: 'center', flexDirection: 'row', gap: espaciado.sm, marginTop: espaciado.md, minHeight: 54 },
     heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700' },
     heroNumero: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 4 },
     heroMeta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, marginTop: 4 },
+    avisoError: { borderLeftWidth: 4, borderRadius: radios.md, padding: espaciado.md },
+    avisoErrorTexto: { fontWeight: '700' },
+    reintentarBoton: { alignSelf: 'flex-start', justifyContent: 'center', marginTop: 6, minHeight: 44 },
+    reintentarTexto: { fontWeight: '700' },
     filaPestanas: {
       flexDirection: 'row',
       gap: espaciado.sm,

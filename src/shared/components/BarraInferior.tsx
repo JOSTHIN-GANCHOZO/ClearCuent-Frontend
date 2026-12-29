@@ -80,7 +80,7 @@ export function BarraInferior({ state, navigateToTab }: BottomTabBarProps) {
             borderColor: tema.vidrioBorde,
             shadowColor: tema.sombra,
           },
-          sombra.alta,
+          sombra.media,
         ]}
       >
         {PESTANAS.map((pestana) => {
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderRadius: 32,
     borderWidth: 1,
-    elevation: 8,
+    elevation: 5,
     flexDirection: 'row',
     maxWidth: 480,
     minHeight: 60,
