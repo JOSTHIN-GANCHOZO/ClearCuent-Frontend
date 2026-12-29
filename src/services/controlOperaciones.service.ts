@@ -207,7 +207,10 @@ export async function aceptarYTransferirControlAWeb(
 export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
   const api = crearClienteAutenticado();
   const actual = await consultarEstadoControlServidor();
-  const solicitudId = actual.solicitudId ?? randomUUID();
+  const solicitudId =
+    actual.estado === 'devolucion_en_curso' && actual.solicitudId
+      ? actual.solicitudId
+      : randomUUID();
 
   if (actual.estado === 'web_activo') {
     const resDev = await api.post<RespuestaControlServidor>(
