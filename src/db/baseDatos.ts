@@ -28,6 +28,7 @@ const TABLAS_COLUMNAS_OPCIONALES: readonly (readonly [string, string, string])[]
   ['productos', 'stock', 'INTEGER NULL'],
   ['productos', 'stock_minimo', 'INTEGER NULL'],
   ['estado_sync', 'catalogo_inicializado', 'INTEGER NOT NULL DEFAULT 0'],
+  ['estado_sync', 'errores_control_migrados', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 async function asegurarColumnasExistentes(db: SQLiteDatabase): Promise<void> {
@@ -40,7 +41,8 @@ async function asegurarColumnasExistentes(db: SQLiteDatabase): Promise<void> {
   const estado = await db.getFirstAsync<{
     siguiente_cursor: string | null;
     catalogo_inicializado: number;
-  }>('SELECT siguiente_cursor, catalogo_inicializado FROM estado_sync WHERE id = 1');
+    errores_control_migrados: number;
+  }>('SELECT siguiente_cursor, catalogo_inicializado, errores_control_migrados FROM estado_sync WHERE id = 1');
   if (estado && estado.catalogo_inicializado === 0) {
     if (estado.siguiente_cursor !== null) {
       const conteo = await db.getFirstAsync<{ total: number }>(
@@ -51,6 +53,32 @@ async function asegurarColumnasExistentes(db: SQLiteDatabase): Promise<void> {
       }
     }
     await db.runAsync('UPDATE estado_sync SET catalogo_inicializado = 1 WHERE id = 1');
+  }
+  if (estado && estado.errores_control_migrados === 0) {
+    const errores = await db.getAllAsync<{
+      id_operacion: string;
+      tipo: string;
+      entidad_id: string;
+    }>(`SELECT id_operacion, tipo, entidad_id FROM cola_operaciones WHERE estado = 'error'`);
+    for (const fila of errores) {
+      const tabla =
+        fila.tipo === 'cliente.crear'
+          ? 'clientes'
+          : fila.tipo === 'abono.crear' || fila.tipo === 'abono.anular'
+            ? 'abonos'
+            : fila.tipo === 'egreso.crear' || fila.tipo === 'egreso.anular'
+              ? 'egresos'
+              : 'ventas';
+      await db.runAsync(`UPDATE ${tabla} SET estado_sync = 'pendiente' WHERE id = ?`, fila.entidad_id);
+      await db.runAsync(
+        `UPDATE cola_operaciones
+         SET id_operacion = ?, estado = 'pendiente', codigo_error = NULL, motivo_error = NULL
+         WHERE id_operacion = ?`,
+        randomUUID(),
+        fila.id_operacion,
+      );
+    }
+    await db.runAsync('UPDATE estado_sync SET errores_control_migrados = 1 WHERE id = 1');
   }
   // Reencola ventas que fueron rechazadas previamente cuando el backend aún no admitía producto_id.
   const rechazadasManual = await db.getAllAsync<{ id_operacion: string; entidad_id: string }>(
