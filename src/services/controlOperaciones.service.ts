@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 
 import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
-import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
+import { sincronizarCuenta, sincronizarCuentaEnSegundoPlano } from '@/sync/coordinadorSync.service';
 
 export type EstadoControlLocal = {
   estado:
@@ -112,7 +112,7 @@ export async function consultarEstadoControlServidor(): Promise<EstadoControlLoc
     srv.estado !== 'movil_activo' ||
     (local.bloqueadoEscritura && srv.estado !== 'movil_activo');
 
-  return persistirEstadoControlLocal({
+  const guardado = await persistirEstadoControlLocal({
     estado: srv.estado,
     titular: srv.titular,
     version: srv.version,
@@ -122,6 +122,15 @@ export async function consultarEstadoControlServidor(): Promise<EstadoControlLoc
     ultimaSyncEn: srv.ultima_sync_completa_en,
     actualizadoEn: srv.actualizado_en,
   });
+
+  if (!bloqueado) {
+    const reencoladas = await reencolarOperacionesPorControl();
+    if (reencoladas > 0) {
+      void sincronizarCuentaEnSegundoPlano();
+    }
+  }
+
+  return guardado;
 }
 
 export async function rechazarSolicitudWebMovil(solicitudId: string): Promise<EstadoControlLocal> {
@@ -203,6 +212,43 @@ export async function aceptarYTransferirControlAWeb(
   return { estado: final, pendientesSinResolver: 0 };
 }
 
+async function reencolarOperacionesPorControl(): Promise<number> {
+  const db = await obtenerBaseDatosLocal();
+  const filas = await db.getAllAsync<{
+    id_operacion: string;
+    tipo: string;
+    entidad_id: string;
+  }>(
+    `SELECT id_operacion, tipo, entidad_id
+     FROM cola_operaciones
+     WHERE estado = 'error' AND codigo_error IN ('control_en_web', 'control_en_traspaso')`,
+  );
+  if (filas.length === 0) return 0;
+
+  await conTransaccionLocal(async (tx) => {
+    for (const fila of filas) {
+      const nuevoId = randomUUID();
+      await tx.runAsync(
+        `UPDATE cola_operaciones
+         SET id_operacion = ?, estado = 'pendiente', codigo_error = NULL, motivo_error = NULL
+         WHERE id_operacion = ?`,
+        nuevoId,
+        fila.id_operacion,
+      );
+      const tabla =
+        fila.tipo === 'cliente.crear'
+          ? 'clientes'
+          : fila.tipo === 'abono.crear' || fila.tipo === 'abono.anular'
+            ? 'abonos'
+            : fila.tipo === 'egreso.crear' || fila.tipo === 'egreso.anular'
+              ? 'egresos'
+              : 'ventas';
+      await tx.runAsync(`UPDATE ${tabla} SET estado_sync = 'pendiente' WHERE id = ?`, fila.entidad_id);
+    }
+  });
+  return filas.length;
+}
+
 // C.4: Solicitar devolución desde el celular, descargar cambios hasta el punto de corte y activar permiso local.
 export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
   const api = crearClienteAutenticado();
@@ -242,7 +288,7 @@ export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
     { reintentoSesionAutorizado: true },
   );
 
-  return persistirEstadoControlLocal({
+  const estadoFinal = await persistirEstadoControlLocal({
     estado: resConfirma.data.estado,
     titular: resConfirma.data.titular,
     version: resConfirma.data.version,
@@ -252,4 +298,11 @@ export async function recuperarControlEnCelular(): Promise<EstadoControlLocal> {
     ultimaSyncEn: resConfirma.data.ultima_sync_completa_en ?? ahora,
     actualizadoEn: resConfirma.data.actualizado_en,
   });
+
+  const reencoladas = await reencolarOperacionesPorControl();
+  if (reencoladas > 0) {
+    await sincronizarCuenta();
+  }
+
+  return estadoFinal;
 }

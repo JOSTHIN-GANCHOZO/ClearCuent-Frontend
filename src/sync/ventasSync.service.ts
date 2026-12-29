@@ -283,6 +283,17 @@ export async function sincronizarVentas(): Promise<void> {
         if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`, operacion.entidad_id);
       });
       else if (item.resultado === 'rechazada' || item.resultado_original === 'rechazada') await conTransaccionLocal(async (tx) => {
+        if (item.resultado === 'rechazada' && item.codigo === 'control_en_traspaso') {
+          await tx.runAsync(
+            `UPDATE cola_operaciones SET id_operacion=?,estado='pendiente',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`,
+            randomUUID(),
+            item.codigo,
+            item.motivo,
+            item.id_operacion,
+          );
+          if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`, operacion.entidad_id);
+          return;
+        }
         // RF-49: rechazo definitivo del servidor (incluye histórico y colisión de
         // id_operacion). Se conserva con su código y motivo; no se reenvía el mismo UUID.
         await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`, item.codigo, item.motivo, item.id_operacion);
