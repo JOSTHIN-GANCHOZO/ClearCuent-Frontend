@@ -8,6 +8,7 @@ import type { CreditoActivoCliente, EventoHistorialCliente } from '@/db/clientes
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('@/features/clientes/hooks/useClienteViewModel', () => ({
   useClienteViewModel: jest.fn(),
