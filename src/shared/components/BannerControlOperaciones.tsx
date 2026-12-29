@@ -1,12 +1,16 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useControlOperaciones } from '@/features/cuenta/hooks/useControlOperaciones';
+import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { type PaletaTema } from '@/shared/theme/tema';
 import { useTema } from '@/shared/theme/TemaContext';
 
 export function BannerControlOperaciones() {
   const { tema } = useTema();
+  const insets = useSafeAreaInsets();
+  const { altura } = useBarraInferior();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const { estado, procesando, error, aceptarSolicitud, rechazarSolicitud, recuperarControl } =
     useControlOperaciones();
@@ -94,7 +98,13 @@ export function BannerControlOperaciones() {
       </Modal>
 
       {!esSolicitudPendiente && (
-        <View style={styles.contenedor} accessibilityRole="alert">
+        <View
+          style={[
+            styles.contenedor,
+            { bottom: Math.max(altura, insets.bottom + 72) + 10 },
+          ]}
+          accessibilityRole="alert"
+        >
           <View style={styles.filaCompacta}>
             <View style={styles.textoCompacto}>
               <Text style={styles.titulo} numberOfLines={1}>
@@ -132,14 +142,17 @@ export function BannerControlOperaciones() {
 function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     contenedor: {
-      marginHorizontal: 14,
-      marginBottom: 6,
+      position: 'absolute',
+      left: 14,
+      right: 14,
+      zIndex: 25,
       paddingHorizontal: 12,
       paddingVertical: 8,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: tema.primario,
       backgroundColor: tema.superficie,
+      elevation: 6,
     },
     filaCompacta: {
       flexDirection: 'row',
