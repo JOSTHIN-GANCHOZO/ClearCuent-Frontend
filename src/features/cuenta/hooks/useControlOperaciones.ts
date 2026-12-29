@@ -92,6 +92,8 @@ export function useControlOperaciones() {
   }, [solicitudId]);
 
   const recuperarControl = useCallback(async () => {
+    if (enProgresoRef.current) return;
+    enProgresoRef.current = true;
     setProcesando(true);
     setError(null);
     try {
@@ -99,6 +101,7 @@ export function useControlOperaciones() {
     } catch {
       setError('Debes sincronizar completamente con conexión para recuperar el control.');
     } finally {
+      enProgresoRef.current = false;
       setProcesando(false);
     }
   }, []);
