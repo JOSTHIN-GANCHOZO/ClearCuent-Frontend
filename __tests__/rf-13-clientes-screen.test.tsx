@@ -8,6 +8,7 @@ import type { ClienteListado } from '@/features/clientes/hooks/useClientesViewMo
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('@/features/clientes/hooks/useClientesViewModel', () => ({
   useClientesViewModel: jest.fn(),

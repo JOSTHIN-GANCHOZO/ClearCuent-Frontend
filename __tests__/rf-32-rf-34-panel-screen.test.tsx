@@ -17,8 +17,17 @@ jest.mock('@/features/panel/hooks/usePanelViewModel', () => ({
   usePanelViewModel: jest.fn(),
 }));
 jest.mock('@/shared/components/BarraInferiorContext', () => ({
-  useBarraInferior: () => ({ altura: 92, oculta: false }),
+  useBarraInferior: () => ({ altura: 92, oculta: false, setOculta: jest.fn() }),
 }));
+jest.mock('react-native-safe-area-context', () => {
+  const actual = jest.requireActual<typeof import('react-native-safe-area-context')>(
+    'react-native-safe-area-context',
+  );
+  return {
+    ...actual,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
 jest.mock('@react-native-community/datetimepicker', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
