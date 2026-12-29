@@ -25,11 +25,45 @@ export function fechaNegocioEnZona(fecha: Date, zonaHoraria: string): string {
   }
 }
 
+const MESES_CORTOS = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+] as const;
+
 // RF-19: fecha visible dd/MM/aaaa para listas y detalle.
 export function formatearFechaVisible(fecha: string): string {
   try {
     return format(parseISO(fecha), 'dd/MM/yyyy');
   } catch {
     return fecha;
+  }
+}
+
+// Formato legible «28 ene 2027» calculado desde YYYY-MM-DD sin desplazamientos de zona.
+export function formatearFechaCorta(fecha: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha.trim());
+  if (!match) return fecha;
+  const anio = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return fecha;
+  return `${dia} ${MESES_CORTOS[mes - 1]} ${anio}`;
+}
+
+export function esHoyEnZona(fecha: string, zonaHoraria = 'America/Guayaquil', ahora = new Date()): boolean {
+  try {
+    return fecha.trim() === fechaNegocioEnZona(ahora, zonaHoraria);
+  } catch {
+    return false;
   }
 }

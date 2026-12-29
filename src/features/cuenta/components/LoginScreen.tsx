@@ -241,7 +241,8 @@ export function LoginScreen({
         return;
       }
       if (seleccion.tipo === 'error') {
-        setErrorGoogle('No pudimos iniciar sesión con Google. Intenta nuevamente.');
+        const sufijo = seleccion.codigo ? ` (${seleccion.codigo})` : '';
+        setErrorGoogle(`No pudimos iniciar sesión con Google${sufijo}. Intenta nuevamente.`);
         return;
       }
       const resp = await onIniciarSesionGoogle({

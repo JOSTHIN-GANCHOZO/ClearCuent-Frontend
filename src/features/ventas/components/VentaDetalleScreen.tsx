@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   PanResponder,
   Pressable,
   ScrollView,
@@ -45,13 +47,57 @@ const APARTADOS: { id: ApartadoDetalle; etiqueta: string }[] = [
 // RF-19 CA3/RF-24: detalle común de contado y crédito; secciones según modalidad.
 export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
   const vm = useVentaDetalleViewModel(ventaId);
-  const { tema, sombra } = useTema();
+  const { tema, sombra, movimientoReducido } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoDetalle>('datos');
   const [modalAnular, setModalAnular] = useState(false);
   const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const [comprobanteAmpliado, setComprobanteAmpliado] = useState<string | null>(null);
+  const indicePrevioRef = useRef(0);
+  const direccionRef = useRef(1);
+  const [opacidadContenido] = useState(() => new Animated.Value(1));
+  const [desplazamientoContenido] = useState(() => new Animated.Value(0));
+  const animContenidoRef = useRef<Animated.CompositeAnimation | null>(null);
   const detalle = vm.detalle;
+
+  const seleccionarApartado = useCallback(
+    (nuevo: ApartadoDetalle) => {
+      if (nuevo === apartadoActivo) return;
+      const nuevoIndice = APARTADOS.findIndex((a) => a.id === nuevo);
+      direccionRef.current = nuevoIndice >= indicePrevioRef.current ? 1 : -1;
+      indicePrevioRef.current = nuevoIndice;
+      setApartadoActivo(nuevo);
+    },
+    [apartadoActivo],
+  );
+
+  useEffect(() => {
+    animContenidoRef.current?.stop();
+    if (movimientoReducido) {
+      opacidadContenido.setValue(1);
+      desplazamientoContenido.setValue(0);
+      return;
+    }
+    opacidadContenido.setValue(0);
+    desplazamientoContenido.setValue(direccionRef.current * 10);
+    const anim = Animated.parallel([
+      Animated.timing(opacidadContenido, {
+        toValue: 1,
+        duration: 190,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(desplazamientoContenido, {
+        toValue: 0,
+        duration: 190,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    animContenidoRef.current = anim;
+    anim.start();
+    return () => anim.stop();
+  }, [apartadoActivo, desplazamientoContenido, movimientoReducido, opacidadContenido]);
 
   // RF-19 CA3: volver conserva los filtros de la lista (misma instancia de la pantalla).
   const volver = useCallback(() => router.back(), []);
@@ -170,7 +216,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
               key={apartado.id}
               accessibilityRole="button"
               accessibilityState={{ selected: activo }}
-              onPress={() => setApartadoActivo(apartado.id)}
+              onPress={() => seleccionarApartado(apartado.id)}
               style={({ pressed }) => [
                 styles.apartadoBoton,
                 activo && styles.apartadoBotonActivo,
@@ -191,6 +237,12 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
           showsVerticalScrollIndicator={false}
           style={styles.detalleScroll}
         >
+          <Animated.View
+            style={{
+              opacity: opacidadContenido,
+              transform: [{ translateX: desplazamientoContenido }],
+            }}
+          >
           {apartadoVisible === 'datos' ? (
             <>
               <Text style={styles.seccion}>Datos de la venta</Text>
@@ -403,6 +455,7 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
               ) : null}
             </View>
           ) : null}
+          </Animated.View>
         </ScrollView>
       </View>
 
@@ -508,7 +561,7 @@ function crearEstilos(tema: PaletaTema) {
     heroModalidad: { color: tema.heroTextoSuave, ...tipografia.cuerpo, fontWeight: '700' },
     estadoChip: { borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
     estadoChipTexto: { fontSize: 12, fontWeight: '700' },
-    heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, fontWeight: '700', marginTop: 10 },
+    heroEtiqueta: { color: tema.heroTextoSuave, ...tipografia.cuerpo, fontWeight: '700', marginTop: 8 },
     heroMonto: {
       color: tema.heroTexto,
       ...tipografia.display,
@@ -520,7 +573,7 @@ function crearEstilos(tema: PaletaTema) {
       alignSelf: 'flex-start',
       backgroundColor: 'rgba(255,255,255,0.15)',
       borderRadius: radios.pill,
-      marginTop: 10,
+      marginTop: 8,
       paddingHorizontal: 10,
       paddingVertical: 5,
     },
@@ -536,7 +589,7 @@ function crearEstilos(tema: PaletaTema) {
       borderWidth: 1,
       justifyContent: 'center',
       minHeight: 42,
-      paddingHorizontal: 15,
+      paddingHorizontal: 14,
     },
     apartadoBotonActivo: { backgroundColor: tema.primario, borderColor: tema.primario },
     apartadoPresionado: { opacity: 0.78 },
@@ -557,12 +610,13 @@ function crearEstilos(tema: PaletaTema) {
       borderColor: tema.borde,
       borderRadius: radios.lg,
       borderWidth: 1,
-      padding: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
     },
     filaDato: {
       borderBottomColor: tema.bordeSuave,
       borderBottomWidth: 1,
-      paddingVertical: 10,
+      paddingVertical: 9,
     },
     etiquetaDato: { color: tema.textoSecundario, fontSize: 12, fontWeight: '700' },
     valor: { color: tema.textoPrincipal, ...tipografia.cuerpoGrande, fontWeight: '600', marginTop: 3 },

@@ -20,7 +20,11 @@ const transaccion = conTransaccionLocal as jest.MockedFunction<typeof conTransac
 const obtenerUsuario = obtenerUsuarioIdActivo as jest.MockedFunction<typeof obtenerUsuarioIdActivo>;
 const obtenerPerfil = obtenerPerfilSeguro as jest.MockedFunction<typeof obtenerPerfilSeguro>;
 
-const CONTADO = { items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }], metodoPago: 'efectivo' as const };
+const CONTADO = {
+  clienteId: CLIENTE,
+  items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
+  metodoPago: 'efectivo' as const,
+};
 const CREDITO = {
   clienteId: CLIENTE,
   items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],

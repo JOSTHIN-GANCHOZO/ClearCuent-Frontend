@@ -1,6 +1,7 @@
 import {
   GoogleSignin,
   isCancelledResponse,
+  isErrorWithCode,
   isSuccessResponse,
 } from '@react-native-google-signin/google-signin';
 
@@ -10,7 +11,7 @@ export type ResultadoSelectorGoogle =
   | { tipo: 'exito'; idToken: string; correo?: string }
   | { tipo: 'cancelado' }
   | { tipo: 'noConfigurado' }
-  | { tipo: 'error' };
+  | { tipo: 'error'; codigo?: string };
 
 export async function seleccionarCuentaGoogle(): Promise<ResultadoSelectorGoogle> {
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
@@ -34,7 +35,8 @@ export async function seleccionarCuentaGoogle(): Promise<ResultadoSelectorGoogle
       return { tipo: 'cancelado' };
     }
     if (!isSuccessResponse(respuesta) || !respuesta.data.idToken) {
-      return { tipo: 'error' };
+      console.warn('[google-signin] Respuesta sin idToken:', respuesta.type);
+      return { tipo: 'error', codigo: 'sin_id_token' };
     }
 
     return {
@@ -42,7 +44,9 @@ export async function seleccionarCuentaGoogle(): Promise<ResultadoSelectorGoogle
       idToken: respuesta.data.idToken,
       correo: respuesta.data.user.email,
     };
-  } catch {
-    return { tipo: 'error' };
+  } catch (err) {
+    const codigo = isErrorWithCode(err) ? String(err.code) : undefined;
+    console.warn('[google-signin] Error nativo:', codigo ?? err);
+    return { tipo: 'error', codigo };
   }
 }

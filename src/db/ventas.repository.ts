@@ -219,20 +219,17 @@ export async function crearVentaContadoLocal(
       ? await persistirComprobanteLocal(pagoId, datosValidos.comprobanteUri)
       : null;
   await conTransaccionLocal(async (db) => {
-    // H-3/VTA-04: un cliente referenciado debe existir para el usuario activo; se evita
-    // un error crudo de clave foránea y la transacción revierte completa.
-    if (datosValidos.clienteId) {
-      const cliente = await db.getFirstAsync<{ id: string }>(
-        'SELECT id FROM clientes WHERE id = ? AND usuario_id = ?',
-        datosValidos.clienteId,
-        usuarioId,
-      );
-      if (!cliente) throw new Error('cliente_no_disponible');
-    }
+    // H-3/VTA-04: toda venta nueva exige cliente existente para el usuario activo.
+    const cliente = await db.getFirstAsync<{ id: string }>(
+      'SELECT id FROM clientes WHERE id = ? AND usuario_id = ?',
+      datosValidos.clienteId,
+      usuarioId,
+    );
+    if (!cliente) throw new Error('cliente_no_disponible');
     // VTA-12/RF-53: código provisional único consecutivo calculado en la misma transacción.
     const codigoProvisional = await generarCodigoProvisionalLocal(db);
     // RF-16 CA4: venta pagada sin cuotas ni frecuencia; el pago se guarda como abono «contado».
-    await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId ?? null, total, fecha, ahora, ahora, codigoProvisional);
+    await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, ahora, ahora, codigoProvisional);
     for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
     await ajustarStockLocal(db, usuarioId, items, 'descontar', ahora);
     await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente',?)`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora, comprobanteImagenUrl);

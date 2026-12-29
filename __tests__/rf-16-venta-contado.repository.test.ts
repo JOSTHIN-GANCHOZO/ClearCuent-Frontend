@@ -20,6 +20,7 @@ const transaccion = conTransaccionLocal as jest.MockedFunction<typeof conTransac
 const obtenerUsuario = obtenerUsuarioIdActivo as jest.MockedFunction<typeof obtenerUsuarioIdActivo>;
 const obtenerPerfil = obtenerPerfilSeguro as jest.MockedFunction<typeof obtenerPerfilSeguro>;
 const BASE = {
+  clienteId: CLIENTE,
   items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
   metodoPago: 'transferencia' as const,
   referencia: 'REF-1',
@@ -96,13 +97,13 @@ describe('RF-16 — persistencia local de venta al contado', () => {
     expect(abono[7]).toBe('REF-1');
   });
 
-  test('RF-16 CA2: sin cliente, cliente_id es NULL en la venta y ausente del payload', async () => {
+  test('RF-16 CA2: con cliente obligatorio, cliente_id se guarda en la venta y en el payload', async () => {
     await crearVentaContadoLocal(BASE);
     const venta = runAsync.mock.calls.find((c) => String(c[0]).includes('INSERT INTO ventas'))!;
-    expect(venta[3]).toBeNull();
-    expect(getFirstAsync.mock.calls.some((c) => String(c[0]).includes('FROM clientes'))).toBe(false);
-    const payload = JSON.parse(String(runAsync.mock.calls.at(-1)![3]));
-    expect(payload).not.toHaveProperty('cliente_id');
+    expect(venta[3]).toBe(CLIENTE);
+    expect(getFirstAsync.mock.calls.some((c) => String(c[0]).includes('FROM clientes'))).toBe(true);
+    const payload = JSON.parse(String(runAsync.mock.calls.at(-1)![3])) as Record<string, unknown>;
+    expect(payload.cliente_id).toBe(CLIENTE);
   });
 
   test('RF-16 CA4/contrato 5.6.4: el payload de cola es exacto al contrato de contado', async () => {
@@ -144,7 +145,7 @@ describe('RF-16 — persistencia local de venta al contado', () => {
   });
 
   test('B-3: en efectivo no se persiste ni se envía referencia', async () => {
-    await crearVentaContadoLocal({ items: BASE.items, metodoPago: 'efectivo' });
+    await crearVentaContadoLocal({ clienteId: CLIENTE, items: BASE.items, metodoPago: 'efectivo' });
 
     const abono = runAsync.mock.calls.find((c) => String(c[0]).includes('INSERT INTO abonos'))!;
     // [sql, pagoId, usuarioId, ventaId, monto, fecha, metodo, referencia, ahora, ahora]
@@ -171,6 +172,15 @@ describe('RF-16 — persistencia local de venta al contado', () => {
     await expect(crearVentaContadoLocal({ ...BASE, clienteId: CLIENTE })).rejects.toThrow(
       'cliente_no_disponible',
     );
+    expect(runAsync).not.toHaveBeenCalled();
+  });
+
+  test('Regla cliente obligatorio: omitir clienteId lanza venta_contado_invalida y no escribe', async () => {
+    const { clienteId: _omitido, ...sinCliente } = BASE;
+    await expect(crearVentaContadoLocal(sinCliente as never)).rejects.toThrow(
+      'venta_contado_invalida',
+    );
+    expect(transaccion).not.toHaveBeenCalled();
     expect(runAsync).not.toHaveBeenCalled();
   });
 

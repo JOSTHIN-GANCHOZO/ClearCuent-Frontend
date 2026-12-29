@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -10,36 +11,44 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { EditorItemsVenta } from '@/features/ventas/components/EditorItemsVenta';
+import { CarritoCredito } from '@/features/ventas/components/CarritoCredito';
+import { PasoCobroContado } from '@/features/ventas/components/PasoCobroContado';
 import { SelectorClienteVenta } from '@/features/ventas/components/SelectorClienteVenta';
 import { useVentaContadoViewModel } from '@/features/ventas/hooks/useVentaContadoViewModel';
+import { IconoExito } from '@/shared/components/IconoExito';
 import { IconoLinea } from '@/shared/components/IconoLinea';
-import { SelectorMetodoPago } from '@/shared/components/SelectorMetodoPago';
-import { SelectorImagenComprobante } from '@/shared/components/SelectorImagenComprobante';
+import { Boton } from '@/shared/components/ui/Boton';
+import { EncabezadoPantalla } from '@/shared/components/ui/Encabezado';
 import { Halos } from '@/shared/components/ui/Fondo';
-import { OndasFondo } from '@/shared/components/ui/Ondas';
 import { formatearDinero } from '@/shared/dinero';
+import { empujarRutaUnica } from '@/shared/navegacion';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
-import { empujarRutaUnica } from '@/shared/navegacion';
 
-// RF-16 CA1-CA5: registro de venta al contado con resumen previo a confirmar.
-const TITULOS_PASOS = ['Venta', 'Revisión'];
+const TITULOS = ['Cliente', 'Productos', 'Cobro'] as const;
 
+// RF-16: Venta al contado en 3 pasos (Cliente -> Productos -> Cobro y revisión) con cliente obligatorio.
 export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string }) {
   const vm = useVentaContadoViewModel(clienteInicial);
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
-  const [modalActivo, setModalActivo] = useState<'descartar' | 'confirmar' | null>(null);
+  const { width } = useWindowDimensions();
+  const pantallaEstrecha = width < 360;
+
+  const [opacidadPaso] = useState(() => new Animated.Value(1));
+  const [desplazamientoPaso] = useState(() => new Animated.Value(0));
   const [animacionModal] = useState(() => new Animated.Value(0));
+  const [animacionExito] = useState(() => new Animated.Value(0));
+
   const [reducirMovimiento, setReducirMovimiento] = useState(false);
   const [busquedaActiva, setBusquedaActiva] = useState(false);
   const [tecladoAbierto, setTecladoAbierto] = useState(false);
+  const [modalActivo, setModalActivo] = useState<'descartar' | 'confirmar' | null>(null);
   const saliendoRef = useRef(false);
 
   useEffect(() => {
@@ -55,142 +64,273 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
 
   useEffect(() => {
     void AccessibilityInfo.isReduceMotionEnabled().then(setReducirMovimiento);
-    const suscripcion = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReducirMovimiento,
-    );
-    return () => suscripcion.remove();
+    const s = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducirMovimiento);
+    return () => s.remove();
   }, []);
 
-  // B-6: solo se confirma el descarte si hay datos capturados por la persona.
-  const hayDatos =
-    Boolean(vm.clienteId) ||
-    Boolean(vm.metodoPago) ||
-    vm.referencia.trim() !== '' ||
-    vm.items.some((item) => item.concepto.trim() !== '' || item.precioUnitario > 0);
+  useEffect(() => {
+    if (vm.resultado !== 'exito') return;
+    animacionExito.setValue(reducirMovimiento ? 1 : 0);
+    if (!reducirMovimiento) {
+      Animated.timing(animacionExito, {
+        toValue: 1,
+        duration: 360,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [animacionExito, reducirMovimiento, vm.resultado]);
 
-  const salirAVentas = () => {
+  const irAPaso = useCallback(
+    (destino: 1 | 2 | 3) => {
+      Keyboard.dismiss();
+      setBusquedaActiva(false);
+      const direccion = destino >= vm.paso ? 1 : -1;
+
+      if (reducirMovimiento) {
+        vm.setPaso(destino);
+        return;
+      }
+
+      Animated.parallel([
+        Animated.timing(opacidadPaso, { toValue: 0, duration: 100, useNativeDriver: true }),
+        Animated.timing(desplazamientoPaso, {
+          toValue: -20 * direccion,
+          duration: 100,
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        vm.setPaso(destino);
+        desplazamientoPaso.setValue(20 * direccion);
+        Animated.parallel([
+          Animated.timing(opacidadPaso, { toValue: 1, duration: 140, useNativeDriver: true }),
+          Animated.timing(desplazamientoPaso, {
+            toValue: 0,
+            duration: 150,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      });
+    },
+    [desplazamientoPaso, opacidadPaso, reducirMovimiento, vm],
+  );
+
+  const salirAVentas = useCallback(() => {
     if (saliendoRef.current) return;
     saliendoRef.current = true;
     router.replace('/ventas' as never);
-  };
+  }, []);
 
-  const intentarVolver = () => {
-    if (hayDatos) {
+  const abrirModal = useCallback(
+    (tipo: 'descartar' | 'confirmar') => {
+      if (tipo === 'confirmar' && (!vm.puedeConfirmar || vm.guardando || vm.resultado === 'exito')) {
+        return;
+      }
       Keyboard.dismiss();
       animacionModal.setValue(reducirMovimiento ? 1 : 0);
-      setModalActivo('descartar');
+      setModalActivo(tipo);
       if (!reducirMovimiento) {
         Animated.spring(animacionModal, {
-          friction: 8,
-          tension: 100,
+          friction: 9,
+          tension: 110,
           toValue: 1,
           useNativeDriver: true,
         }).start();
       }
+    },
+    [animacionModal, reducirMovimiento, vm.guardando, vm.puedeConfirmar, vm.resultado],
+  );
+
+  const cerrarModal = useCallback(
+    (alCerrar?: () => void) => {
+      const completar = () => {
+        setModalActivo(null);
+        alCerrar?.();
+      };
+      if (reducirMovimiento) {
+        completar();
+        return;
+      }
+      Animated.timing(animacionModal, {
+        duration: 140,
+        toValue: 0,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) completar();
+      });
+    },
+    [animacionModal, reducirMovimiento],
+  );
+
+  const intentarSalir = useCallback(() => {
+    if (vm.resultado === 'exito') {
+      salirAVentas();
+      return;
+    }
+    if (vm.editandoDesdeRevision) {
+      vm.cancelarEdicionDesdeRevision();
+      return;
+    }
+    if (vm.tieneCambios) {
+      abrirModal('descartar');
       return;
     }
     salirAVentas();
-  };
+  }, [abrirModal, salirAVentas, vm]);
 
-  const cerrarModal = (alCerrar?: () => void) => {
-    const completar = () => {
-      setModalActivo(null);
-      alCerrar?.();
-    };
-    if (reducirMovimiento) {
-      completar();
+  const manejarVolverCabecera = useCallback(() => {
+    if (vm.resultado === 'exito') {
+      salirAVentas();
       return;
     }
-    Animated.timing(animacionModal, {
-      duration: 140,
-      toValue: 0,
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) completar();
-    });
-  };
-
-  const escalaModal = animacionModal.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.94, 1],
-  });
-  const pasoActual = vm.mostrarResumen ? 2 : 1;
-
-  const abrirConfirmacion = () => {
-    if (!vm.puedeRevisar || vm.guardando) return;
-    Keyboard.dismiss();
-    animacionModal.setValue(reducirMovimiento ? 1 : 0);
-    setModalActivo('confirmar');
-    if (!reducirMovimiento) {
-      Animated.spring(animacionModal, {
-        friction: 8,
-        tension: 100,
-        toValue: 1,
-        useNativeDriver: true,
-      }).start();
+    if (vm.editandoDesdeRevision) {
+      vm.cancelarEdicionDesdeRevision();
+      return;
     }
-  };
+    if (vm.paso > 1) {
+      irAPaso((vm.paso - 1) as 1 | 2);
+      return;
+    }
+    intentarSalir();
+  }, [intentarSalir, irAPaso, salirAVentas, vm]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (modalActivo) {
+        cerrarModal();
+        return true;
+      }
+      manejarVolverCabecera();
+      return true;
+    });
+    return () => sub.remove();
+  }, [cerrarModal, manejarVolverCabecera, modalActivo]);
 
   const confirmarVenta = () => {
-    cerrarModal(() => void vm.confirmar());
+    void vm.confirmar();
+    cerrarModal();
   };
 
-  if (vm.resultado === 'exito') {
+  const clienteSeleccionado = useMemo(
+    () => vm.clientes.find((c) => c.id === vm.clienteId),
+    [vm.clienteId, vm.clientes],
+  );
+
+  const totalUnidades = useMemo(
+    () => vm.items.reduce((acc, it) => acc + it.cantidad, 0),
+    [vm.items],
+  );
+
+  const resumenProductosPie = useMemo(() => {
+    const nProd = vm.items.length;
+    const lblProd = `${nProd} ${nProd === 1 ? 'producto' : 'productos'}`;
+    if (totalUnidades !== nProd && totalUnidades > 0) {
+      return `${lblProd} (${totalUnidades} uds.) · Total ${formatearDinero(vm.total)}`;
+    }
+    return `${lblProd} · Total ${formatearDinero(vm.total)}`;
+  }, [totalUnidades, vm.items.length, vm.total]);
+
+  const itemsValidos =
+    vm.items.length > 0 &&
+    vm.items.every((item) => item.concepto.trim() && item.cantidad > 0 && item.precioUnitario > 0);
+
+  const puedeAvanzar =
+    vm.paso === 1
+      ? Boolean(vm.clienteId)
+      : vm.paso === 2
+        ? itemsValidos
+        : vm.puedeConfirmar;
+
+  const mensajeFaltante = useMemo(() => {
+    if (puedeAvanzar) return null;
+    if (vm.paso === 1) return 'Elige o crea un cliente para continuar.';
+    if (vm.paso === 2) return 'Agrega al menos un producto válido para continuar.';
+    if (vm.paso === 3) {
+      if (!vm.metodoPago) return 'Elige efectivo o transferencia para continuar.';
+      if (vm.metodoPago === 'efectivo' && vm.dineroRecibido < vm.total) {
+        return vm.dineroRecibido === 0
+          ? 'Ingresa lo recibido o elige Exacto.'
+          : `Faltan ${formatearDinero(vm.total - vm.dineroRecibido)}.`;
+      }
+    }
+    return null;
+  }, [puedeAvanzar, vm.dineroRecibido, vm.metodoPago, vm.paso, vm.total]);
+
+  const ocultandoPorBusqueda = vm.paso === 1 && busquedaActiva;
+  const ocultandoPorTeclado = tecladoAbierto || ocultandoPorBusqueda;
+  const escalaModal = animacionModal.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.97, 1],
+  });
+
+  if (vm.resultado === 'exito' && vm.ventaRegistrada) {
+    const reg = vm.ventaRegistrada;
     return (
-      <SafeAreaView edges={['top', 'bottom']} style={styles.segura}>
+      <SafeAreaView style={styles.segura}>
         <Halos />
-        <OndasFondo animada />
-        <ScrollView
-          contentContainerStyle={styles.exitoPantalla}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.exitoBloque}>
-            <View style={styles.exitoIcono}>
-              <IconoLinea color={tema.exito} nombre="check" size={34} />
+        <View style={styles.exitoContenedor}>
+          <Animated.View
+            style={[
+              styles.exitoCirculo,
+              {
+                opacity: animacionExito,
+                transform: [
+                  {
+                    scale: animacionExito.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.85, 1],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <IconoExito color={tema.exito} />
+          </Animated.View>
+
+          <Text accessibilityRole="header" style={styles.exitoTitulo}>
+            Venta registrada
+          </Text>
+          <Text style={styles.exitoCliente}>{reg.clienteNombre}</Text>
+
+          <View style={styles.exitoTarjeta}>
+            <View style={styles.exitoFila}>
+              <Text style={styles.exitoLbl}>Total pagado</Text>
+              <Text style={styles.exitoSaldo}>{formatearDinero(reg.total)}</Text>
             </View>
-            <Text accessibilityRole="header" style={styles.exitoTitulo}>
-              Venta registrada
-            </Text>
-            <Text style={styles.exitoTexto}>
-              La venta quedó pagada. Se enviará al sincronizar cuando haya conexión.
-            </Text>
-            <View style={styles.exitoAcciones}>
-              {vm.ventaId ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.replace(`/ventas/${vm.ventaId}` as never)}
-                    style={styles.principal}
-                  >
-                    <Text style={styles.principalTexto}>Ver detalle</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.replace(`/ventas/${vm.ventaId}/comprobante` as never)}
-                    style={[styles.secundario, styles.exitoSecundario]}
-                  >
-                    <Text style={styles.secundarioTexto}>Ver comprobante</Text>
-                  </Pressable>
-                </>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.replace('/ventas' as never)}
-                style={vm.ventaId ? styles.exitoTerciario : styles.principal}
-              >
-                <Text style={vm.ventaId ? styles.exitoTerciarioTexto : styles.principalTexto}>
-                  Volver a Ventas
-                </Text>
-              </Pressable>
+            <View style={styles.exitoFila}>
+              <Text style={styles.exitoLbl}>Método</Text>
+              <Text style={styles.exitoVal}>
+                {reg.metodoPago === 'efectivo' ? 'Efectivo' : 'Transferencia'}
+              </Text>
             </View>
+            {reg.cambio > 0 ? (
+              <View style={styles.exitoFila}>
+                <Text style={styles.exitoLbl}>Cambio entregado</Text>
+                <Text style={styles.exitoVal}>{formatearDinero(reg.cambio)}</Text>
+              </View>
+            ) : null}
           </View>
-        </ScrollView>
+
+          <Text style={styles.exitoEstadoSync}>
+            {reg.guardadaOffline
+              ? 'Guardada en este dispositivo. Se sincronizará cuando vuelva la conexión.'
+              : 'Guardada y pagada en tu historial de ventas.'}
+          </Text>
+
+          <View style={styles.exitoAcciones}>
+            {reg.id ? (
+              <Boton
+                onPress={() => router.replace(`/ventas/${reg.id}/comprobante` as never)}
+                titulo="Ver comprobante"
+              />
+            ) : null}
+            <Boton onPress={vm.reiniciarNuevaVenta} titulo="Nueva venta" variante="secundario" />
+            <Boton compacto onPress={salirAVentas} titulo="Finalizar" variante="fantasma" />
+          </View>
+        </View>
       </SafeAreaView>
     );
   }
-
-  const ocultandoPorTeclado = !vm.mostrarResumen && (tecladoAbierto || busquedaActiva);
 
   return (
     <SafeAreaView style={styles.segura}>
@@ -199,279 +339,249 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
-      {!ocultandoPorTeclado ? (
-      <View style={styles.encabezado}>
-        <Pressable
-          accessibilityLabel="Volver a ventas"
-          accessibilityRole="button"
-          onPress={intentarVolver}
-          style={({ pressed }) => [styles.volver, pressed && styles.volverPresionado]}
-        >
-          <View style={styles.volverIcono}>
-            <View style={styles.volverChevron}>
-              <IconoLinea color={tema.primario} nombre="chevron" size={16} />
-            </View>
-          </View>
-          <Text style={styles.volverTexto}>Ventas</Text>
-        </Pressable>
-        <View style={styles.tituloFila}>
-          <View style={styles.tituloTexto}>
-            <Text accessibilityRole="header" style={styles.titulo}>
-              Nueva venta al contado
-            </Text>
-            <Text style={styles.subtitulo}>
-              {vm.mostrarResumen ? 'Revisa antes de confirmar.' : 'Registra el pago completo.'}
-            </Text>
-          </View>
-        </View>
-        {!vm.online ? (
-          <View style={styles.chipOffline}>
-            <Text style={styles.chipOfflineTexto}>Sin conexión · se guardará como pendiente</Text>
-          </View>
-        ) : null}
-        <View
-          accessibilityLabel={`Paso ${pasoActual} de ${TITULOS_PASOS.length}`}
-          style={styles.progresoFila}
-        >
-          {TITULOS_PASOS.map((titulo, indice) => {
-            const completado = indice + 1 < pasoActual;
-            const actual = indice + 1 === pasoActual;
-            return (
-              <View key={titulo} style={styles.progresoEtapa}>
-                <View style={styles.progresoLineaFila}>
-                  <View
-                    style={[
-                      styles.progresoLinea,
-                      indice < pasoActual && styles.progresoLineaActiva,
-                      indice === 0 && styles.progresoLineaOculta,
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.progresoNodo,
-                      completado && styles.progresoNodoCompletado,
-                      actual && styles.progresoNodoActual,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.progresoNumero,
-                        completado && styles.progresoNumeroCompletado,
-                        actual && styles.progresoNumeroActual,
-                      ]}
-                    >
-                      {indice + 1}
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.progresoLinea,
-                      indice + 1 < pasoActual && styles.progresoLineaActiva,
-                      indice === TITULOS_PASOS.length - 1 && styles.progresoLineaOculta,
-                    ]}
-                  />
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.progresoEtiqueta, actual && styles.progresoEtiquetaActual]}
-                >
-                  {titulo}
+        {!ocultandoPorTeclado ? (
+          <View style={styles.encabezado}>
+            <EncabezadoPantalla onAtras={manejarVolverCabecera} titulo="Venta al contado" />
+
+            {!vm.online ? (
+              <View style={styles.chipOffline}>
+                <Text style={styles.chipOfflineTexto}>
+                  Sin conexión · se guardará en este dispositivo
                 </Text>
               </View>
-            );
-          })}
-        </View>
-      </View>
-      ) : null}
-
-      <ScrollView
-        contentContainerStyle={styles.contenido}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        {vm.mostrarResumen ? (
-          <View>
-            <Text style={styles.seccion}>Resumen</Text>
-            <View style={styles.tarjeta}>
-              <Text style={styles.etiqueta}>Cliente</Text>
-              <Text style={styles.valor}>{vm.clienteNombre || 'Sin cliente'}</Text>
-            </View>
-
-            <View style={styles.tarjeta}>
-              <Text style={styles.tarjetaTitulo}>Ítems</Text>
-              {vm.items.map((item, indice) => (
-                <View key={indice} style={styles.resumenItem}>
-                  <View style={styles.resumenItemDatos}>
-                    <Text style={styles.resumenItemConcepto}>{item.concepto || 'Sin descripción'}</Text>
-                    <Text style={styles.resumenItemMeta}>
-                      {item.cantidad} × {formatearDinero(item.precioUnitario)}
-                    </Text>
-                  </View>
-                  <Text style={styles.resumenItemSubtotal}>
-                    {Number.isSafeInteger(item.cantidad * item.precioUnitario)
-                      ? formatearDinero(item.cantidad * item.precioUnitario)
-                      : '—'}
-                  </Text>
-                </View>
-              ))}
-              <View style={styles.resumenTotalFila}>
-                <Text style={styles.resumenTotalEtiqueta}>Total</Text>
-                <Text style={styles.resumenTotalMonto}>{formatearDinero(vm.total)}</Text>
-              </View>
-            </View>
-
-            <View style={styles.tarjeta}>
-              <Text style={styles.etiqueta}>Método de pago</Text>
-              <Text style={styles.valor}>
-                {vm.metodoPago === 'transferencia' ? 'Transferencia' : 'Efectivo'}
-              </Text>
-              {vm.referencia.trim() ? (
-                <>
-                  <Text style={styles.etiqueta}>Referencia</Text>
-                  <Text style={styles.valor}>{vm.referencia.trim()}</Text>
-                </>
-              ) : null}
-            </View>
-
-            <View style={styles.aviso}>
-              <IconoLinea color={tema.informacion} nombre="info" size={20} />
-              <Text style={styles.avisoTexto}>La venta quedará registrada como Pagada.</Text>
-            </View>
-
-            {vm.resultado === 'error' ? (
-              <Text accessibilityLiveRegion="assertive" style={styles.error}>
-                No pudimos registrar la venta. Tus datos siguen aquí para reintentar.
-              </Text>
             ) : null}
 
-          </View>
-        ) : (
-          <View>
-            <Text style={styles.seccion}>Cliente (opcional)</Text>
-            <View style={styles.clienteResumen}>
-              <View style={styles.clienteIcono}>
-                <IconoLinea color={tema.primario} nombre="usuario" size={20} />
+            {pantallaEstrecha ? (
+              <View
+                accessibilityLabel={`Paso ${vm.paso} de ${TITULOS.length}`}
+                style={styles.progresoEstrecho}
+              >
+                <Text style={styles.progresoEstrechoTxt}>
+                  Paso {vm.paso} de {TITULOS.length} · {TITULOS[vm.paso - 1]}
+                </Text>
+                <View style={styles.barraFinaFondo}>
+                  <View
+                    style={[
+                      styles.barraFinaRelleno,
+                      { width: `${(vm.paso / TITULOS.length) * 100}%` },
+                    ]}
+                  />
+                </View>
               </View>
-              <Text style={styles.clienteResumenTexto}>{vm.clienteNombre || 'Sin cliente'}</Text>
-              {vm.clienteId ? (
-                <Pressable accessibilityRole="button" onPress={vm.quitarCliente}>
-                  <Text style={styles.quitar}>Quitar</Text>
-                </Pressable>
-              ) : null}
-            </View>
-            <SelectorClienteVenta
-              cargando={vm.cargandoClientes}
-              clientes={vm.clientes}
-              clienteId={vm.clienteId}
-              busqueda={vm.busqueda}
-              error={vm.errorClientes}
-              onBlurBusqueda={() => setBusquedaActiva(false)}
-              onBuscar={vm.buscar}
-              onCrear={() =>
-                empujarRutaUnica(router, '/clientes/nuevo?volverAVenta=1&ventaModalidad=contado' as never)
-              }
-              onFocusBusqueda={() => setBusquedaActiva(true)}
-              onReintentar={vm.recargarClientes}
-              onSeleccionar={(id) => {
-                vm.seleccionarCliente(id);
-                Keyboard.dismiss();
-                setBusquedaActiva(false);
-              }}
-              permitirCrear={!busquedaActiva}
-            />
+            ) : (
+              <View
+                accessibilityLabel={`Paso ${vm.paso} de ${TITULOS.length}`}
+                style={styles.progresoFila}
+              >
+                {TITULOS.map((titulo, indice) => {
+                  const completado = indice + 1 < vm.paso;
+                  const actual = indice + 1 === vm.paso;
+                  return (
+                    <View
+                      key={titulo}
+                      accessibilityState={{ selected: actual }}
+                      style={styles.progresoEtapa}
+                    >
+                      <View style={styles.progresoLineaFila}>
+                        <View
+                          style={[
+                            styles.progresoLinea,
+                            indice < vm.paso && styles.progresoLineaActiva,
+                            indice === 0 && styles.progresoLineaOculta,
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.progresoNodo,
+                            completado && styles.progresoNodoCompletado,
+                            actual && styles.progresoNodoActual,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.progresoNumero,
+                              completado && styles.progresoNumeroCompletado,
+                              actual && styles.progresoNumeroActual,
+                            ]}
+                          >
+                            {completado ? '✓' : indice + 1}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.progresoLinea,
+                            indice + 1 < vm.paso && styles.progresoLineaActiva,
+                            indice === TITULOS.length - 1 && styles.progresoLineaOculta,
+                          ]}
+                        />
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.progresoEtiqueta, actual && styles.progresoEtiquetaActual]}
+                      >
+                        {titulo}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
 
-            <Text style={styles.seccion}>Ítems</Text>
-            <Text style={styles.ayuda}>Agrega al menos un ítem para continuar.</Text>
-            <EditorItemsVenta
-              items={vm.items}
-              onActualizar={vm.actualizarItem}
-              onQuitar={vm.quitarItem}
-              onAgregar={vm.agregarItem}
-              onReemplazarItems={vm.setItems}
-              total={vm.total}
-            />
+            {vm.paso >= 2 && clienteSeleccionado ? (
+              <View style={styles.clienteChip}>
+                <Text numberOfLines={1} style={styles.clienteChipTxt}>
+                  Cliente: <Text style={styles.clienteChipNombre}>{clienteSeleccionado.nombre}</Text>
+                </Text>
+                {!vm.editandoDesdeRevision ? (
+                  <Pressable accessibilityRole="button" onPress={() => irAPaso(1)}>
+                    <Text style={styles.clienteChipCambiar}>Cambiar</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
-            <Text style={styles.seccion}>Método de pago</Text>
-            <SelectorMetodoPago
-              onSeleccionar={(metodo) => vm.setMetodoPago(metodo)}
-              valor={vm.metodoPago}
-            />
-            {vm.metodoPago === 'transferencia' ? (
+        <Animated.View
+          style={[
+            styles.flex,
+            {
+              opacity: opacidadPaso,
+              transform: [{ translateX: desplazamientoPaso }],
+            },
+          ]}
+        >
+          <ScrollView
+            contentContainerStyle={styles.contenido}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {vm.paso === 1 ? (
               <>
-                <Text style={styles.etiqueta}>Referencia opcional</Text>
-                <TextInput
-                  accessibilityLabel="Referencia de transferencia"
-                  maxLength={120}
-                  onChangeText={vm.setReferencia}
-                  placeholder="Ej. comprobante 1234"
-                  placeholderTextColor={tema.textoPlaceholder}
-                  style={styles.input}
-                  value={vm.referencia}
-                />
-                <SelectorImagenComprobante
-                  onCambiar={vm.setComprobanteUri}
-                  uri={vm.comprobanteUri}
+                {!ocultandoPorBusqueda ? (
+                  <Text style={styles.preguntaCliente}>¿A quién le vendes?</Text>
+                ) : null}
+                <SelectorClienteVenta
+                  busqueda={vm.busqueda}
+                  cargando={vm.cargandoClientes}
+                  clienteId={vm.clienteId}
+                  clientes={vm.clientes}
+                  error={vm.errorClientes}
+                  onBlurBusqueda={() => setBusquedaActiva(false)}
+                  onBuscar={vm.buscar}
+                  onCrear={() => empujarRutaUnica(router, '/clientes/nuevo?volverAVenta=1')}
+                  onFocusBusqueda={() => setBusquedaActiva(true)}
+                  onReintentar={() => void vm.cargarClientes()}
+                  onSeleccionar={(id) => {
+                    vm.seleccionarCliente(id);
+                    Keyboard.dismiss();
+                    setBusquedaActiva(false);
+                  }}
+                  permitirCrear={!ocultandoPorBusqueda}
                 />
               </>
             ) : null}
-            {vm.metodoPago ? null : (
-              <Text style={styles.error}>Selecciona el método de pago.</Text>
-            )}
-          </View>
-        )}
-      </ScrollView>
+
+            {vm.paso === 2 ? (
+              <CarritoCredito
+                eliminadoReciente={vm.eliminadoReciente}
+                items={vm.items}
+                onActualizar={vm.actualizarItem}
+                onAgregar={vm.agregarItem}
+                onDeshacerEliminacion={vm.deshacerEliminacion}
+                onLimpiarEliminado={vm.limpiarEliminadoReciente}
+                onQuitar={vm.quitarItem}
+                onReemplazar={vm.setItems}
+                reducirMovimiento={reducirMovimiento}
+              />
+            ) : null}
+
+            {vm.paso === 3 ? (
+              <>
+                <PasoCobroContado
+                  cambioEfectivo={vm.cambioEfectivo}
+                  cliente={clienteSeleccionado}
+                  comprobanteUri={vm.comprobanteUri}
+                  dineroRecibido={vm.dineroRecibido}
+                  faltanteEfectivo={vm.faltanteEfectivo}
+                  items={vm.items}
+                  metodoPago={vm.metodoPago}
+                  onAplicarExacto={vm.aplicarMontoExacto}
+                  onCambiarComprobanteUri={vm.setComprobanteUri}
+                  onCambiarDineroRecibido={vm.cambiarDineroRecibido}
+                  onCambiarMetodo={vm.setMetodoPago}
+                  onCambiarReferencia={vm.setReferencia}
+                  onEditarCliente={() => vm.iniciarEdicionDesdeRevision(1)}
+                  onEditarProductos={() => vm.iniciarEdicionDesdeRevision(2)}
+                  reducirMovimiento={reducirMovimiento}
+                  referencia={vm.referencia}
+                  total={vm.total}
+                  usoExacto={vm.usoExacto}
+                />
+                {vm.resultado === 'error' ? (
+                  <Text accessibilityLiveRegion="assertive" style={styles.error}>
+                    No pudimos registrar la venta localmente. Tus datos siguen aquí para reintentar.
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+          </ScrollView>
+        </Animated.View>
 
         {!ocultandoPorTeclado ? (
-      <View style={styles.pie}>
-          {vm.mostrarResumen ? (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  vm.volverAEditar();
-                }}
-                style={[styles.secundario, styles.secundarioPie]}
-              >
-                <Text style={styles.secundarioTexto}>Volver a editar</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={vm.guardando}
-                onPress={abrirConfirmacion}
-                style={[styles.principal, vm.guardando && styles.deshabilitado]}
-              >
-                <Text style={styles.principalTexto}>
-                  {vm.guardando
-                    ? 'Registrando venta.'
-                    : vm.resultado === 'error'
-                      ? 'Reintentar'
-                      : 'Confirmar venta'}
-                </Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <View style={styles.pieTotal}>
-                <Text style={styles.pieTotalEtiqueta}>Total</Text>
-                <Text accessibilityLiveRegion="polite" style={styles.pieTotalMonto}>
-                  {formatearDinero(vm.total)}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={!vm.puedeRevisar}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  vm.irAResumen();
-                }}
-                style={[styles.principal, !vm.puedeRevisar && styles.deshabilitado]}
-              >
-                <Text style={styles.principalTexto}>Revisar venta</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
+          <View style={styles.pie}>
+            {vm.paso === 2 && vm.items.length > 0 ? (
+              <Text style={styles.resumenPie}>{resumenProductosPie}</Text>
+            ) : null}
+            {mensajeFaltante ? <Text style={styles.ayudaFaltante}>{mensajeFaltante}</Text> : null}
+
+            {vm.editandoDesdeRevision ? (
+              <>
+                <Boton
+                  deshabilitado={!puedeAvanzar}
+                  onPress={vm.guardarEdicionDesdeRevision}
+                  titulo="Guardar y volver al cobro"
+                />
+                <Boton
+                  compacto
+                  onPress={vm.cancelarEdicionDesdeRevision}
+                  titulo="Cancelar cambios"
+                  variante="fantasma"
+                />
+              </>
+            ) : vm.paso < 3 ? (
+              <>
+                <Boton
+                  deshabilitado={!puedeAvanzar}
+                  onPress={() => irAPaso((vm.paso + 1) as 2 | 3)}
+                  titulo={vm.paso === 1 ? 'Continuar a productos' : 'Continuar al cobro'}
+                />
+                {vm.paso > 1 || vm.tieneCambios ? (
+                  <Boton
+                    compacto
+                    onPress={intentarSalir}
+                    titulo="Descartar borrador"
+                    variante="fantasma"
+                  />
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Boton
+                  cargando={vm.guardando}
+                  deshabilitado={!vm.puedeConfirmar || vm.guardando}
+                  onPress={() => abrirModal('confirmar')}
+                  titulo={vm.guardando ? 'Registrando venta…' : 'Revisar cobro'}
+                />
+                <Boton
+                  compacto
+                  onPress={intentarSalir}
+                  titulo="Descartar borrador"
+                  variante="fantasma"
+                />
+              </>
+            )}
+          </View>
         ) : null}
       </KeyboardAvoidingView>
 
@@ -481,54 +591,98 @@ export function VentaContadoScreen({ clienteInicial }: { clienteInicial?: string
             accessibilityViewIsModal
             style={[styles.modal, { transform: [{ scale: escalaModal }] }]}
           >
-            <View style={[styles.modalIcono, modalActivo === 'confirmar' && styles.modalIconoConfirmacion]}>
+            <View
+              style={[
+                styles.modalIcono,
+                modalActivo === 'confirmar' && styles.modalIconoConfirmacion,
+              ]}
+            >
               <IconoLinea
                 color={modalActivo === 'confirmar' ? tema.primario : tema.error}
                 nombre={modalActivo === 'confirmar' ? 'venta' : 'info'}
-                size={26}
+                size={24}
               />
             </View>
+
             <Text accessibilityRole="header" style={styles.modalTitulo}>
               {modalActivo === 'descartar'
                 ? '¿Descartar esta venta?'
-                : '¿Estás seguro de realizar esta venta?'}
+                : '¿Registrar esta venta al contado?'}
             </Text>
+
             {modalActivo === 'descartar' ? (
               <Text style={styles.modalTexto}>
-                Se perderán los datos que ingresaste y la venta no se registrará.
+                Se perderán los datos del borrador y la venta no se registrará.
               </Text>
             ) : (
-              <Text style={styles.modalTexto}>
-                Se registrará como pagada por{' '}
-                <Text style={styles.modalMonto}>{formatearDinero(vm.total)}</Text> mediante{' '}
-                {vm.metodoPago === 'transferencia' ? 'transferencia' : 'efectivo'}.
-              </Text>
+              <View style={styles.modalResumen}>
+                <View style={styles.modalResumenFila}>
+                  <Text style={styles.modalLbl}>Cliente</Text>
+                  <Text style={styles.modalVal}>{clienteSeleccionado?.nombre ?? 'Cliente'}</Text>
+                </View>
+                <View style={styles.modalResumenFila}>
+                  <Text style={styles.modalLbl}>Total de la venta</Text>
+                  <Text style={styles.modalValDestacado}>{formatearDinero(vm.total)}</Text>
+                </View>
+                {vm.metodoPago === 'efectivo' ? (
+                  <>
+                    <View style={styles.modalResumenFila}>
+                      <Text style={styles.modalLbl}>Efectivo recibido</Text>
+                      <Text style={styles.modalVal}>{formatearDinero(vm.dineroRecibido)}</Text>
+                    </View>
+                    <View style={styles.modalResumenFila}>
+                      <Text style={styles.modalLbl}>Cambio a entregar</Text>
+                      <Text style={styles.modalValDestacado}>
+                        {formatearDinero(vm.cambioEfectivo)}
+                      </Text>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.modalResumenFila}>
+                      <Text style={styles.modalLbl}>Método</Text>
+                      <Text style={styles.modalVal}>Transferencia</Text>
+                    </View>
+                    {vm.referencia.trim() ? (
+                      <View style={styles.modalResumenFila}>
+                        <Text style={styles.modalLbl}>Referencia</Text>
+                        <Text style={styles.modalVal}>{vm.referencia.trim()}</Text>
+                      </View>
+                    ) : null}
+                  </>
+                )}
+              </View>
             )}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => cerrarModal()}
-              style={styles.modalSecundario}
-            >
-              <Text style={styles.modalSecundarioTexto}>
-                {modalActivo === 'descartar' ? 'Seguir editando' : 'Volver a revisar'}
-              </Text>
-            </Pressable>
+
             {modalActivo === 'descartar' ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => cerrarModal(salirAVentas)}
-                style={styles.modalPeligro}
-              >
-                <Text style={styles.modalPeligroTexto}>Sí, descartar</Text>
-              </Pressable>
+              <>
+                <Boton onPress={() => cerrarModal()} titulo="Seguir editando" />
+                <Boton
+                  onPress={() => cerrarModal(salirAVentas)}
+                  titulo="Sí, descartar"
+                  variante="peligro"
+                />
+              </>
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={confirmarVenta}
-                style={styles.modalPrincipal}
-              >
-                <Text style={styles.modalPrincipalTexto}>Sí, confirmar venta</Text>
-              </Pressable>
+              <>
+                <Boton
+                  cargando={vm.guardando}
+                  deshabilitado={vm.guardando}
+                  onPress={confirmarVenta}
+                  titulo={
+                    vm.guardando
+                      ? 'Registrando venta…'
+                      : vm.metodoPago === 'transferencia'
+                        ? `Recibí ${formatearDinero(vm.total)} · Registrar venta`
+                        : 'Registrar venta'
+                  }
+                />
+                <Boton
+                  onPress={() => cerrarModal()}
+                  titulo="Volver a revisar"
+                  variante="secundario"
+                />
+              </>
             )}
           </Animated.View>
         </Animated.View>
@@ -541,327 +695,154 @@ function crearEstilos(tema: PaletaTema) {
   return StyleSheet.create({
     segura: { backgroundColor: tema.fondo, flex: 1 },
     flex: { flex: 1 },
-    encabezado: { paddingHorizontal: espaciado.xl, paddingTop: espaciado.sm },
-    volver: {
-      alignItems: 'center',
-      alignSelf: 'flex-start',
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.pill,
-      borderWidth: 1,
-      flexDirection: 'row',
+    encabezado: {
+      borderBottomColor: tema.bordeSuave,
+      borderBottomWidth: 1,
       gap: 8,
-      justifyContent: 'center',
-      minHeight: 42,
-      paddingHorizontal: 12,
+      paddingHorizontal: espaciado.md,
+      paddingVertical: 10,
     },
-    volverPresionado: { opacity: 0.75, transform: [{ scale: 0.98 }] },
-    volverIcono: { alignItems: 'center', height: 20, justifyContent: 'center', width: 20 },
-    volverChevron: { transform: [{ rotate: '180deg' }] },
-    volverTexto: { color: tema.primario, ...tipografia.cuerpoGrande, fontWeight: '700' },
-    tituloFila: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 4 },
-    tituloTexto: { flex: 1 },
-    titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
-    subtitulo: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
     chipOffline: {
       alignSelf: 'flex-start',
       backgroundColor: tema.advertenciaFondo,
-      borderRadius: radios.pill,
-      marginTop: 10,
+      borderRadius: 999,
       paddingHorizontal: 10,
       paddingVertical: 4,
     },
-    chipOfflineTexto: { color: tema.advertencia, fontSize: 11, fontWeight: '700' },
-    progresoFila: { flexDirection: 'row', marginTop: 14 },
-    progresoEtapa: { alignItems: 'center', flex: 1 },
-    progresoLineaFila: { alignItems: 'center', flexDirection: 'row', height: 28, width: '100%' },
-    progresoLinea: { backgroundColor: tema.borde, flex: 1, height: 2 },
+    chipOfflineTexto: { color: tema.advertencia, fontSize: 12, fontWeight: '700' },
+    progresoEstrecho: { gap: 6 },
+    progresoEstrechoTxt: { color: tema.primario, fontSize: 13, fontWeight: '800' },
+    barraFinaFondo: {
+      backgroundColor: tema.bordeSuave,
+      borderRadius: 999,
+      height: 5,
+      overflow: 'hidden',
+    },
+    barraFinaRelleno: { backgroundColor: tema.primario, height: '100%' },
+    progresoFila: { flexDirection: 'row', justifyContent: 'space-between' },
+    progresoEtapa: { alignItems: 'center', flex: 1, gap: 4 },
+    progresoLineaFila: { alignItems: 'center', flexDirection: 'row', width: '100%' },
+    progresoLinea: { backgroundColor: tema.bordeSuave, flex: 1, height: 2 },
     progresoLineaActiva: { backgroundColor: tema.primario },
     progresoLineaOculta: { backgroundColor: 'transparent' },
     progresoNodo: {
       alignItems: 'center',
-      backgroundColor: tema.superficieElevada,
+      backgroundColor: tema.superficie,
       borderColor: tema.borde,
-      borderRadius: radios.pill,
+      borderRadius: 999,
       borderWidth: 1.5,
-      height: 26,
+      height: 24,
       justifyContent: 'center',
-      width: 26,
+      width: 24,
     },
     progresoNodoCompletado: { backgroundColor: tema.exitoFondo, borderColor: tema.primario },
     progresoNodoActual: { backgroundColor: tema.primario, borderColor: tema.primario },
-    progresoNumero: { color: tema.textoSecundario, fontSize: 11, fontWeight: '700' },
+    progresoNumero: { color: tema.textoSecundario, fontSize: 11, fontWeight: '800' },
     progresoNumeroCompletado: { color: tema.primario },
-    progresoNumeroActual: { color: '#FFFFFF' },
-    progresoEtiqueta: {
-      color: tema.textoSecundario,
-      fontSize: 10,
-      fontWeight: '600',
-      minHeight: 24,
-      marginTop: 4,
-      textAlign: 'center',
-    },
+    progresoNumeroActual: { color: tema.heroTexto },
+    progresoEtiqueta: { color: tema.textoSecundario, fontSize: 11, fontWeight: '600' },
     progresoEtiquetaActual: { color: tema.primario, fontWeight: '800' },
-    progreso: { color: tema.textoSecundario, fontSize: 12, fontWeight: '600', marginTop: 7 },
-    contenido: { padding: espaciado.xl, paddingBottom: espaciado.xxxl },
-    seccion: {
-      color: tema.textoPrincipal,
-      ...tipografia.subtitulo,
-      fontWeight: '800',
-      marginBottom: 9,
-      marginTop: espaciado.lg,
-    },
-    ayuda: { color: tema.textoSecundario, fontSize: 14, marginBottom: espaciado.md },
-    clienteResumen: {
-      alignItems: 'center',
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.lg,
-      borderWidth: 1,
-      flexDirection: 'row',
-      gap: espaciado.md,
-      marginBottom: espaciado.md,
-      minHeight: 56,
-      paddingHorizontal: 14,
-    },
-    clienteIcono: {
+    clienteChip: {
       alignItems: 'center',
       backgroundColor: tema.exitoFondo,
-      borderRadius: 999,
-      height: 36,
-      justifyContent: 'center',
-      width: 36,
-    },
-    clienteResumenTexto: { color: tema.textoPrincipal, flex: 1, fontSize: 16, fontWeight: '700' },
-    quitar: { color: tema.error, fontSize: 13, fontWeight: '700' },
-    opciones: { flexDirection: 'row', gap: espaciado.sm },
-    opcion: {
-      alignItems: 'center',
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.lg,
-      borderWidth: 1,
-      flex: 1,
-      flexDirection: 'row',
-      gap: espaciado.xs,
-      justifyContent: 'center',
-      minHeight: 50,
-      paddingHorizontal: espaciado.sm,
-    },
-    opcionActiva: {
-      backgroundColor: tema.exitoFondo,
-      borderColor: tema.primario,
-      borderWidth: 2,
-    },
-    opcionPresionada: { opacity: 0.76 },
-    opcionTexto: {
-      color: tema.textoPrincipal,
-      fontSize: 13,
-      fontWeight: '700',
-      textAlign: 'center',
-    },
-    opcionTextoActivo: {
-      color: tema.primario,
-    },
-    etiqueta: {
-      color: tema.textoPrincipal,
-      fontSize: 13,
-      fontWeight: '700',
-      marginBottom: 6,
-      marginTop: 14,
-    },
-    valor: { color: tema.textoPrincipal, fontSize: 16 },
-    input: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.lg,
-      borderWidth: 1,
-      color: tema.textoPrincipal,
-      fontSize: 16,
-      minHeight: 50,
-      paddingHorizontal: espaciado.md,
-    },
-    tarjeta: {
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.xl,
-      borderWidth: 1,
-      marginBottom: espaciado.md,
-      padding: 14,
-    },
-    tarjetaTitulo: { color: tema.textoPrincipal, fontSize: 16, fontWeight: '800' },
-    resumenItem: {
-      alignItems: 'center',
-      borderBottomColor: tema.bordeSuave,
-      borderBottomWidth: 1,
-      flexDirection: 'row',
-      gap: espaciado.md,
-      paddingVertical: 10,
-    },
-    resumenItemDatos: { flex: 1 },
-    resumenItemConcepto: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
-    resumenItemMeta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
-    resumenItemSubtotal: { color: tema.primarioFuerte, fontSize: 15, fontWeight: '800' },
-    resumenTotalFila: {
-      alignItems: 'center',
+      borderRadius: radios.md,
       flexDirection: 'row',
       justifyContent: 'space-between',
-      paddingTop: espaciado.md,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
     },
-    resumenTotalEtiqueta: { color: tema.textoSecundario, fontSize: 14, fontWeight: '700' },
-    resumenTotalMonto: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800' },
-    aviso: {
-      alignItems: 'center',
-      backgroundColor: tema.informacionFondo,
-      borderRadius: radios.lg,
-      flexDirection: 'row',
-      gap: espaciado.sm,
-      marginBottom: espaciado.md,
-      marginTop: 4,
-      padding: espaciado.md,
-    },
-    avisoTexto: { color: tema.textoPrincipal, flex: 1, fontSize: 14, fontWeight: '600' },
-    error: { color: tema.error, fontSize: 13, marginTop: 6 },
-    secundario: {
-      alignItems: 'center',
-      borderColor: tema.primario,
-      borderRadius: radios.lg,
-      borderWidth: 1,
-      justifyContent: 'center',
-      marginBottom: 10,
-      minHeight: 50,
-    },
-    secundarioPie: { marginBottom: 0 },
-    secundarioTexto: { color: tema.primario, fontSize: 15, fontWeight: '700' },
+    clienteChipTxt: { color: tema.textoSecundario, flex: 1, fontSize: 13 },
+    clienteChipNombre: { color: tema.textoPrincipal, fontWeight: '800' },
+    clienteChipCambiar: { color: tema.primario, fontSize: 13, fontWeight: '800', marginLeft: 8 },
+    contenido: { gap: espaciado.sm, padding: espaciado.md, paddingBottom: 140 },
+    preguntaCliente: { ...tipografia.subtitulo, color: tema.textoPrincipal, fontWeight: '800' },
     pie: {
       backgroundColor: tema.superficie,
       borderTopColor: tema.borde,
       borderTopWidth: 1,
-      gap: espaciado.sm,
-      padding: 14,
+      gap: 8,
+      padding: espaciado.md,
     },
-    pieTotal: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-    pieTotalEtiqueta: { color: tema.textoSecundario, fontSize: 14, fontWeight: '700' },
-    pieTotalMonto: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800' },
-    principal: {
-      alignItems: 'center',
-      backgroundColor: tema.primario,
-      borderRadius: radios.lg,
-      justifyContent: 'center',
-      minHeight: 54,
-      paddingHorizontal: espaciado.lg,
-    },
-    principalTexto: {
-      color: '#FFFFFF',
-      ...tipografia.cuerpoGrande,
-      fontWeight: '800',
-      textAlign: 'center',
-    },
-    deshabilitado: { opacity: 0.45 },
-    exitoPantalla: {
-      alignItems: 'center',
-      flexGrow: 1,
-      justifyContent: 'center',
-      padding: espaciado.xxl,
-      paddingBottom: 132,
-    },
-    exitoBloque: { alignItems: 'center', maxWidth: 460, width: '100%' },
-    exitoIcono: {
-      alignItems: 'center',
-      backgroundColor: tema.exitoFondo,
-      borderRadius: 999,
-      height: 64,
-      justifyContent: 'center',
-      width: 64,
-    },
-    exitoTitulo: {
-      color: tema.textoPrincipal,
-      fontSize: 23,
-      fontWeight: '800',
-      marginTop: espaciado.lg,
-      textAlign: 'center',
-    },
-    exitoTexto: {
-      color: tema.textoSecundario,
-      fontSize: 14,
-      marginTop: espaciado.sm,
-      textAlign: 'center',
-    },
-    exitoAcciones: { gap: espaciado.sm, marginTop: espaciado.xl, width: '100%' },
-    exitoSecundario: { marginBottom: 0 },
-    exitoTerciario: {
-      alignItems: 'center',
-      backgroundColor: tema.superficieElevada,
-      borderColor: tema.borde,
-      borderRadius: radios.lg,
-      borderWidth: 1,
-      justifyContent: 'center',
-      minHeight: 50,
-    },
-    exitoTerciarioTexto: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    resumenPie: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '800', textAlign: 'center' },
+    ayudaFaltante: { color: tema.textoSecundario, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+    error: { color: tema.error, fontSize: 13, fontWeight: '700', textAlign: 'center' },
     modalFondo: {
       alignItems: 'center',
       backgroundColor: tema.overlay,
       bottom: 0,
       justifyContent: 'center',
       left: 0,
-      padding: espaciado.xxl,
+      padding: espaciado.lg,
       position: 'absolute',
       right: 0,
       top: 0,
     },
-    modal: { backgroundColor: tema.superficie, borderColor: tema.borde, borderRadius: radios.xxl, borderWidth: 1, padding: espaciado.xxl, width: '100%' },
+    modal: {
+      backgroundColor: tema.superficie,
+      borderRadius: radios.xl,
+      gap: 12,
+      maxWidth: 400,
+      padding: espaciado.lg,
+      width: '100%',
+    },
     modalIcono: {
       alignItems: 'center',
       alignSelf: 'center',
       backgroundColor: tema.errorFondo,
       borderRadius: 999,
-      height: 56,
+      height: 48,
       justifyContent: 'center',
-      width: 56,
+      width: 48,
     },
     modalIconoConfirmacion: { backgroundColor: tema.exitoFondo },
     modalTitulo: {
+      ...tipografia.subtitulo,
       color: tema.textoPrincipal,
-      fontSize: 21,
       fontWeight: '800',
-      marginTop: espaciado.md,
       textAlign: 'center',
     },
-    modalTexto: {
-      color: tema.textoSecundario,
-      fontSize: 14,
-      marginBottom: espaciado.xl,
-      marginTop: espaciado.sm,
-      textAlign: 'center',
-    },
-    modalMonto: { color: tema.textoPrincipal, fontWeight: '800' },
-    modalPrincipal: {
-      alignItems: 'center',
-      backgroundColor: tema.primario,
+    modalTexto: { color: tema.textoSecundario, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+    modalResumen: {
+      backgroundColor: tema.superficieSecundaria,
       borderRadius: radios.lg,
-      justifyContent: 'center',
-      minHeight: 52,
+      gap: 8,
+      padding: 12,
     },
-    modalPrincipalTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-    modalSecundario: {
+    modalResumenFila: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    modalLbl: { color: tema.textoSecundario, fontSize: 13, fontWeight: '600' },
+    modalVal: { color: tema.textoPrincipal, fontSize: 14, fontWeight: '700' },
+    modalValDestacado: { color: tema.primario, fontSize: 15, fontWeight: '800' },
+    exitoContenedor: {
       alignItems: 'center',
+      flex: 1,
+      gap: 14,
+      justifyContent: 'center',
+      padding: espaciado.lg,
+    },
+    exitoCirculo: {
+      alignItems: 'center',
+      backgroundColor: tema.exitoFondo,
+      borderRadius: 999,
+      height: 76,
+      justifyContent: 'center',
+      width: 76,
+    },
+    exitoTitulo: { ...tipografia.titulo, color: tema.textoPrincipal, fontWeight: '800', textAlign: 'center' },
+    exitoCliente: { color: tema.textoSecundario, fontSize: 16, fontWeight: '700' },
+    exitoTarjeta: {
       backgroundColor: tema.superficie,
       borderColor: tema.borde,
       borderRadius: radios.lg,
       borderWidth: 1,
-      justifyContent: 'center',
-      marginBottom: espaciado.sm,
-      minHeight: 52,
+      gap: 10,
+      padding: 16,
+      width: '100%',
     },
-    modalSecundarioTexto: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
-    modalPeligro: {
-      alignItems: 'center',
-      backgroundColor: tema.error,
-      borderRadius: radios.lg,
-      justifyContent: 'center',
-      minHeight: 52,
-    },
-    modalPeligroTexto: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+    exitoFila: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    exitoLbl: { color: tema.textoSecundario, fontSize: 14 },
+    exitoVal: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
+    exitoSaldo: { color: tema.primario, fontSize: 17, fontWeight: '800' },
+    exitoEstadoSync: { color: tema.textoSecundario, fontSize: 13, textAlign: 'center' },
+    exitoAcciones: { gap: 10, marginTop: 8, width: '100%' },
   });
 }

@@ -30,6 +30,7 @@ import {
 } from '@/sync/coordinadorSync.service';
 
 export type ItemVentaManual = {
+  lineaId?: string;
   productoId?: string;
   concepto: string;
   cantidad: number;
@@ -63,8 +64,15 @@ export function EditorItemsVenta({
   const [seleccionados, setSeleccionados] = useState<Record<string, number>>({});
   const [actualizandoCatalogo, setActualizandoCatalogo] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState<{ nombre: string; uri: string } | null>(null);
-  const [preciosTexto, setPreciosTexto] = useState<Record<number, string>>({});
+  const [preciosTexto, setPreciosTexto] = useState<Record<string, string>>({});
+  const [focoPrecioClave, setFocoPrecioClave] = useState<string | null>(null);
   const montadoRef = useRef(true);
+  const secuenciaRef = useRef(0);
+
+  const obtenerClaveItem = (item: ItemVentaManual, indice: number): string => {
+    if (item.lineaId) return item.lineaId;
+    return `item-${indice}-${item.productoId ?? 'manual'}`;
+  };
 
   useEffect(() => () => {
     montadoRef.current = false;
@@ -149,6 +157,7 @@ export function EditorItemsVenta({
     const elegidos = catalogo
       .filter((p) => (seleccionados[p.id] ?? 0) > 0)
       .map((p) => ({
+        lineaId: `cat-${p.id}-${++secuenciaRef.current}`,
         productoId: p.id,
         concepto: p.nombre,
         cantidad: seleccionados[p.id],
@@ -164,19 +173,22 @@ export function EditorItemsVenta({
         base.splice(indiceCatalogo + 1, 0, ...restantes);
       }
       onReemplazarItems(base);
-      const nuevosPrecios: Record<number, string> = {};
+      const nuevosPrecios: Record<string, string> = {};
       base.forEach((it, idx) => {
         if (it.precioUnitario > 0) {
-          nuevosPrecios[idx] = (it.precioUnitario / 100).toFixed(2);
+          nuevosPrecios[obtenerClaveItem(it, idx)] = (it.precioUnitario / 100)
+            .toFixed(2)
+            .replace('.', ',');
         }
       });
       setPreciosTexto(nuevosPrecios);
     } else {
       const primero = elegidos[0];
       onActualizar(indiceCatalogo, primero);
+      const clave = primero.lineaId ?? `cat-${primero.productoId}`;
       setPreciosTexto((prev) => ({
         ...prev,
-        [indiceCatalogo]: (primero.precioUnitario / 100).toFixed(2),
+        [clave]: (primero.precioUnitario / 100).toFixed(2).replace('.', ','),
       }));
     }
     setSeleccionados({});
@@ -184,14 +196,15 @@ export function EditorItemsVenta({
     setBusquedaCatalogo('');
   };
 
-  const cambiarPrecioTexto = (indice: number, texto: string) => {
-    setPreciosTexto((prev) => ({ ...prev, [indice]: texto }));
+  const cambiarPrecioTexto = (indice: number, clave: string, texto: string) => {
+    setPreciosTexto((prev) => ({ ...prev, [clave]: texto }));
     onActualizar(indice, { precioUnitario: textoACentavos(texto) ?? 0 });
   };
 
-  const resetearAManual = (indice: number) => {
-    setPreciosTexto((prev) => ({ ...prev, [indice]: '' }));
+  const resetearAManual = (indice: number, clave: string) => {
+    setPreciosTexto((prev) => ({ ...prev, [clave]: '' }));
     onActualizar(indice, {
+      lineaId: clave,
       productoId: undefined,
       concepto: '',
       cantidad: 1,
@@ -222,13 +235,20 @@ export function EditorItemsVenta({
   return (
     <>
       {items.map((item, indice) => {
+        const clave = obtenerClaveItem(item, indice);
         const esDeCatalogo = Boolean(item.productoId);
         const productoCatalogo = item.productoId
           ? catalogo.find((p) => p.id === item.productoId)
           : undefined;
         const stockDisponible = productoCatalogo?.stock ?? null;
+        const valorPrecio =
+          focoPrecioClave === clave
+            ? (preciosTexto[clave] ?? '')
+            : item.precioUnitario > 0
+              ? (item.precioUnitario / 100).toFixed(2).replace('.', ',')
+              : (preciosTexto[clave] ?? '');
         return (
-        <View key={indice} style={styles.tarjeta}>
+        <View key={clave} style={styles.tarjeta}>
           <View style={styles.tarjetaCabecera}>
             <View style={styles.cabeceraIzquierda}>
               <View style={styles.indiceChip}>
@@ -248,7 +268,7 @@ export function EditorItemsVenta({
               {esDeCatalogo ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => resetearAManual(indice)}
+                  onPress={() => resetearAManual(indice, clave)}
                   style={styles.manualChip}
                 >
                   <Text style={styles.manualChipTexto}>Manual</Text>
@@ -310,11 +330,13 @@ export function EditorItemsVenta({
                   accessibilityLabel={`Precio del item ${indice + 1} en dolares`}
                   editable={!esDeCatalogo}
                   keyboardType="decimal-pad"
-                  onChangeText={(v) => cambiarPrecioTexto(indice, v)}
+                  onBlur={() => setFocoPrecioClave((actual) => (actual === clave ? null : actual))}
+                  onChangeText={(v) => cambiarPrecioTexto(indice, clave, v)}
+                  onFocus={() => setFocoPrecioClave(clave)}
                   placeholder="0,00"
                   placeholderTextColor={tema.textoPlaceholder}
                   style={styles.inputDineroCampo}
-                  value={preciosTexto[indice]}
+                  value={valorPrecio}
                 />
               </View>
               {item.precioUnitario <= 0 ? (

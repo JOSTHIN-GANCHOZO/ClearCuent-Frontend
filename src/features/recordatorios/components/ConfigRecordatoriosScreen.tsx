@@ -1,7 +1,9 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -27,6 +29,20 @@ import { Tarjeta } from '@/shared/components/ui/Tarjeta';
 import { useTema } from '@/shared/theme/TemaContext';
 import { espaciado, radios, tipografia, type PaletaTema } from '@/shared/theme/tema';
 
+function renderizarVistaPrevia(texto: string, estiloNegrita: object) {
+  const partes = texto.split(/(\*[^*\n]+\*)/g);
+  return partes.map((parte, indice) => {
+    if (parte.length >= 3 && parte.startsWith('*') && parte.endsWith('*')) {
+      return (
+        <Text key={indice} style={estiloNegrita}>
+          {parte.slice(1, -1)}
+        </Text>
+      );
+    }
+    return <Fragment key={indice}>{parte}</Fragment>;
+  });
+}
+
 function Stepper({
   etiqueta,
   valor,
@@ -46,6 +62,7 @@ function Stepper({
   onCambiar: (nuevo: number) => void;
   s: ReturnType<typeof crearEstilos>;
 }) {
+  const { movimientoReducido } = useTema();
   return (
     <View style={s.filaStepper}>
       <View style={s.stepperTexto}>
@@ -60,7 +77,11 @@ function Stepper({
           accessibilityRole="button"
           disabled={deshabilitado || valor <= min}
           onPress={() => onCambiar(Math.max(min, valor - 1))}
-          style={[s.stepperBoton, (deshabilitado || valor <= min) && s.deshabilitado]}
+          style={({ pressed }) => [
+            s.stepperBoton,
+            (deshabilitado || valor <= min) && s.deshabilitado,
+            pressed && !movimientoReducido && { transform: [{ scale: 0.96 }] },
+          ]}
         >
           <Text style={s.stepperSimbolo}>−</Text>
         </Pressable>
@@ -69,7 +90,11 @@ function Stepper({
           accessibilityRole="button"
           disabled={deshabilitado || valor >= max}
           onPress={() => onCambiar(Math.min(max, valor + 1))}
-          style={[s.stepperBoton, (deshabilitado || valor >= max) && s.deshabilitado]}
+          style={({ pressed }) => [
+            s.stepperBoton,
+            (deshabilitado || valor >= max) && s.deshabilitado,
+            pressed && !movimientoReducido && { transform: [{ scale: 0.96 }] },
+          ]}
         >
           <Text style={s.stepperSimbolo}>+</Text>
         </Pressable>
@@ -89,9 +114,29 @@ const horaADate = (hhmm: string): Date => {
 export function ConfigRecordatoriosScreen() {
   const vm = useConfigRecordatoriosViewModel();
   const identidad = useIdentidadPanel();
-  const { tema } = useTema();
+  const { tema, sombra, movimientoReducido } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
   const [mostrarHora, setMostrarHora] = useState(false);
+  const [opacidadPrevia] = useState(() => new Animated.Value(1));
+  const animPreviaRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    animPreviaRef.current?.stop();
+    if (movimientoReducido) {
+      opacidadPrevia.setValue(1);
+      return;
+    }
+    opacidadPrevia.setValue(0.6);
+    const anim = Animated.timing(opacidadPrevia, {
+      toValue: 1,
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animPreviaRef.current = anim;
+    anim.start();
+    return () => anim.stop();
+  }, [movimientoReducido, opacidadPrevia, vm.plantillaMensaje]);
 
   if (vm.cargando) {
     return <CargaPantalla titulo="Cargando recordatorios" />;
@@ -219,7 +264,7 @@ export function ConfigRecordatoriosScreen() {
             <View style={s.filaSwitch}>
               <View style={s.stepperTexto}>
                 <Text style={s.stepperEtiqueta}>Hora de envío</Text>
-                <Text style={s.meta}>Horario permitido: 08:00 a 20:00</Text>
+                <Text style={s.meta}>Horario permitido: {'08:00\u00A0a\u00A020:00'}</Text>
               </View>
               <Pressable
                 accessibilityLabel="Seleccionar hora de envío"
@@ -285,19 +330,22 @@ export function ConfigRecordatoriosScreen() {
               })}
             </View>
 
-            <View style={s.vistaPreviaCaja}>
+            <Animated.View style={[s.vistaPreviaCaja, { opacity: opacidadPrevia }]}>
               <Text style={s.vistaPreviaEtiqueta}>Vista previa del mensaje</Text>
               <Text style={s.vistaPreviaTexto}>
-                {previsualizarPlantillaRecordatorio(
-                  vm.plantillaMensaje,
-                  identidad?.negocio?.trim() || identidad?.nombre?.trim() || 'Mi Negocio',
+                {renderizarVistaPrevia(
+                  previsualizarPlantillaRecordatorio(
+                    vm.plantillaMensaje,
+                    identidad?.negocio?.trim() || identidad?.nombre?.trim() || 'Mi Negocio',
+                  ),
+                  s.vistaPreviaNegrita,
                 )}
               </Text>
-            </View>
+            </Animated.View>
           </Tarjeta>
         </ScrollView>
 
-        <View style={s.pie}>
+        <View style={[s.pie, sombra.suave]}>
           <Boton
             cargando={vm.guardando}
             deshabilitado={!vm.online}
@@ -333,16 +381,16 @@ function crearEstilos(tema: PaletaTema) {
     volverTexto: { color: tema.primario, ...tipografia.cuerpo, fontWeight: '700' },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5 },
     subtitulo: { color: tema.textoSecundario, ...tipografia.apoyo, marginTop: 4 },
-    contenido: { gap: espaciado.lg, padding: espaciado.xl, paddingTop: espaciado.md },
+    contenido: { gap: espaciado.lg, padding: espaciado.xl, paddingBottom: espaciado.xxl, paddingTop: espaciado.md },
     aviso: { borderLeftWidth: 4, borderRadius: radios.md, padding: espaciado.md },
     avisoTitulo: { fontWeight: '700' },
     avisoTexto: { marginTop: 4 },
     tarjeta: { gap: espaciado.md },
-    filaStepper: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', gap: espaciado.md },
+    filaStepper: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, justifyContent: 'space-between', minHeight: 44 },
     stepperTexto: { flex: 1 },
     stepperEtiqueta: { color: tema.textoPrincipal, fontWeight: '700', ...tipografia.cuerpoGrande },
     stepperValor: { color: tema.primario, fontWeight: '800', marginTop: 2 },
-    stepperControles: { flexDirection: 'row', gap: espaciado.sm },
+    stepperControles: { flexDirection: 'row', gap: espaciado.sm, justifyContent: 'flex-end', width: 88 },
     stepperBoton: {
       alignItems: 'center',
       backgroundColor: tema.superficieSecundaria,
@@ -355,7 +403,7 @@ function crearEstilos(tema: PaletaTema) {
     },
     stepperSimbolo: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '800' },
     divisor: { backgroundColor: tema.bordeSuave, height: 1 },
-    filaSwitch: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, justifyContent: 'space-between' },
+    filaSwitch: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, justifyContent: 'space-between', minHeight: 44 },
     meta: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
     horaBoton: {
       backgroundColor: tema.superficieTerciaria,
@@ -372,7 +420,7 @@ function crearEstilos(tema: PaletaTema) {
       backgroundColor: tema.superficieSecundaria,
       borderColor: tema.borde,
       borderRadius: radios.lg,
-      borderWidth: 1,
+      borderWidth: 1.5,
       flexDirection: 'row',
       gap: espaciado.md,
       justifyContent: 'space-between',
@@ -387,7 +435,7 @@ function crearEstilos(tema: PaletaTema) {
     tonoDescripcion: { color: tema.textoSecundario, ...tipografia.cuerpo, marginTop: 2 },
     tonoRadio: {
       alignItems: 'center',
-      borderColor: tema.borde,
+      borderColor: tema.textoSecundario,
       borderRadius: radios.pill,
       borderWidth: 1.5,
       height: 22,
@@ -416,6 +464,10 @@ function crearEstilos(tema: PaletaTema) {
       color: tema.textoPrincipal,
       ...tipografia.cuerpo,
       lineHeight: 20,
+    },
+    vistaPreviaNegrita: {
+      color: tema.textoPrincipal,
+      fontWeight: '800',
     },
     deshabilitado: { opacity: 0.45 },
     pie: { backgroundColor: tema.fondo, borderTopColor: tema.borde, borderTopWidth: 1, padding: espaciado.lg },

@@ -340,7 +340,7 @@ export function ListaVentasScreen() {
       <ScrollView
         contentContainerStyle={[
           estilos.contenido,
-          { paddingBottom: busquedaActiva ? 16 : Math.max(96, altura + 84) },
+          { paddingBottom: busquedaActiva ? 16 : Math.max(108, altura + 92) },
         ]}
         keyboardDismissMode="none"
         keyboardShouldPersistTaps="handled"
@@ -396,9 +396,9 @@ export function ListaVentasScreen() {
               onPress={() => empujarRutaUnica(router, `/ventas/${venta.id}` as never)}
               style={({ pressed }) => [
                 estilos.tarjeta,
-                { backgroundColor: tema.superficieElevada, borderColor: tema.borde, shadowColor: tema.sombra },
+                { backgroundColor: tema.superficieElevada, borderColor: tema.bordeSuave, shadowColor: tema.sombra },
                 sombra.suave,
-                pressed && { backgroundColor: tema.superficieSecundaria },
+                pressed && { backgroundColor: tema.superficieSecundaria, transform: [{ scale: 0.99 }] },
               ]}
             >
               <View style={estilos.tarjetaContenido}>
@@ -436,7 +436,13 @@ export function ListaVentasScreen() {
                         Saldo {formatearDinero(venta.saldo)}
                       </Text>
                     ) : null}
-                    <Text style={[estilos.total, { color: tema.textoSecundario }]}>
+                    <Text
+                      style={[
+                        estilos.total,
+                        { color: tema.textoSecundario },
+                        venta.estado === 'anulada' && estilos.totalAnulado,
+                      ]}
+                    >
                       Total {formatearDinero(venta.total)}
                     </Text>
                   </View>
@@ -545,7 +551,7 @@ function crearEstilos(tema: PaletaTema) {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: espaciado.sm,
-      marginTop: 10,
+      marginTop: 6,
       paddingHorizontal: espaciado.xl,
     },
     filtrosBoton: {
@@ -586,7 +592,7 @@ function crearEstilos(tema: PaletaTema) {
     },
     quitarFiltros: { fontSize: 12, fontWeight: '700' },
     syncFila: { marginHorizontal: espaciado.xl, marginTop: espaciado.sm },
-    filtrosContenido: { gap: espaciado.sm, paddingHorizontal: espaciado.xl },
+    filtrosContenido: { gap: espaciado.sm, paddingLeft: espaciado.xl, paddingRight: espaciado.xxl },
     chip: {
       alignItems: 'center',
       borderRadius: radios.pill,
@@ -623,6 +629,7 @@ function crearEstilos(tema: PaletaTema) {
     montos: { alignItems: 'flex-end' },
     saldo: { ...tipografia.cuerpo, fontWeight: '700' },
     total: { ...tipografia.cuerpo, marginTop: 2 },
+    totalAnulado: { textDecorationLine: 'line-through' },
     sync: { fontSize: 12, fontWeight: '600', marginTop: 10 },
     modalFondo: {
       backgroundColor: tema.overlay,

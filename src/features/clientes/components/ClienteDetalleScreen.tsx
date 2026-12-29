@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Linking,
   Pressable,
   ScrollView,
@@ -68,9 +70,50 @@ function tituloMovimiento(tipo: 'venta' | 'pago', tipoPago: string | null): stri
 export function ClienteDetalleScreen({ id }: { id: string }) {
   const { estado, cargar, cambiarRecordatorios } = useClienteViewModel(id);
   const identidad = useIdentidadPanel();
-  const { tema } = useTema();
+  const { tema, movimientoReducido } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
   const [apartadoActivo, setApartadoActivo] = useState<ApartadoCliente>('resumen');
+  const indicePrevioRef = useRef(0);
+  const direccionRef = useRef(1);
+  const [opacidadContenido] = useState(() => new Animated.Value(1));
+  const [desplazamientoContenido] = useState(() => new Animated.Value(0));
+  const animContenidoRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  const seleccionarApartado = (nuevo: ApartadoCliente) => {
+    if (nuevo === apartadoActivo) return;
+    const nuevoIndice = APARTADOS_CLIENTE.findIndex((a) => a.id === nuevo);
+    direccionRef.current = nuevoIndice >= indicePrevioRef.current ? 1 : -1;
+    indicePrevioRef.current = nuevoIndice;
+    setApartadoActivo(nuevo);
+  };
+
+  useEffect(() => {
+    animContenidoRef.current?.stop();
+    if (movimientoReducido) {
+      opacidadContenido.setValue(1);
+      desplazamientoContenido.setValue(0);
+      return;
+    }
+    opacidadContenido.setValue(0);
+    desplazamientoContenido.setValue(direccionRef.current * 10);
+    const anim = Animated.parallel([
+      Animated.timing(opacidadContenido, {
+        toValue: 1,
+        duration: 190,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(desplazamientoContenido, {
+        toValue: 0,
+        duration: 190,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    animContenidoRef.current = anim;
+    anim.start();
+    return () => anim.stop();
+  }, [apartadoActivo, desplazamientoContenido, movimientoReducido, opacidadContenido]);
   // RF-12/RF-13: valores por defecto defensivos para consumidores previos que no
   // aportan clasificación, créditos o historial (solo afectan a pruebas heredadas).
   const clasificacionCliente: ClasificacionCliente =
@@ -146,12 +189,14 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                     {estado.resumen.saldoPendiente > 0 ? 'Con deuda' : 'Al día'}
                   </Text>
                 </View>
-                {/* RF-13 CA1: indicador de estado en el perfil, junto a los actuales. */}
-                <View style={[styles.badge, { backgroundColor: tonoEstado(clasificacionCliente.estado, tema).fondo }]}>
-                  <Text style={[styles.badgeTexto, { color: tonoEstado(clasificacionCliente.estado, tema).texto }]}>
-                    {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
-                  </Text>
-                </View>
+                {/* RF-13 CA1: indicador de estado en el perfil; evita duplicar "Al día" cuando no hay deuda. */}
+                {!(estado.resumen.saldoPendiente <= 0 && clasificacionCliente.estado === 'al_dia') ? (
+                  <View style={[styles.badge, { backgroundColor: tonoEstado(clasificacionCliente.estado, tema).fondo }]}>
+                    <Text style={[styles.badgeTexto, { color: tonoEstado(clasificacionCliente.estado, tema).texto }]}>
+                      {ETIQUETA_ESTADO_CLIENTE[clasificacionCliente.estado]}
+                    </Text>
+                  </View>
+                ) : null}
                 {estado.comportamientoPago ? (
                   <View
                     style={[
@@ -267,7 +312,7 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                     accessibilityRole="button"
                     accessibilityState={{ selected: activo }}
                     key={apartado.id}
-                    onPress={() => setApartadoActivo(apartado.id)}
+                    onPress={() => seleccionarApartado(apartado.id)}
                     style={({ pressed }) => [
                       styles.apartadoBoton,
                       activo && styles.apartadoBotonActivo,
@@ -289,6 +334,12 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
               })}
             </ScrollView>
 
+            <Animated.View
+              style={{
+                opacity: opacidadContenido,
+                transform: [{ translateX: desplazamientoContenido }],
+              }}
+            >
             {apartadoActivo === 'resumen' ? (
               <>
                 <Text style={styles.seccion}>Resumen</Text>
@@ -531,7 +582,17 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                             </Text>
                           </View>
                           <Text
-                            style={[styles.movimientoImporte, evento.esAnulado && styles.movimientoAnulado]}
+                            style={[
+                              styles.movimientoImporte,
+                              {
+                                color: evento.esAnulado
+                                  ? tema.textoSecundario
+                                  : evento.tipo === 'pago'
+                                    ? tema.exito
+                                    : tema.textoPrincipal,
+                              },
+                              evento.esAnulado && styles.movimientoAnulado,
+                            ]}
                           >
                             {formatearDinero(evento.importe)}
                           </Text>
@@ -542,6 +603,7 @@ export function ClienteDetalleScreen({ id }: { id: string }) {
                 )}
               </>
             ) : null}
+            </Animated.View>
           </>
         ) : null}
       </ScrollView>
@@ -622,11 +684,11 @@ function crearEstilos(tema: PaletaTema) {
       alignItems: 'center',
       backgroundColor: tema.exitoFondo,
       borderRadius: 999,
-      height: 76,
+      height: 70,
       justifyContent: 'center',
-      width: 76,
+      width: 70,
     },
-    avatarTexto: { color: tema.primario, fontSize: 26, fontWeight: '800' },
+    avatarTexto: { color: tema.primario, fontSize: 24, fontWeight: '800' },
     titulo: { color: tema.textoPrincipal, ...tipografia.titulo, fontWeight: '800', letterSpacing: -0.5, marginTop: 12, textAlign: 'center' },
     telefonoFila: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 5 },
     telefono: { color: tema.textoSecundario, fontSize: 15 },
@@ -640,9 +702,9 @@ function crearEstilos(tema: PaletaTema) {
       flexDirection: 'row',
       gap: espaciado.sm,
       justifyContent: 'center',
-      marginTop: espaciado.md,
-      minHeight: 52,
-      paddingHorizontal: espaciado.lg,
+      marginTop: 12,
+      minHeight: 48,
+      paddingHorizontal: espaciado.md,
     },
     editarTexto: { color: tema.primario, fontSize: 15, fontWeight: '800' },
     deshabilitado: { opacity: 0.45 },
@@ -657,7 +719,7 @@ function crearEstilos(tema: PaletaTema) {
     avisoTitulo: { color: tema.informacion, fontWeight: '700' },
     avisoTexto: { color: tema.textoPrincipal, marginTop: 3 },
     apartadosScroll: { flexGrow: 0, marginTop: espaciado.md },
-    apartados: { alignItems: 'center', gap: 8, paddingVertical: 4 },
+    apartados: { alignItems: 'center', gap: 8, paddingRight: espaciado.md, paddingVertical: 4 },
     apartadoBoton: {
       alignItems: 'center',
       backgroundColor: tema.superficieElevada,
@@ -668,7 +730,7 @@ function crearEstilos(tema: PaletaTema) {
       gap: 6,
       justifyContent: 'center',
       minHeight: 42,
-      paddingHorizontal: 15,
+      paddingHorizontal: 14,
     },
     apartadoBotonActivo: { backgroundColor: tema.primario, borderColor: tema.primario },
     apartadoPresionado: { opacity: 0.78 },
@@ -762,6 +824,6 @@ function crearEstilos(tema: PaletaTema) {
     movimientoTitulo: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '700' },
     movimientoFecha: { color: tema.textoSecundario, fontSize: 12, marginTop: 2 },
     movimientoImporte: { color: tema.textoPrincipal, fontSize: 15, fontWeight: '800' },
-    movimientoAnulado: { color: tema.error, textDecorationLine: 'line-through' },
+    movimientoAnulado: { textDecorationLine: 'line-through' },
   });
 }

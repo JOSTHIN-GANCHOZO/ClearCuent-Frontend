@@ -1,17 +1,24 @@
 import { addDays, addMonths, format, getDaysInMonth, parseISO, setDate } from 'date-fns';
 
+import { fechaNegocioEnZona } from '@/shared/fechas';
+
 export type Frecuencia = 'semanal' | 'quincenal' | 'mensual';
 export type CuotaCalculada = { numero: number; fechaVencimiento: string; monto: number };
 
 // RF-17 CA3: sugiere la primera cuota contando desde hoy según la frecuencia.
 // semanal +7, quincenal +15, mensual mismo día del mes siguiente (o último).
-export function siguienteFechaPago(frecuencia: Frecuencia, desde: Date = new Date()): string {
+export function siguienteFechaPago(
+  frecuencia: Frecuencia,
+  desde: Date = new Date(),
+  zonaHoraria?: string,
+): string {
+  const base = zonaHoraria ? parseISO(fechaNegocioEnZona(desde, zonaHoraria)) : desde;
   const fecha =
     frecuencia === 'semanal'
-      ? addDays(desde, 7)
+      ? addDays(base, 7)
       : frecuencia === 'quincenal'
-        ? addDays(desde, 15)
-        : addMonths(desde, 1);
+        ? addDays(base, 15)
+        : addMonths(base, 1);
   return format(fecha, 'yyyy-MM-dd');
 }
 

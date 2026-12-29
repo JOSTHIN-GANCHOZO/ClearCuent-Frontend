@@ -189,7 +189,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     }, [estado.tipo]),
   );
 
-  const paddingInferior = Math.max(28, altura + 16);
+  const paddingInferior = Math.max(40, altura + 32);
 
   if (estado.tipo === 'cargando') {
     return (
@@ -416,7 +416,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
               )}
             </View>
             <View style={estilos.identidadTexto}>
-              <Text numberOfLines={1} style={estilos.nombreIdentidad}>
+              <Text numberOfLines={2} style={estilos.nombreIdentidad}>
                 {estado.perfil.nombre}
               </Text>
               <Text numberOfLines={1} style={estilos.negocioIdentidad}>
@@ -787,6 +787,8 @@ function crearEstilos(tema: PaletaTema) {
       borderColor: 'rgba(255, 255, 255, 0.35)',
       borderRadius: radios.pill,
       borderWidth: 1,
+      justifyContent: 'center',
+      minHeight: 38,
       paddingHorizontal: 14,
       paddingVertical: 8,
     },
@@ -815,16 +817,23 @@ function crearEstilos(tema: PaletaTema) {
       flexDirection: 'row',
       justifyContent: 'space-between',
       paddingHorizontal: espaciado.lg,
-      paddingVertical: 14,
+      paddingVertical: 13,
     },
     etiquetaDato: { color: tema.textoSecundario, ...tipografia.cuerpo, fontWeight: '600' },
-    valorDato: { color: tema.textoPrincipal, ...tipografia.cuerpoGrande, fontWeight: '700' },
+    valorDato: {
+      color: tema.textoPrincipal,
+      ...tipografia.cuerpoGrande,
+      flexShrink: 1,
+      fontWeight: '700',
+      marginLeft: espaciado.md,
+      textAlign: 'right',
+    },
     filaAjuste: {
       alignItems: 'center',
       flexDirection: 'row',
-      minHeight: 62,
+      minHeight: 58,
       paddingHorizontal: espaciado.lg,
-      paddingVertical: 12,
+      paddingVertical: 11,
     },
     filaAjustePresionada: { backgroundColor: tema.superficieSecundaria },
     contenedorIconoAjuste: {

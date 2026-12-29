@@ -4,14 +4,16 @@ import { ventaContadoSchema } from '@/features/ventas/schemas/ventaContado.schem
 
 const CLIENTE = '11111111-1111-4111-8111-111111111111';
 const BASE = {
+  clienteId: CLIENTE,
   items: [{ concepto: 'Producto', cantidad: 2, precioUnitario: 500 }],
   metodoPago: 'efectivo' as const,
 };
 
 describe('RF-16 — esquema de venta al contado', () => {
-  test('RF-16 CA2: el cliente es opcional (ausente o presente)', () => {
+  test('RF-16 CA2: el cliente es obligatorio (acepta UUID válido y rechaza ausencia)', () => {
+    const { clienteId: _omitido, ...sinCliente } = BASE;
+    expect(ventaContadoSchema.safeParse(sinCliente).success).toBe(false);
     expect(ventaContadoSchema.safeParse(BASE).success).toBe(true);
-    expect(ventaContadoSchema.safeParse({ ...BASE, clienteId: CLIENTE }).success).toBe(true);
   });
 
   test('RF-16 CA2: rechaza un cliente que no es UUID', () => {

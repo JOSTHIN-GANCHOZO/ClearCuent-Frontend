@@ -40,7 +40,7 @@ const textoDesdeCentavos = (centavos: number): string =>
 // RF-30 / RF-31: detalle, edición online y anulación con motivo obligatorio.
 export function EgresoDetalleScreen({ id }: { id: string }) {
   const vm = useEgresoDetalleViewModel(id);
-  const { tema } = useTema();
+  const { tema, sombra } = useTema();
   const s = useMemo(() => crearEstilos(tema), [tema]);
 
   const [editando, setEditando] = useState(false);
@@ -247,7 +247,7 @@ export function EgresoDetalleScreen({ id }: { id: string }) {
               </View>
             </Tarjeta>
           ) : (
-            <Tarjeta>
+            <Tarjeta estilo={[s.tarjetaInfo, sombra.suave]}>
               <View style={s.datoFila}>
                 <Text style={s.datoEtiqueta}>Fecha</Text>
                 <Text style={s.datoValor}>{formatearFechaVisible(e.fecha)}</Text>
@@ -268,7 +268,7 @@ export function EgresoDetalleScreen({ id }: { id: string }) {
 
         {!anulado && !editando ? (
           <View style={s.pie}>
-            <View style={s.filaAcciones}>
+            <View style={[s.filaAcciones, s.filaAccionesPie]}>
               <Boton
                 deshabilitado={!vm.online}
                 estilo={s.flex}
@@ -348,7 +348,14 @@ function crearEstilos(tema: PaletaTema) {
     hero: { padding: espaciado.lg },
     heroCabecera: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
     heroTipo: { color: tema.heroTextoSuave, ...tipografia.etiqueta, fontWeight: '700', textTransform: 'uppercase' },
-    heroEstadoChip: { backgroundColor: tema.heroBorde, borderRadius: radios.pill, paddingHorizontal: 10, paddingVertical: 4 },
+    heroEstadoChip: {
+      backgroundColor: 'rgba(255, 255, 255, 0.22)',
+      borderColor: 'rgba(255, 255, 255, 0.3)',
+      borderRadius: radios.pill,
+      borderWidth: 1,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
     heroEstadoTexto: { color: tema.heroTexto, fontSize: 12, fontWeight: '700' },
     heroMonto: { color: tema.heroTexto, ...tipografia.display, fontWeight: '800', marginTop: 8 },
     heroConcepto: { color: tema.heroTextoSuave, ...tipografia.cuerpoGrande, marginTop: 4 },
@@ -364,11 +371,20 @@ function crearEstilos(tema: PaletaTema) {
     fechaBoton: { alignItems: 'center', borderRadius: radios.lg, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: espaciado.lg },
     fechaTexto: { color: tema.textoPrincipal, fontWeight: '700' },
     fechaCambiar: { color: tema.primario, fontWeight: '700' },
-    datoFila: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
-    datoEtiqueta: { color: tema.textoSecundario, ...tipografia.cuerpo },
-    datoValor: { color: tema.textoPrincipal, fontWeight: '700' },
+    tarjetaInfo: { paddingVertical: espaciado.md },
+    datoFila: { alignItems: 'center', flexDirection: 'row', gap: espaciado.md, justifyContent: 'space-between', paddingVertical: 5 },
+    datoEtiqueta: { color: tema.textoSecundario, flexShrink: 1, ...tipografia.cuerpo },
+    datoValor: { color: tema.textoPrincipal, flexShrink: 1, fontWeight: '700', textAlign: 'right' },
     filaAcciones: { flexDirection: 'row', gap: espaciado.sm, marginTop: espaciado.md },
-    pie: { backgroundColor: tema.fondo, borderTopColor: tema.borde, borderTopWidth: 1, padding: espaciado.lg },
+    filaAccionesPie: { marginTop: 0 },
+    pie: {
+      backgroundColor: tema.fondo,
+      borderTopColor: tema.bordeSuave,
+      borderTopWidth: 1,
+      paddingHorizontal: espaciado.xl,
+      paddingBottom: espaciado.md,
+      paddingTop: espaciado.sm,
+    },
     errorTexto: { color: tema.error, fontWeight: '600', marginTop: 4 },
     modalDescripcion: { color: tema.textoSecundario, marginBottom: espaciado.md },
     modalAcciones: { marginTop: espaciado.md },
