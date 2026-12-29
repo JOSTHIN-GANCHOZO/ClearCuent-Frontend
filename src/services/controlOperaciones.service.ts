@@ -214,6 +214,7 @@ export async function aceptarYTransferirControlAWeb(
 
 async function reencolarOperacionesPorControl(): Promise<number> {
   const db = await obtenerBaseDatosLocal();
+  if (typeof db.getAllAsync !== 'function') return 0;
   const filas = await db.getAllAsync<{
     id_operacion: string;
     tipo: string;

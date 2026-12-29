@@ -30,6 +30,16 @@ export function useControlOperaciones() {
           setEstado(activado);
           setError(null);
           return;
+        } catch (errRec: unknown) {
+          const serverMsg = (
+            errRec as { response?: { data?: { error?: { mensaje?: string } } } }
+          )?.response?.data?.error?.mensaje;
+          if (serverMsg) {
+            setError(serverMsg);
+          } else {
+            setError('No pudimos completar la devolución del control. Reintenta.');
+          }
+          return;
         } finally {
           enProgresoRef.current = false;
           setProcesando(false);

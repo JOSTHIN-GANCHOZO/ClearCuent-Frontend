@@ -203,18 +203,6 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
           {detalle.estadoSync === 'error' && detalle.motivoSync ? (
             <Text style={styles.heroSyncMotivo}>{detalle.motivoSync}</Text>
           ) : null}
-          {detalle.estadoSync === 'error' && vm.online ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={vm.reintentandoSync}
-              onPress={() => void vm.reintentarSincronizacion()}
-              style={styles.heroReintentarSync}
-            >
-              <Text style={styles.heroReintentarSyncTexto}>
-                {vm.reintentandoSync ? 'Sincronizando...' : 'Reintentar sincronización'}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       </TarjetaHero>
 
@@ -595,15 +583,6 @@ function crearEstilos(tema: PaletaTema) {
     heroSyncEstado: { color: tema.heroTexto, fontSize: 12, fontWeight: '800' },
     heroSyncError: { color: '#FFE0DC' },
     heroSyncMotivo: { color: '#FFE0DC', fontSize: 11, fontWeight: '600', marginTop: 2 },
-    heroReintentarSync: {
-      marginTop: 6,
-      alignSelf: 'flex-start',
-      backgroundColor: 'rgba(255, 255, 255, 0.2)',
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-    },
-    heroReintentarSyncTexto: { color: tema.heroTexto, fontSize: 11, fontWeight: '700' },
     apartadosScroll: { flexGrow: 0, marginTop: espaciado.sm },
     apartados: { alignItems: 'center', gap: 8, paddingHorizontal: espaciado.xl, paddingVertical: 4 },
     apartadoBoton: {

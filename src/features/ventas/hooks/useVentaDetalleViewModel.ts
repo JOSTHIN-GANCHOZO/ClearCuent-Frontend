@@ -1,12 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import {
-  anularVentaLocal,
-  obtenerVenta,
-  reintentarSyncVentaLocal,
-  type VentaDetalle,
-} from '@/db/ventas.repository';
+import { anularVentaLocal, obtenerVenta, type VentaDetalle } from '@/db/ventas.repository';
 import { observarConexion } from '@/services/conexion.service';
 import { sincronizarCuenta } from '@/sync/coordinadorSync.service';
 
@@ -19,7 +14,6 @@ export function useVentaDetalleViewModel(ventaId: string) {
   const [online, setOnline] = useState(true);
   const [anulando, setAnulando] = useState(false);
   const [errorAnular, setErrorAnular] = useState<string | null>(null);
-  const [reintentandoSync, setReintentandoSync] = useState(false);
   const enAnulacion = useRef(false);
   const montado = useRef(true);
 
@@ -80,18 +74,6 @@ export function useVentaDetalleViewModel(ventaId: string) {
     [cargar, online, ventaId],
   );
 
-  const reintentarSincronizacion = useCallback(async () => {
-    if (reintentandoSync) return;
-    setReintentandoSync(true);
-    try {
-      await reintentarSyncVentaLocal(ventaId);
-      await sincronizarCuenta();
-      await cargar();
-    } finally {
-      if (montado.current) setReintentandoSync(false);
-    }
-  }, [cargar, reintentandoSync, ventaId]);
-
   return {
     detalle,
     cargando,
@@ -101,8 +83,6 @@ export function useVentaDetalleViewModel(ventaId: string) {
     anulando,
     errorAnular,
     setErrorAnular,
-    reintentandoSync,
-    reintentarSincronizacion,
     cargar,
     anularVenta,
   };
