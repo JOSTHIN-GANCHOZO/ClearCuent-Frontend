@@ -374,8 +374,8 @@ export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
     id,
   );
 
-  const motivoSync = await db.getFirstAsync<{ motivo_error: string | null }>(
-    `SELECT motivo_error FROM cola_operaciones WHERE entidad_id = ? ORDER BY orden_local DESC LIMIT 1`,
+  const motivoSync = await db.getFirstAsync<{ codigo_error: string | null; motivo_error: string | null }>(
+    `SELECT codigo_error, motivo_error FROM cola_operaciones WHERE entidad_id = ? ORDER BY orden_local DESC LIMIT 1`,
     id,
   );
 
@@ -453,8 +453,36 @@ export async function obtenerVenta(id: string): Promise<VentaDetalle | null> {
     pagos,
     pagado,
     saldo,
-    motivoSync: motivoSync?.motivo_error ?? null,
+    motivoSync: motivoSync?.motivo_error || motivoSync?.codigo_error || null,
   };
+}
+
+export async function reintentarSyncVentaLocal(ventaId: string): Promise<boolean> {
+  const usuarioId = await obtenerUsuarioIdActivo();
+  let reencolada = false;
+  await conTransaccionLocal(async (db) => {
+    const fila = await db.getFirstAsync<{ id_operacion: string }>(
+      `SELECT id_operacion FROM cola_operaciones
+       WHERE entidad_id = ? AND tipo = 'venta.crear' AND estado IN ('error', 'pendiente')
+       ORDER BY orden_local DESC LIMIT 1`,
+      ventaId,
+    );
+    if (!fila) return;
+    await db.runAsync(
+      `UPDATE cola_operaciones
+       SET id_operacion = ?, estado = 'pendiente', codigo_error = NULL, motivo_error = NULL
+       WHERE id_operacion = ?`,
+      randomUUID(),
+      fila.id_operacion,
+    );
+    await db.runAsync(
+      `UPDATE ventas SET estado_sync = 'pendiente' WHERE id = ? AND usuario_id = ?`,
+      ventaId,
+      usuarioId,
+    );
+    reencolada = true;
+  });
+  return reencolada;
 }
 
 // RF-21 CA1-CA5 / RF-44 CA3: anulación offline de venta, sus abonos vigentes y cancelación de recordatorios.
