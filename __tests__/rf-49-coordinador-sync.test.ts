@@ -12,7 +12,10 @@ import { sincronizarClientes } from '@/sync/clientesSync.service';
 jest.mock('@/db/baseDatos', () => ({
   obtenerUsuarioIdActivo: jest.fn(),
 }));
-jest.mock('@/services/conexion.service', () => ({ hayConexion: jest.fn() }));
+jest.mock('@/services/conexion.service', () => ({
+  hayConexion: jest.fn(),
+  reportarEstadoTransporte: jest.fn(),
+}));
 jest.mock('@/sync/clientesSync.service', () => ({ sincronizarClientes: jest.fn() }));
 
 const USUARIO = '70d81b48-f0dc-4fee-8a3b-700a6a32cb32';
