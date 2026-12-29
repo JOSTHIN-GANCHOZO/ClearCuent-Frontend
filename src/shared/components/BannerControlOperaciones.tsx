@@ -1,9 +1,13 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useControlOperaciones } from '@/features/cuenta/hooks/useControlOperaciones';
+import { type PaletaTema } from '@/shared/theme/tema';
+import { useTema } from '@/shared/theme/TemaContext';
 
 export function BannerControlOperaciones() {
+  const { tema } = useTema();
+  const styles = useMemo(() => crearEstilos(tema), [tema]);
   const { estado, procesando, error, aceptarSolicitud, rechazarSolicitud, recuperarControl } =
     useControlOperaciones();
 
@@ -11,79 +15,157 @@ export function BannerControlOperaciones() {
     return null;
   }
 
+  const esSolicitudPendiente = estado.estado === 'solicitud_web_pendiente';
+
   let titulo = 'Operando desde el celular';
   let mensaje = '';
 
-  if (estado.estado === 'solicitud_web_pendiente') {
-    titulo = 'Transferencia pendiente';
-    mensaje =
-      'Cuando aceptes, podrás registrar movimientos desde esta computadora. Tu celular quedará en modo consulta.';
-  } else if (estado.estado === 'cesion_en_curso' || estado.estado === 'devolucion_en_curso') {
-    titulo = 'Transferencia pendiente';
+  if (estado.estado === 'cesion_en_curso' || estado.estado === 'devolucion_en_curso') {
+    titulo = 'Transferencia en progreso';
     mensaje = 'Estamos sincronizando los movimientos de tu celular. Podrás continuar cuando terminen.';
   } else if (estado.estado === 'web_activo' || estado.bloqueadoEscritura) {
-    titulo = 'Operando desde esta computadora';
+    titulo = 'Operando desde la computadora';
     mensaje =
-      'Estás operando desde la computadora. Para registrar movimientos en este celular, recupera el control.';
+      'Tu celular está en modo consulta para evitar movimientos duplicados. Cuando termines en la PC, recupera el control aquí.';
   } else if (estado.estado === 'recuperacion_pendiente') {
     titulo = 'Requiere revisión';
     mensaje = 'No pudimos comprobar qué dispositivo tiene el control. Revisa el estado antes de continuar.';
   }
 
   return (
-    <View style={styles.contenedor} accessibilityRole="alert">
-      <Text style={styles.titulo}>{titulo}</Text>
-      {Boolean(mensaje) && <Text style={styles.mensaje}>{mensaje}</Text>}
-      {Boolean(error) && <Text style={styles.error}>{error}</Text>}
-      {estado.estado === 'solicitud_web_pendiente' && (
-        <View style={styles.acciones}>
-          <Pressable
-            style={[styles.boton, styles.botonSecundario]}
-            disabled={procesando}
-            onPress={() => void rechazarSolicitud()}
-          >
-            <Text style={styles.textoSecundario}>Rechazar</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.boton, styles.botonPrimario]}
-            disabled={procesando}
-            onPress={() => void aceptarSolicitud()}
-          >
-            <Text style={styles.textoPrimario}>Continuar</Text>
-          </Pressable>
+    <>
+      <Modal
+        animationType="fade"
+        statusBarTranslucent
+        transparent
+        visible={esSolicitudPendiente}
+        onRequestClose={() => {
+          if (!procesando) void rechazarSolicitud();
+        }}
+      >
+        <View style={styles.modalFondo}>
+          <View style={styles.modalCaja} accessibilityRole="alert">
+            <View style={styles.etiquetaCaja}>
+              <Text style={styles.etiquetaTexto}>Solicitud desde computadora</Text>
+            </View>
+            <Text style={styles.modalTitulo}>¿Quieres operar desde tu computadora?</Text>
+            <Text style={styles.modalSubtitulo}>
+              Para cuidar tus saldos e inventario y evitar cobros duplicados:
+            </Text>
+            <View style={styles.listaPasos}>
+              <Text style={styles.paso}>
+                1. Subiremos primero lo que registraste sin conexión en este celular.
+              </Text>
+              <Text style={styles.paso}>
+                2. Este celular pasará a modo solo consulta mientras trabajas en la computadora.
+              </Text>
+              <Text style={styles.paso}>
+                3. Podrás volver a operar desde aquí en cualquier momento.
+              </Text>
+            </View>
+
+            {Boolean(error) && <Text style={styles.error}>{error}</Text>}
+
+            {procesando ? (
+              <View style={styles.cargandoFila}>
+                <ActivityIndicator color={tema.primario} size="small" />
+                <Text style={styles.cargandoTexto}>Sincronizando y transfiriendo control...</Text>
+              </View>
+            ) : (
+              <View style={styles.modalAcciones}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.boton, styles.botonSecundario]}
+                  onPress={() => void rechazarSolicitud()}
+                >
+                  <Text style={styles.textoSecundario}>Seguir en celular</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.boton, styles.botonPrimario]}
+                  onPress={() => void aceptarSolicitud()}
+                >
+                  <Text style={styles.textoPrimario}>Sincronizar y continuar</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {!esSolicitudPendiente && (
+        <View style={styles.contenedor} accessibilityRole="alert">
+          <Text style={styles.titulo}>{titulo}</Text>
+          {Boolean(mensaje) && <Text style={styles.mensaje}>{mensaje}</Text>}
+          {Boolean(error) && <Text style={styles.error}>{error}</Text>}
+          {(estado.estado === 'web_activo' || estado.estado === 'devolucion_en_curso') && (
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.boton, styles.botonPrimario]}
+              disabled={procesando}
+              onPress={() => void recuperarControl()}
+            >
+              <Text style={styles.textoPrimario}>
+                {procesando ? 'Sincronizando...' : 'Volver a operar en el celular'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
-      {(estado.estado === 'web_activo' || estado.estado === 'devolucion_en_curso') && (
-        <Pressable
-          style={[styles.boton, styles.botonPrimario]}
-          disabled={procesando}
-          onPress={() => void recuperarControl()}
-        >
-          <Text style={styles.textoPrimario}>Volver a operar en el celular</Text>
-        </Pressable>
-      )}
-    </View>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
-  contenedor: {
-    marginHorizontal: 14,
-    marginTop: 8,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#1F9D6D',
-    backgroundColor: '#0E241C',
-    gap: 6,
-  },
-  titulo: { color: '#4BE3A3', fontWeight: '700', fontSize: 13 },
-  mensaje: { color: '#E2F5EC', fontSize: 12, lineHeight: 17 },
-  error: { color: '#FF9B9B', fontSize: 12 },
-  acciones: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 },
-  boton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10 },
-  botonPrimario: { backgroundColor: '#1F9D6D' },
-  botonSecundario: { borderWidth: 1, borderColor: '#3B6353' },
-  textoPrimario: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
-  textoSecundario: { color: '#D3ECE0', fontWeight: '600', fontSize: 12 },
-});
+function crearEstilos(tema: PaletaTema) {
+  return StyleSheet.create({
+    contenedor: {
+      marginHorizontal: 14,
+      marginTop: 8,
+      padding: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: tema.primario,
+      backgroundColor: tema.superficie,
+      gap: 6,
+    },
+    titulo: { color: tema.primario, fontWeight: '700', fontSize: 13 },
+    mensaje: { color: tema.textoSecundario, fontSize: 12, lineHeight: 17 },
+    error: { color: tema.error, fontSize: 12, fontWeight: '600' },
+    modalFondo: {
+      flex: 1,
+      backgroundColor: 'rgba(6, 20, 15, 0.62)',
+      justifyContent: 'center',
+      padding: 20,
+    },
+    modalCaja: {
+      backgroundColor: tema.superficie,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: tema.borde,
+      padding: 20,
+      gap: 12,
+    },
+    etiquetaCaja: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: tema.superficieElevada,
+      borderWidth: 1,
+      borderColor: tema.primario,
+    },
+    etiquetaTexto: { color: tema.primario, fontSize: 11, fontWeight: '700' },
+    modalTitulo: { color: tema.textoPrincipal, fontSize: 18, fontWeight: '800' },
+    modalSubtitulo: { color: tema.textoSecundario, fontSize: 13, lineHeight: 19 },
+    listaPasos: { gap: 6, paddingVertical: 4 },
+    paso: { color: tema.textoPrincipal, fontSize: 13, lineHeight: 18 },
+    cargandoFila: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+    cargandoTexto: { color: tema.textoSecundario, fontSize: 13, fontWeight: '600' },
+    modalAcciones: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end', marginTop: 4 },
+    boton: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
+    botonPrimario: { backgroundColor: tema.primario },
+    botonSecundario: { borderWidth: 1, borderColor: tema.borde },
+    textoPrimario: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+    textoSecundario: { color: tema.textoPrincipal, fontWeight: '600', fontSize: 13 },
+  });
+}
