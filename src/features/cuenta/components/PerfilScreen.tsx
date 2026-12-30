@@ -15,8 +15,17 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { usePerfilViewModel } from '@/features/cuenta/hooks/usePerfilViewModel';
+import {
+  autenticarDesbloqueoLocal,
+  consultarDisponibilidadBloqueo,
+  guardarConfigBloqueoLocal,
+  leerConfigBloqueoLocal,
+  MINUTOS_INACTIVIDAD_DEFECTO,
+  OPCIONES_INACTIVIDAD_MINUTOS,
+} from '@/services/bloqueoLocal.service';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { ModalOperacionesPendientes } from '@/shared/components/ModalOperacionesPendientes';
 import { Boton } from '@/shared/components/ui/Boton';
 import { Campo } from '@/shared/components/ui/Campo';
 import { ListaTarjetasEsqueleto } from '@/shared/components/ui/Estado';
@@ -148,6 +157,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const online = perfilViewModel.online ?? true;
   const estadoOffline = perfilViewModel.estadoOffline ?? { nivel: 'normal', diasSinSincronizar: 0 };
   const pendientesSync = perfilViewModel.pendientesSync ?? 0;
+  const [modalPendientes, setModalPendientes] = useState(false);
 
   const { altura, setOculta } = useBarraInferior();
   const tituloRef = useRef<number | null | undefined>(null);
@@ -161,6 +171,30 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
   const [errorEdit, setErrorEdit] = useState<string | null>(null);
 
   const [modalPrivacidad, setModalPrivacidad] = useState(false);
+
+  const [modalBloqueo, setModalBloqueo] = useState(false);
+  const [bloqueoDisponible, setBloqueoDisponible] = useState(false);
+  const [bloqueoHabilitado, setBloqueoHabilitado] = useState(false);
+  const [bloqueoMinutos, setBloqueoMinutos] = useState(MINUTOS_INACTIVIDAD_DEFECTO);
+  const [guardandoBloqueo, setGuardandoBloqueo] = useState(false);
+  const [errorBloqueo, setErrorBloqueo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (estado.tipo !== 'listo') return;
+    let activo = true;
+    void Promise.all([
+      consultarDisponibilidadBloqueo(),
+      leerConfigBloqueoLocal(estado.perfil.id),
+    ]).then(([disp, cfg]) => {
+      if (!activo) return;
+      setBloqueoDisponible(disp.disponible);
+      setBloqueoHabilitado(cfg.habilitado);
+      setBloqueoMinutos(cfg.minutosInactividad);
+    });
+    return () => {
+      activo = false;
+    };
+  }, [estado]);
 
   const [modalEliminar, setModalEliminar] = useState(false);
   const [contrasenaEliminar, setContrasenaEliminar] = useState('');
@@ -509,6 +543,24 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           />
           <View style={estilos.divisor} />
           <FilaAjuste
+            deshabilitada={!bloqueoDisponible}
+            estilos={estilos}
+            icono="privacidad"
+            titulo="Bloqueo de la app"
+            detalle={
+              !bloqueoDisponible
+                ? 'Configura huella, rostro o PIN en tu dispositivo para activarlo'
+                : bloqueoHabilitado
+                  ? `Activo · ${bloqueoMinutos} min de inactividad`
+                  : 'Desactivado · protege saldos al salir o por inactividad'
+            }
+            onPress={() => {
+              setErrorBloqueo(null);
+              setModalBloqueo(true);
+            }}
+          />
+          <View style={estilos.divisor} />
+          <FilaAjuste
             estilos={estilos}
             icono="nota"
             titulo="Sugerencias y mejoras"
@@ -534,6 +586,18 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             procesando={cerrandoSesion}
             tituloError={estadoLogout.tipo !== 'inactivo' && estadoLogout.tipo !== 'procesando'}
           />
+          {(estadoLogout.tipo === 'pendientes' || pendientesSync > 0) && (
+            <>
+              <View style={estilos.divisor} />
+              <FilaAjuste
+                estilos={estilos}
+                icono="reloj"
+                titulo="Ver movimientos pendientes"
+                detalle="Revisa, corrige o reintenta las operaciones guardadas en este celular."
+                onPress={() => setModalPendientes(true)}
+              />
+            </>
+          )}
         </Tarjeta>
 
         <EncabezadoSeccion estilos={estilos} peligro titulo="Zona de riesgo" />
@@ -649,6 +713,93 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
       </HojaInferior>
 
       <HojaInferior
+        onCerrar={() => setModalBloqueo(false)}
+        pie={
+          <Boton
+            cargando={guardandoBloqueo}
+            deshabilitado={!bloqueoDisponible || guardandoBloqueo}
+            onPress={() => {
+              void (async () => {
+                setGuardandoBloqueo(true);
+                setErrorBloqueo(null);
+                try {
+                  const confirmado = await autenticarDesbloqueoLocal(
+                    bloqueoHabilitado
+                      ? 'Confirma tu identidad para desactivar el bloqueo'
+                      : 'Confirma tu identidad para activar el bloqueo',
+                  );
+                  if (!confirmado) {
+                    setErrorBloqueo('No se confirmó tu identidad. No se aplicaron cambios.');
+                    return;
+                  }
+                  const siguiente = !bloqueoHabilitado;
+                  await guardarConfigBloqueoLocal(estado.perfil.id, {
+                    habilitado: siguiente,
+                    minutosInactividad: bloqueoMinutos,
+                  });
+                  setBloqueoHabilitado(siguiente);
+                  setModalBloqueo(false);
+                } finally {
+                  setGuardandoBloqueo(false);
+                }
+              })();
+            }}
+            titulo={bloqueoHabilitado ? 'Desactivar bloqueo' : 'Activar bloqueo'}
+            variante={bloqueoHabilitado ? 'secundario' : 'primario'}
+          />
+        }
+        titulo="Bloqueo de la app"
+        visible={modalBloqueo}
+      >
+        <Text style={estilos.textoPrivacidad}>
+          Protege tus saldos y movimientos solicitando huella, rostro o PIN del dispositivo al
+          abrir la app, al volver desde segundo plano o tras un tiempo de inactividad.
+        </Text>
+        <Text style={[estilos.etiquetaZona, { marginTop: espaciado.md, marginBottom: espaciado.xs }]}>
+          Tiempo de inactividad
+        </Text>
+        <View style={{ flexDirection: 'row', gap: espaciado.xs, flexWrap: 'wrap' }}>
+          {OPCIONES_INACTIVIDAD_MINUTOS.map((minutos) => {
+            const activo = bloqueoMinutos === minutos;
+            return (
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityState={{ checked: activo }}
+                key={minutos}
+                onPress={() => {
+                  setBloqueoMinutos(minutos);
+                  if (bloqueoHabilitado) {
+                    void guardarConfigBloqueoLocal(estado.perfil.id, {
+                      habilitado: true,
+                      minutosInactividad: minutos,
+                    });
+                  }
+                }}
+                style={{
+                  paddingHorizontal: espaciado.md,
+                  paddingVertical: espaciado.xs,
+                  borderRadius: radios.pill,
+                  borderWidth: 1,
+                  borderColor: activo ? tema.primario : tema.borde,
+                  backgroundColor: activo ? tema.mentaClaro : tema.superficieElevada,
+                }}
+              >
+                <Text
+                  style={{
+                    color: activo ? tema.primario : tema.textoPrincipal,
+                    fontWeight: activo ? '700' : '500',
+                  }}
+                >
+                  {minutos} min
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {errorBloqueo ? <Text style={estilos.errorModal}>{errorBloqueo}</Text> : null}
+      </HojaInferior>
+
+      <HojaInferior
         onCerrar={() => setModalPrivacidad(false)}
         titulo="Privacidad y términos"
         visible={modalPrivacidad}
@@ -713,6 +864,11 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           {errorEliminar ? <Text style={estilos.errorModal}>{errorEliminar}</Text> : null}
         </View>
       </HojaInferior>
+      <ModalOperacionesPendientes
+        visible={modalPendientes}
+        onCerrar={() => setModalPendientes(false)}
+        onActualizado={() => void reintentar()}
+      />
     </SafeAreaView>
   );
 }

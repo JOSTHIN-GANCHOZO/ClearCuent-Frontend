@@ -10,6 +10,10 @@ import { obtenerUrlEndpoint } from '@/services/api/configuracionApi';
 import { emitirRequiereLogin } from '@/services/api/eventosSesion';
 import { hayConexion } from '@/services/conexion.service';
 import {
+  limpiarArchivosLocalesUsuario,
+  limpiarTemporalesComprobantes,
+} from '@/services/comprobanteImagen.service';
+import {
   actualizarAccesoSeguro,
   actualizarPerfilSeguro,
   guardarPerfilRecuperadoSeguro,
@@ -310,7 +314,9 @@ export async function eliminarCuentaOnline(
   await Notifications.cancelAllScheduledNotificationsAsync().catch(() => undefined);
   if (usuarioId) {
     await cerrarYEliminarBaseCuenta(usuarioId);
+    await limpiarArchivosLocalesUsuario(usuarioId);
   }
+  await limpiarTemporalesComprobantes();
   await limpiarSesionSeguraVerificada();
   emitirRequiereLogin(true);
   return { tipo: 'exito' };

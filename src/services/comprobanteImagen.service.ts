@@ -2,6 +2,7 @@ import type { AxiosInstance } from 'axios';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { obtenerUrlApi } from '@/services/api/configuracionApi';
 
 export function resolverUrlImagenApi(url: string | null | undefined): string | null {
@@ -17,12 +18,19 @@ export function resolverUrlImagenApi(url: string | null | undefined): string | n
   return url;
 }
 
+const obtenerCarpetaUsuario = async (usuarioId?: string | null): Promise<Directory> => {
+  const resuelto = usuarioId ?? (await obtenerUsuarioIdActivo()) ?? 'anonimo';
+  const uid = String(resuelto).replace(/[^a-zA-Z0-9_-]/g, '_');
+  return new Directory(Paths.document, 'comprobantes', uid);
+};
+
 export async function persistirComprobanteLocal(
   abonoId: string,
   uriTemporal: string,
+  usuarioId?: string | null,
 ): Promise<string> {
   try {
-    const carpeta = new Directory(Paths.document, 'comprobantes');
+    const carpeta = await obtenerCarpetaUsuario(usuarioId);
     if (!carpeta.exists) {
       carpeta.create({ intermediates: true, idempotent: true });
     }
@@ -33,6 +41,35 @@ export async function persistirComprobanteLocal(
     return destino.uri;
   } catch {
     return uriTemporal;
+  }
+}
+
+export async function limpiarArchivosLocalesUsuario(usuarioId: string): Promise<void> {
+  try {
+    const carpeta = await obtenerCarpetaUsuario(usuarioId);
+    if (carpeta.exists) {
+      carpeta.delete();
+    }
+  } catch {
+    // Limpieza no bloqueante si el archivo ya fue removido por el sistema.
+  }
+}
+
+export async function limpiarTemporalesComprobantes(): Promise<void> {
+  try {
+    const cacheDir = new Directory(Paths.cache);
+    if (!cacheDir.exists) return;
+    for (const entrada of cacheDir.list()) {
+      if (entrada instanceof File && /\.(pdf|jpe?g|png)$/i.test(entrada.name)) {
+        try {
+          entrada.delete();
+        } catch {
+          // Ignorar archivos en uso temporal.
+        }
+      }
+    }
+  } catch {
+    // No interrumpir flujo principal por limpieza de caché.
   }
 }
 
@@ -69,16 +106,24 @@ export async function subirComprobantesPendientes(
         contenido_base64: base64,
       });
       const urlRemota = respuesta.data?.abono?.comprobante_imagen_url;
-      if (urlRemota) {
+      if (typeof urlRemota === 'string' && /^(https?:\/\/|\/api\/)/i.test(urlRemota.trim())) {
         await db.runAsync(
           'UPDATE abonos SET comprobante_imagen_url = ? WHERE id = ? AND usuario_id = ?',
-          urlRemota,
+          urlRemota.trim(),
           fila.id,
           usuarioId,
         );
+        // P1.4: elimina copia local innecesaria solo después de confirmar URL remota y actualización SQLite.
+        try {
+          if (archivo.exists) {
+            archivo.delete();
+          }
+        } catch {
+          // Si falla la eliminación inmediata se reintentará en limpieza posterior.
+        }
       }
     } catch {
-      // Si falla la subida de la imagen, se reintentará en la siguiente sincronización.
+      // Si falla la subida de la imagen, se conserva el archivo local para reintentar.
     }
   }
 }

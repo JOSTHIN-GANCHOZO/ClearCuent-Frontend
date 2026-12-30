@@ -414,11 +414,17 @@ export function actualizarPerfilSeguro(perfil: DatosPerfilSeguro): Promise<void>
 export function actualizarAccesoSeguro(
   tokenAcceso: string,
   accesoExpiraEn: string,
+  tokenRenovacion?: string,
+  renovacionExpiraEn?: string,
 ): Promise<ResultadoActualizacionAcceso> {
   return serializarOperacion(async () => {
     try {
       await SecureStore.setItemAsync(CLAVES_SESION.tokenAcceso, tokenAcceso);
       await SecureStore.setItemAsync(CLAVES_SESION.accesoExpiraEn, accesoExpiraEn);
+      if (tokenRenovacion && renovacionExpiraEn) {
+        await SecureStore.setItemAsync(CLAVES_SESION.tokenRenovacion, tokenRenovacion);
+        await SecureStore.setItemAsync(CLAVES_SESION.renovacionExpiraEn, renovacionExpiraEn);
+      }
       return { tipo: 'actualizada' };
     } catch {
       const limpieza = await limpiarSesionSinCola();

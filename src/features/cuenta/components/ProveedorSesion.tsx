@@ -1,8 +1,11 @@
 import type { PropsWithChildren } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 
+import { BloqueoLocalOverlay } from '@/features/cuenta/components/BloqueoLocalOverlay';
 import { RestauracionSesionScreen } from '@/features/cuenta/components/RestauracionSesionScreen';
+import { useBloqueoLocal } from '@/features/cuenta/hooks/useBloqueoLocal';
 import { useRestauracionSesionViewModel } from '@/features/cuenta/hooks/useRestauracionSesionViewModel';
 import { suscribirEventosSesion } from '@/services/api/eventosSesion';
 import {
@@ -66,6 +69,9 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     onLogin: abrirLogin,
     onPanel: abrirPanel,
   });
+  const bloqueoLocal = useBloqueoLocal(
+    Boolean(esProtegida && restauracion.estado === 'autorizada' && estadoCierre === 'inactivo'),
+  );
 
   const cerrarSesion = useCallback(
     async (destino: DestinoCierre, limpiezaVerificada: boolean) => {
@@ -330,7 +336,22 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
   }
 
   if (!requierePuerta) return children;
-  if (restauracion.estado === 'autorizada' && esProtegida) return children;
+  if (restauracion.estado === 'autorizada' && esProtegida) {
+    if (bloqueoLocal.habilitado && bloqueoLocal.bloqueado) {
+      return (
+        <BloqueoLocalOverlay
+          error={bloqueoLocal.error}
+          onDesbloquear={() => void bloqueoLocal.desbloquear()}
+          verificando={bloqueoLocal.verificando}
+        />
+      );
+    }
+    return (
+      <View onTouchStart={bloqueoLocal.registrarInteraccion} style={{ flex: 1 }}>
+        {children}
+      </View>
+    );
+  }
   if (restauracion.estado === 'inicio' && esRaiz) return children;
   if (restauracion.estado === 'inicio' || restauracion.estado === 'autorizada') {
     return <RestauracionSesionScreen estado="verificando" />;
