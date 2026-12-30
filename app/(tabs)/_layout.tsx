@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router/tabs';
 
+import { BannerControlOperaciones } from '@/shared/components/BannerControlOperaciones';
 import { BarraInferior } from '@/shared/components/BarraInferior';
 import { ProveedorBarraInferior } from '@/shared/components/BarraInferiorContext';
 
@@ -16,6 +17,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="egresos" />
         <Tabs.Screen name="perfil" />
       </Tabs>
+      <BannerControlOperaciones />
     </ProveedorBarraInferior>
   );
 }

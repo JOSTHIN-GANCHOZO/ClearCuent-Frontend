@@ -31,8 +31,10 @@ import {
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { empujarRutaUnica } from '@/shared/navegacion';
 import { IconoLinea } from '@/shared/components/IconoLinea';
+import { ModalOperacionesPendientes } from '@/shared/components/ModalOperacionesPendientes';
 import { CargaPantalla } from '@/shared/components/ui/CargaPantalla';
 import { EstadoVacio, Esqueleto, IndicadorSync } from '@/shared/components/ui/Estado';
+import { obtenerResumenPendientes } from '@/sync/operacionesPendientes.service';
 import { Halos } from '@/shared/components/ui/Fondo';
 import { TarjetaHero } from '@/shared/components/ui/Tarjeta';
 import { useAparicion } from '@/shared/hooks/useAnimaciones';
@@ -188,6 +190,37 @@ export function PanelScreen() {
   const estilos = useEstilosPanel();
   const vm = usePanelViewModel();
   const identidad = useIdentidadPanel();
+  const [modalPendientes, setModalPendientes] = useState(false);
+  const [conteoPendientes, setConteoPendientes] = useState({ pendientes: 0, requierenRevision: 0, total: 0 });
+
+  const actualizarConteoPendientes = useCallback(async () => {
+    try {
+      const r = await obtenerResumenPendientes();
+      setConteoPendientes({
+        pendientes: r.pendientes,
+        requierenRevision: r.requierenRevision,
+        total: r.total,
+      });
+    } catch {
+      // No bloquear el panel si la consulta de cola aún no está lista.
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      const t = setTimeout(() => {
+        void actualizarConteoPendientes();
+      }, 0);
+      return () => clearTimeout(t);
+    }, [actualizarConteoPendientes]),
+  );
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void actualizarConteoPendientes();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [actualizarConteoPendientes, vm.sincronizando]);
   const { altura, setOculta } = useBarraInferior();
   const [mostrarDesde, setMostrarDesde] = useState(false);
   const [mostrarHasta, setMostrarHasta] = useState(false);
@@ -509,12 +542,46 @@ export function PanelScreen() {
           </View>
         ) : null}
 
-        {vm.sincronizando || vm.errorSync ? (
+        {vm.sincronizando || vm.errorSync || conteoPendientes.total > 0 ? (
           <View style={estilos.syncFila}>
-            <IndicadorSync
-              estado={vm.errorSync && !vm.sincronizando ? 'error' : 'sincronizando'}
-              onReintentar={() => void vm.sincronizar()}
-            />
+            {(vm.sincronizando || vm.errorSync) && (
+              <IndicadorSync
+                estado={vm.errorSync && !vm.sincronizando ? 'error' : 'sincronizando'}
+                onReintentar={() => void vm.sincronizar()}
+              />
+            )}
+            {conteoPendientes.total > 0 && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setModalPendientes(true)}
+                style={{
+                  alignSelf: 'flex-start',
+                  marginTop: vm.sincronizando || vm.errorSync ? 6 : 0,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor:
+                    conteoPendientes.requierenRevision > 0
+                      ? tema.errorFondo
+                      : tema.advertenciaFondo,
+                }}
+              >
+                <Text
+                  style={{
+                    color:
+                      conteoPendientes.requierenRevision > 0
+                        ? tema.error
+                        : tema.advertencia,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {conteoPendientes.requierenRevision > 0
+                    ? `Revisar pendientes (${conteoPendientes.total})`
+                    : `Ver pendientes (${conteoPendientes.total})`}
+                </Text>
+              </Pressable>
+            )}
           </View>
         ) : null}
 
@@ -713,6 +780,14 @@ export function PanelScreen() {
         cuotaId={cuotaRecordatorio?.id ?? null}
         onCerrar={() => setCuotaRecordatorio(null)}
         visible={cuotaRecordatorio !== null}
+      />
+      <ModalOperacionesPendientes
+        visible={modalPendientes}
+        onCerrar={() => setModalPendientes(false)}
+        onActualizado={async () => {
+          await actualizarConteoPendientes();
+          await vm.cargar();
+        }}
       />
     </SafeAreaView>
   );

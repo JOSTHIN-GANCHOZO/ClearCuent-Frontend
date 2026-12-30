@@ -77,7 +77,7 @@ describe('Recuperación de contraseña RF-03 v0.2', () => {
     expect(vista.getAllByRole('header')).toHaveLength(1);
     expect(vista.getByText('Recupera tu contraseña')).toBeOnTheScreen();
     expect(vista.queryByText('ClearCuent')).toBeNull();
-    expect(vista.getByPlaceholderText('tu@negocio.com')).toBeOnTheScreen();
+    expect(vista.getByPlaceholderText('Escribe el correo asociado a tu cuenta')).toBeOnTheScreen();
 
     await fireEvent.changeText(vista.getByLabelText('Correo'), 'correo-invalido');
     expect(await vista.findByText('Ingresa un correo válido.')).toBeOnTheScreen();
@@ -102,7 +102,8 @@ describe('Recuperación de contraseña RF-03 v0.2', () => {
     );
 
     expect(vista.getByText('Confirma el código')).toBeOnTheScreen();
-    expect(vista.getByPlaceholderText('Ingresa los 6 dígitos')).toBeOnTheScreen();
+    expect(vista.getByLabelText('Código de 6 dígitos')).toBeOnTheScreen();
+    expect(vista.getByText('Ingresa los 6 dígitos que recibiste por correo.')).toBeOnTheScreen();
     expect(
       vista.getByText('Si el correo está registrado, recibirás un código.'),
     ).toBeOnTheScreen();
@@ -150,8 +151,8 @@ describe('Recuperación de contraseña RF-03 v0.2', () => {
     );
 
     expect(vista.getByText('Crea una nueva contraseña')).toBeOnTheScreen();
-    expect(vista.getByPlaceholderText('Crea una contraseña')).toBeOnTheScreen();
-    expect(vista.getByPlaceholderText('Repite tu contraseña')).toBeOnTheScreen();
+    expect(vista.getByPlaceholderText('Escribe una nueva contraseña')).toBeOnTheScreen();
+    expect(vista.getByPlaceholderText('Vuelve a escribir la nueva contraseña')).toBeOnTheScreen();
     expect(vista.queryByText('ClearCuent')).toBeNull();
     expect(vista.queryByText(/64/)).toBeNull();
     expect(vista.getByLabelText('Al menos 10 caracteres: pendiente')).toBeOnTheScreen();

@@ -84,7 +84,7 @@ describe('RF-19 CA3 — pantalla de detalle de venta (VTA-09)', () => {
   test('RF-19 CA3: muestra la carga mientras no hay detalle', async () => {
     usarVm.mockReturnValue(vm({ cargando: true }));
     const vista = await render(<VentaDetalleScreen ventaId={ID} />);
-    expect(vista.getByText('Cargando detalle…')).toBeOnTheScreen();
+    expect(vista.getByText('Cargando detalle de venta')).toBeOnTheScreen();
   });
 
   test('RF-19 CA3: un error muestra reintentar y volver', async () => {
@@ -118,16 +118,20 @@ describe('RF-19 CA3 — pantalla de detalle de venta (VTA-09)', () => {
     expect(vista.getByText('Detalle de venta')).toBeOnTheScreen();
     expect(vista.getByText('000123')).toBeOnTheScreen();
     expect(vista.getByText('Ana Cliente')).toBeOnTheScreen();
-    expect(vista.getByText('Producto')).toBeOnTheScreen();
-    expect(vista.getByText('Pago al contado')).toBeOnTheScreen();
-    expect(vista.getByText(/Efectivo/)).toBeOnTheScreen();
     expect(vista.getByText('Sincronizado')).toBeOnTheScreen();
     expect(vista.getAllByText('Al contado').length).toBeGreaterThan(0);
     expect(vista.getAllByText('Pagada').length).toBeGreaterThan(0);
     expect(vista.getAllByText('04/12/2026').length).toBeGreaterThan(0);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Ítems' }));
+    expect(vista.getByText('Producto')).toBeOnTheScreen();
+
+    await fireEvent.press(vista.getByRole('button', { name: 'Pagos y saldo' }));
+    expect(vista.getByText('Pago al contado')).toBeOnTheScreen();
+    expect(vista.getByText(/Efectivo/)).toBeOnTheScreen();
+
     // Sin sección de cuotas ni acciones de abono en contado.
-    expect(vista.queryByText('Cuotas')).toBeNull();
+    expect(vista.queryByRole('button', { name: 'Cuotas' })).toBeNull();
     expect(vista.queryByRole('button', { name: 'Registrar abono' })).toBeNull();
     expect(vista.queryByRole('button', { name: 'Ver abonos' })).toBeNull();
   });
@@ -137,15 +141,17 @@ describe('RF-19 CA3 — pantalla de detalle de venta (VTA-09)', () => {
     const vista = await render(<VentaDetalleScreen ventaId={ID} />);
 
     expect(vista.getAllByText('A crédito').length).toBeGreaterThan(0);
-    expect(vista.getByText('Cuotas')).toBeOnTheScreen();
+    await fireEvent.press(vista.getByRole('button', { name: 'Cuotas' }));
     expect(vista.getByText('Número de cuotas')).toBeOnTheScreen();
     expect(vista.getAllByText('2').length).toBeGreaterThan(0);
     expect(vista.getByText('Frecuencia')).toBeOnTheScreen();
     expect(vista.getByText('Mensual')).toBeOnTheScreen();
-    expect(vista.getByText('10/12/2026')).toBeOnTheScreen();
-    expect(vista.getByText('10/01/2027')).toBeOnTheScreen();
+    expect(vista.getByText(/10\/12\/2026/)).toBeOnTheScreen();
+    expect(vista.getByText(/10\/01\/2027/)).toBeOnTheScreen();
     expect(vista.getByText('Pagada')).toBeOnTheScreen();
     expect(vista.getByText('Pendiente')).toBeOnTheScreen();
+
+    await fireEvent.press(vista.getByRole('button', { name: 'Pagos y saldo' }));
     expect(vista.getByText('Pago inicial')).toBeOnTheScreen();
 
     await act(async () => {
@@ -210,6 +216,7 @@ describe('RF-19 CA3 — pantalla de detalle de venta (VTA-09)', () => {
   test('RF-20 CA1: «Ver comprobante» abre el comprobante de la venta', async () => {
     usarVm.mockReturnValue(vm({ detalle: CONTADO }));
     const vista = await render(<VentaDetalleScreen ventaId={ID} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Pagos y saldo' }));
     await act(async () => {
       fireEvent.press(vista.getByRole('button', { name: 'Ver comprobante' }));
     });

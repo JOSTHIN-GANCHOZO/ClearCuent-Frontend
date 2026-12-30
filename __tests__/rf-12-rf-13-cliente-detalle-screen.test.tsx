@@ -104,15 +104,19 @@ describe('RF-12/RF-13 — detalle del cliente', () => {
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
     expect(vista.getByText('En mora')).toBeOnTheScreen();
+    await fireEvent.press(vista.getByRole('button', { name: 'Créditos' }));
     expect(vista.getByText('Créditos activos')).toBeOnTheScreen();
-    expect(vista.getByText('Historial')).toBeOnTheScreen();
+    await fireEvent.press(vista.getByRole('button', { name: 'Historial' }));
+    expect(vista.getAllByText('Historial').length).toBeGreaterThanOrEqual(1);
   });
 
   test('RF-12 CA2/CA3: estados vacíos cuando no hay créditos ni movimientos', async () => {
     configurar({ creditos: [], historial: [] });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Créditos' }));
     expect(vista.getByText('Sin créditos activos')).toBeOnTheScreen();
+    await fireEvent.press(vista.getByRole('button', { name: 'Historial' }));
     expect(vista.getByText('Sin movimientos')).toBeOnTheScreen();
   });
 
@@ -120,6 +124,7 @@ describe('RF-12/RF-13 — detalle del cliente', () => {
     configurar({ creditos: [CREDITO_INCOMPLETO] });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Créditos' }));
     expect(vista.getByText('Datos incompletos')).toBeOnTheScreen();
     expect(vista.getByLabelText(/Crédito del .*datos incompletos/)).toBeOnTheScreen();
   });
@@ -127,6 +132,7 @@ describe('RF-12/RF-13 — detalle del cliente', () => {
   test('RF-12 CA3: tocar el crédito abre el detalle de la venta', async () => {
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Créditos' }));
     await act(async () => {
       fireEvent.press(vista.getByLabelText(/Crédito del 01\/12\/2026/));
     });
@@ -150,6 +156,7 @@ describe('RF-12/RF-13 — detalle del cliente', () => {
     });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Historial' }));
     await act(async () => {
       fireEvent.press(vista.getByLabelText(/^Abono, 02\/12\/2026/));
     });
@@ -175,6 +182,7 @@ describe('RF-12/RF-13 — detalle del cliente', () => {
     });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
 
+    await fireEvent.press(vista.getByRole('button', { name: 'Historial' }));
     expect(vista.getByText(/Anulado · Error de registro/)).toBeOnTheScreen();
   });
 

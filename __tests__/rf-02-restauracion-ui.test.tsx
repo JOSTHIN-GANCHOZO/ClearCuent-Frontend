@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 
 import { RestauracionSesionScreen } from '@/features/cuenta/components/RestauracionSesionScreen';
 
-jest.mock('@/shared/components/LogoClearCuent', () => ({ LogoClearCuent: () => null }));
+jest.mock('@/shared/components/LogoClearCuent', () => ({
+  LogoClearCuent: () => null,
+  IconoClearCuent: () => null,
+}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -53,9 +56,10 @@ describe('RF-02 CA1/CA4: UI accesible de restauración', () => {
 
   test('RF-02 CA4: carga está ocupada y no ofrece acción ni progreso inventado', async () => {
     const vista = await render(<RestauracionSesionScreen estado="verificando" />);
-    expect(vista.getByText('Comprobando tu sesión').parent?.props.accessibilityState).toEqual({
-      busy: true,
-    });
+    const ocupados = vista.container.queryAll(
+      (nodo) => nodo.props.accessibilityState?.busy === true,
+    );
+    expect(ocupados.length).toBeGreaterThan(0);
     expect(vista.queryByRole('button')).toBeNull();
     expect(vista.queryByText(/%|paso|segundos restantes/i)).toBeNull();
   });

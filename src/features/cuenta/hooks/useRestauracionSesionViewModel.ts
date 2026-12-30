@@ -205,10 +205,18 @@ export function useRestauracionSesionViewModel({
       }
 
       if (!esIntentoActual(intento)) return;
-      const actualizacion = await actualizarAccesoSeguro(
-        renovacion.tokenAcceso,
-        renovacion.accesoExpiraEn,
-      );
+      const actualizacion =
+        renovacion.tokenRenovacion && renovacion.renovacionExpiraEn
+          ? await actualizarAccesoSeguro(
+              renovacion.tokenAcceso,
+              renovacion.accesoExpiraEn,
+              renovacion.tokenRenovacion,
+              renovacion.renovacionExpiraEn,
+            )
+          : await actualizarAccesoSeguro(
+              renovacion.tokenAcceso,
+              renovacion.accesoExpiraEn,
+            );
       if (!esIntentoActual(intento)) return;
       if (actualizacion.tipo === 'actualizada') {
         setEstado('autorizada');

@@ -148,8 +148,9 @@ export async function sincronizarCuenta(): Promise<ResultadoSync> {
 
   let promesa: Promise<ResultadoSync>;
   promesa = ejecutarSync()
-    .then((resultado) => {
-      if (resultado.estado === 'ok' || resultado.estado === 'parcial') {
+    .then(async (resultado) => {
+      const activoAhora = await obtenerUsuarioIdActivo().catch(() => usuarioId);
+      if (activoAhora === usuarioId && (resultado.estado === 'ok' || resultado.estado === 'parcial')) {
         escuchasCompletado.forEach((escucha) => escucha());
       }
       return resultado;

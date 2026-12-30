@@ -180,7 +180,7 @@ describe('RF-35 CA1-CA3 — pantalla de historial', () => {
   });
 
   test('RF-35 CA2: estado de carga', async () => {
-    const { vista } = await montar({ cargando: true, movimientos: [] });
+    const { vista } = await montar({ cargando: true, movimientos: MOVIMIENTOS });
     expect(vista.getByText('Cargando historial…')).toBeOnTheScreen();
   });
 

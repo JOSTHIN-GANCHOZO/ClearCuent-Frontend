@@ -37,6 +37,7 @@ describe('RF-04 CA1/UI — Layout de pestañas', () => {
       'panel',
       'clientes',
       'ventas',
+      'egresos',
       'perfil',
     ]);
 

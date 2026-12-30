@@ -66,8 +66,14 @@ const respuestaRenovacionSchema = z
       .object({
         tokenAcceso: z.string().refine((valor) => valor.trim().length > 0),
         accesoExpiraEn: z.string().refine(esFechaIsoUtcValida),
+        tokenRenovacion: z
+          .string()
+          .refine((valor) => valor.trim().length > 0)
+          .optional(),
+        renovacionExpiraEn: z.string().refine(esFechaIsoUtcValida).optional(),
       })
-      .strict(),
+      .strict()
+      .refine((d) => Boolean(d.tokenRenovacion) === Boolean(d.renovacionExpiraEn)),
   })
   .strict();
 
@@ -136,7 +142,13 @@ export type ResultadoAutenticacion =
   | { tipo: 'errorTecnico' };
 
 export type ResultadoRenovacion =
-  | { tipo: 'exito'; tokenAcceso: string; accesoExpiraEn: string }
+  | {
+      tipo: 'exito';
+      tokenAcceso: string;
+      accesoExpiraEn: string;
+      tokenRenovacion?: string;
+      renovacionExpiraEn?: string;
+    }
   | { tipo: 'requiereLogin' }
   | { tipo: 'sesionRevocada' }
   | { tipo: 'limiteSolicitudes'; reintentarEnSegundos?: number }

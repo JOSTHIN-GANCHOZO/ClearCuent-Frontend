@@ -13,6 +13,9 @@ jest.mock('@/db/baseDatos', () => ({
   obtenerBaseDatosLocal: jest.fn(),
   obtenerUsuarioIdActivo: jest.fn(),
 }));
+jest.mock('@/sync/estadoOffline.service', () => ({
+  exigirRegistroOfflinePermitido: jest.fn(async () => undefined),
+}));
 jest.mock('expo-crypto', () => ({
   randomUUID: jest
     .fn()
@@ -88,7 +91,7 @@ describe('RF-09/RF-10 — repositorio local de clientes', () => {
       'cliente.crear',
       '11111111-1111-4111-8111-111111111111',
     ]);
-    expect(runAsync.mock.calls[0]?.[7]).toBe(runAsync.mock.calls[0]?.[8]);
+    expect(runAsync.mock.calls[0]?.[8]).toBe(runAsync.mock.calls[0]?.[9]);
   });
 
   test('RF-10 aislamiento: rechaza un cambio del servidor perteneciente a otra cuenta', async () => {
@@ -131,6 +134,7 @@ describe('RF-09/RF-10 — repositorio local de clientes', () => {
       null,
       null,
       1,
+      null,
       FILA.creado_en,
       '2026-12-04T11:00:00.000Z',
     ]);

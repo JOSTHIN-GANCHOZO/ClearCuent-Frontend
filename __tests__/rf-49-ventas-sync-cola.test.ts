@@ -626,15 +626,15 @@ describe('RF-49 — cola de sincronización comercial (ventas/abonos)', () => {
       expect.any(Number),
       VENTA_OP,
     );
-    // Persiste: error LOCAL distinto del rechazo definitivo del servidor.
+    // P1.1: dependencia_pendiente agotada en el ciclo se conserva recuperable en `pendiente`.
     expect(runAsync).toHaveBeenCalledWith(
-      expect.stringContaining("codigo_error='reintentos_agotados'"),
+      expect.stringContaining("codigo_error='dependencia_pendiente'"),
       'Falta la dependencia',
       expect.any(Number),
       VENTA_OP,
     );
     expect(runAsync).toHaveBeenCalledWith(
-      expect.stringContaining("UPDATE ventas SET estado_sync='error'"),
+      expect.stringContaining("UPDATE ventas SET estado_sync='pendiente'"),
       VENTA_ID,
     );
     expect(runAsync).not.toHaveBeenCalledWith(

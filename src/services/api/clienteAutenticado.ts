@@ -55,10 +55,18 @@ async function renovarAcceso(tokenRenovacion: string): Promise<string> {
   }
   if (resultado.tipo !== 'exito') throw new ErrorClienteAutenticado('renovacion_fallida');
 
-  const actualizacion = await actualizarAccesoSeguro(
-    resultado.tokenAcceso,
-    resultado.accesoExpiraEn,
-  );
+  const actualizacion =
+    resultado.tokenRenovacion && resultado.renovacionExpiraEn
+      ? await actualizarAccesoSeguro(
+          resultado.tokenAcceso,
+          resultado.accesoExpiraEn,
+          resultado.tokenRenovacion,
+          resultado.renovacionExpiraEn,
+        )
+      : await actualizarAccesoSeguro(
+          resultado.tokenAcceso,
+          resultado.accesoExpiraEn,
+        );
   if (actualizacion.tipo !== 'actualizada') {
     if (actualizacion.tipo === 'requiereLogin') emitirRequiereLogin(true);
     else emitirErrorLimpieza();

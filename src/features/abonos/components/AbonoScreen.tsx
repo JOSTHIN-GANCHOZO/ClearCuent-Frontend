@@ -116,6 +116,17 @@ export function AbonoScreen({ ventaId }: { ventaId: string }) {
           </View>
         </View>
 
+        {c.revisar ? (
+          <View style={[s.avisoError, { backgroundColor: tema.advertenciaFondo, borderLeftColor: tema.advertencia }]}>
+            <View style={s.avisoErrorTexto}>
+              <Text style={[s.avisoErrorTitulo, { color: tema.advertencia }]}>Abono por revisar (RF-51)</Text>
+              <Text style={[s.avisoTexto, { color: tema.textoPrincipal }]}>
+                Existe un sobrepago sin saldo a favor. Regularízalo anulando el abono sobrante con motivo.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {vm.avisoAbono ? (
           <View accessibilityLiveRegion="polite" style={[s.avisoExito, { backgroundColor: tema.exitoFondo, borderLeftColor: tema.exito }]}>
             <Text style={[s.avisoExitoTitulo, { color: tema.exito }]}>Abono registrado</Text>

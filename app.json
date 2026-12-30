@@ -9,6 +9,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.clearcuent.mobile",
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon-foreground.png",
         "backgroundColor": "#022822"

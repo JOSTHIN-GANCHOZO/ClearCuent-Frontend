@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+  useFocusEffect: () => undefined,
 }));
 jest.mock('@/features/clientes/hooks/useClientesViewModel', () => ({
   useClientesViewModel: jest.fn(),
@@ -134,26 +135,12 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       errorSync: true,
     });
 
-    expect(vista.getByText('No pudimos sincronizar')).toBeOnTheScreen();
-    expect(vista.getByText(/siguen guardados en este teléfono/)).toBeOnTheScreen();
-    await pulsar(vista, 'Reintentar sincronización');
+    expect(vista.getByText('No pudimos sincronizar · Reintentar')).toBeOnTheScreen();
+    await pulsar(vista, 'No pudimos sincronizar · Reintentar');
     expect(sincronizar).toHaveBeenCalledTimes(1);
   });
 
-  test('RF-49: con conexión ofrece «Sincronizar ahora»', async () => {
-    const vista = await montar({
-      tipo: 'listo',
-      clientes: [],
-      online: true,
-      sincronizando: false,
-      errorSync: false,
-    });
-
-    await pulsar(vista, 'Sincronizar ahora');
-    expect(sincronizar).toHaveBeenCalledTimes(1);
-  });
-
-  test('RF-49: mientras sincroniza avisa y oculta el botón', async () => {
+  test('RF-49: mientras sincroniza muestra el indicador de progreso', async () => {
     const vista = await montar({
       tipo: 'listo',
       clientes: [],
@@ -162,8 +149,7 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       errorSync: false,
     });
 
-    expect(vista.getByText('Sincronizando cambios…')).toBeOnTheScreen();
-    expect(vista.queryByRole('button', { name: 'Sincronizar ahora' })).not.toBeOnTheScreen();
+    expect(vista.getByText('Sincronizando datos…')).toBeOnTheScreen();
   });
 
   test('RF-49 CA4: sincronizando prevalece sobre avisos incompletos o de error', async () => {
@@ -176,10 +162,8 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       actualizacionIncompleta: true,
     });
 
-    expect(vista.getByText('Sincronizando cambios…')).toBeOnTheScreen();
-    expect(vista.queryByText('Cambios enviados')).not.toBeOnTheScreen();
-    expect(vista.queryByText('No pudimos sincronizar')).not.toBeOnTheScreen();
-    expect(vista.queryByText(/siguen guardados en este teléfono/)).not.toBeOnTheScreen();
+    expect(vista.getByText('Sincronizando datos…')).toBeOnTheScreen();
+    expect(vista.queryByText('No pudimos sincronizar · Reintentar')).not.toBeOnTheScreen();
   });
 
   test('RF-49 CA4: error e incompleta nunca presentan dos avisos contradictorios', async () => {
@@ -192,24 +176,21 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       actualizacionIncompleta: true,
     });
 
-    expect(vista.queryByText('No pudimos sincronizar')).not.toBeOnTheScreen();
-    expect(vista.queryByText('Cambios enviados')).not.toBeOnTheScreen();
-    expect(vista.queryByText('Cambios sincronizados')).not.toBeOnTheScreen();
+    expect(vista.getByText('No pudimos sincronizar · Reintentar')).toBeOnTheScreen();
+    expect(vista.queryByText('Sincronizando datos…')).not.toBeOnTheScreen();
   });
 
-  test('RF-49 CA4: una actualización incompleta muestra solo que los cambios fueron enviados', async () => {
+  test('RF-49 CA4: una actualización incompleta con sync activo muestra sincronizando', async () => {
     const vista = await montar({
       tipo: 'listo',
       clientes: [CLIENTE],
       online: true,
-      sincronizando: false,
+      sincronizando: true,
       errorSync: false,
       actualizacionIncompleta: true,
     });
 
-    expect(vista.getByText('Cambios enviados')).toBeOnTheScreen();
-    expect(vista.queryByText('Cambios sincronizados')).not.toBeOnTheScreen();
-    expect(vista.queryByText(/siguen guardados en este teléfono/)).not.toBeOnTheScreen();
+    expect(vista.getByText('Sincronizando datos…')).toBeOnTheScreen();
   });
 
   test('RF-10 CA2: al enfocar la búsqueda oculta encabezado y avisos, conserva resultados y los restaura al desenfocar', async () => {
@@ -217,19 +198,19 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       tipo: 'listo',
       clientes: [CLIENTE],
       online: true,
-      sincronizando: false,
+      sincronizando: true,
       errorSync: false,
     });
     const buscador = vista.getByLabelText('Buscar clientes por nombre');
 
     await act(async () => fireEvent(buscador, 'focus'));
     expect(vista.queryByRole('header', { name: 'Clientes' })).not.toBeOnTheScreen();
-    expect(vista.queryByText('Cambios sincronizados')).not.toBeOnTheScreen();
+    expect(vista.queryByText('Sincronizando datos…')).not.toBeOnTheScreen();
     expect(vista.getByText('Ana Pérez')).toBeOnTheScreen();
 
     await act(async () => fireEvent(buscador, 'blur'));
     expect(vista.getByRole('header', { name: 'Clientes' })).toBeOnTheScreen();
-    expect(vista.getByText('Cambios sincronizados')).toBeOnTheScreen();
+    expect(vista.getByText('Sincronizando datos…')).toBeOnTheScreen();
     expect(vista.getByText('Ana Pérez')).toBeOnTheScreen();
   });
 
@@ -267,7 +248,7 @@ describe('RF-09/RF-49 — lista de clientes y sincronización visible', () => {
       errorSync: false,
     });
 
-    await pulsar(vista, 'Nuevo cliente');
+    await pulsar(vista, 'Registrar nuevo cliente');
     expect(push).toHaveBeenCalledWith('/clientes/nuevo');
   });
 });

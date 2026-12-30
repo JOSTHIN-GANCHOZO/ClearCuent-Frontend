@@ -76,7 +76,7 @@ describe('RF-20 — pantalla de comprobante (VTA-13)', () => {
   test('RF-20: muestra la preparación mientras carga', async () => {
     usarVm.mockReturnValue(vm({ cargando: true }));
     const vista = await render(<ComprobanteVentaScreen ventaId={ID} />);
-    expect(vista.getByText('Preparando comprobante…')).toBeOnTheScreen();
+    expect(vista.getByText('Preparando comprobante')).toBeOnTheScreen();
   });
 
   test('RF-20: error de carga muestra reintentar', async () => {
@@ -115,7 +115,8 @@ describe('RF-20 — pantalla de comprobante (VTA-13)', () => {
     expect(vista.getByText('04/12/2026')).toBeOnTheScreen();
     expect(vista.getByText('Ana Cliente')).toBeOnTheScreen();
     expect(vista.getByText('Producto')).toBeOnTheScreen();
-    expect(vista.getByText('Total: $10,00')).toBeOnTheScreen();
+    expect(vista.getByText('Total de la venta')).toBeOnTheScreen();
+    expect(vista.getAllByText('$10,00').length).toBeGreaterThan(0);
     expect(vista.getByText('Pago al contado')).toBeOnTheScreen();
     expect(vista.getByText('Monto: $10,00')).toBeOnTheScreen();
     expect(vista.getByText('Método: Transferencia')).toBeOnTheScreen();

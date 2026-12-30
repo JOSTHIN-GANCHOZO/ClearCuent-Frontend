@@ -237,7 +237,10 @@ export async function sincronizarVentas(): Promise<void> {
     }
     if (validas.length === 0) break;
 
-    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, operaciones: validas.map(({ id_operacion, tipo, entidad_id, creado_en, datos }) => ({ id_operacion, tipo, entidad_id, creado_en, datos: JSON.parse(datos) as unknown })) }, { reintentoSesionAutorizado: true });
+    const filaControl = await db.getFirstAsync<{ estado: string }>(
+      'SELECT estado FROM control_operaciones WHERE id = 1',
+    );
+    const respuesta = await api.post('/api/v1/sync/push', { version_contrato: 1, dispositivo_id: estado.dispositivo_id, ...(filaControl?.estado === 'cesion_en_curso' ? { pre_corte_cesion: true } : {}), operaciones: validas.map(({ id_operacion, tipo, entidad_id, creado_en, datos }) => ({ id_operacion, tipo, entidad_id, creado_en, datos: JSON.parse(datos) as unknown })) }, { reintentoSesionAutorizado: true });
     const resultados = z.object({ resultados: z.array(resultado) }).parse(respuesta.data).resultados;
     let ventaAceptada = false;
     let huboReintentar = false;
@@ -271,6 +274,23 @@ export async function sincronizarVentas(): Promise<void> {
         reintentadasEnCiclo.add(item.id_operacion);
         const intentos = Number(operacion?.intentos ?? 0) + 1;
         if (yaReintentada) {
+          // P1.1: si una dependencia sigue pendiente al agotar el ciclo, se conserva recuperable
+          // en `pendiente` (sin marcar error definitivo ni girar en bucle en este mismo ciclo).
+          if (item.codigo === 'dependencia_pendiente') {
+            await tx.runAsync(
+              `UPDATE cola_operaciones SET estado='pendiente',codigo_error='dependencia_pendiente',motivo_error=?,intentos=? WHERE id_operacion=?`,
+              item.motivo,
+              intentos,
+              item.id_operacion,
+            );
+            if (operacion) {
+              await tx.runAsync(
+                `UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`,
+                operacion.entidad_id,
+              );
+            }
+            return;
+          }
           await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error='reintentos_agotados',motivo_error=?,intentos=? WHERE id_operacion=?`, item.motivo, intentos, item.id_operacion);
           if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
           return;
@@ -280,6 +300,17 @@ export async function sincronizarVentas(): Promise<void> {
         if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`, operacion.entidad_id);
       });
       else if (item.resultado === 'rechazada' || item.resultado_original === 'rechazada') await conTransaccionLocal(async (tx) => {
+        if (item.resultado === 'rechazada' && item.codigo === 'control_en_traspaso') {
+          await tx.runAsync(
+            `UPDATE cola_operaciones SET id_operacion=?,estado='pendiente',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`,
+            randomUUID(),
+            item.codigo,
+            item.motivo,
+            item.id_operacion,
+          );
+          if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`, operacion.entidad_id);
+          return;
+        }
         // RF-49: rechazo definitivo del servidor (incluye histórico y colisión de
         // id_operacion). Se conserva con su código y motivo; no se reenvía el mismo UUID.
         await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error=?,motivo_error=?,intentos=COALESCE(intentos,0)+1 WHERE id_operacion=?`, item.codigo, item.motivo, item.id_operacion);
@@ -311,6 +342,13 @@ export async function sincronizarVentas(): Promise<void> {
       }
       throw error;
     }
+  }
+  const activoAntesDeCursor =
+    typeof obtenerUsuarioIdActivo === 'function'
+      ? await obtenerUsuarioIdActivo().catch(() => usuarioId)
+      : usuarioId;
+  if (activoAntesDeCursor !== usuarioId) {
+    throw new Error('cambio_cuenta_en_vuelo');
   }
   await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursorFinal, new Date().toISOString());
   await subirComprobantesPendientes(api, db, usuarioId);

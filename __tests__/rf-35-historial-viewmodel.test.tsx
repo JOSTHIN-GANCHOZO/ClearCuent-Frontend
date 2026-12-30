@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
@@ -51,7 +52,10 @@ describe('RF-35 CA1/CA2 — ViewModel del historial', () => {
       },
     });
     listar.mockResolvedValue([]);
-    focus.mockImplementation(() => undefined);
+    focus.mockImplementation((cb) => {
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      useEffect(() => cb() ?? undefined, [cb]);
+    });
   });
 
   afterEach(async () => {

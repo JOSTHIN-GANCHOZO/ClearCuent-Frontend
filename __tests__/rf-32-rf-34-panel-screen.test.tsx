@@ -110,7 +110,7 @@ describe('RF-32/RF-33/RF-34/RF-35 — Panel funcional', () => {
     expect(vista.getByText('Deuda pendiente total')).toBeOnTheScreen();
     expect(vista.getByText('Gastos')).toBeOnTheScreen();
     expect(vista.getByText('Inversiones')).toBeOnTheScreen();
-    expect(vista.getAllByText('No disponible')).toHaveLength(2);
+    expect(vista.getAllByText('$0,00').length).toBeGreaterThanOrEqual(2);
     expect(vista.getByText('$100,00')).toBeOnTheScreen();
     expect(vista.getByText('$35,00')).toBeOnTheScreen();
     expect(vista.getByText('$65,00')).toBeOnTheScreen();
@@ -213,7 +213,7 @@ describe('RF-32/RF-33/RF-34/RF-35 — Panel funcional', () => {
   test('RF-35: el acceso a historial abre /panel/historial', async () => {
     const { vista } = await montar();
     await act(async () => {
-      fireEvent.press(vista.getByRole('button', { name: 'Ver historial de movimientos' }));
+      fireEvent.press(vista.getByRole('button', { name: 'Ver todo el historial de movimientos' }));
     });
     expect(push).toHaveBeenCalledWith('/panel/historial' as never);
   });
@@ -223,7 +223,7 @@ describe('RF-32/RF-33/RF-34/RF-35 — Panel funcional', () => {
       indicadores: { ventas: 0, cobrado: 0, deuda: 0, efectivo: 0, transferencia: 0 },
       cargando: true,
     });
-    expect(vista.getByText('Cargando panel…')).toBeOnTheScreen();
+    expect(vista.getByText('Preparando el panel')).toBeOnTheScreen();
   });
 
   test('RF-32 CA5: estado vacío sin movimientos', async () => {
