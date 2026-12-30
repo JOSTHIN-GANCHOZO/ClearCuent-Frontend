@@ -486,9 +486,9 @@ export async function crearClienteLocal(datos: DatosCliente): Promise<ClienteLoc
       datos.limite_credito ?? null, ahora, ahora,
     );
     await db.runAsync(
-      `INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado)
-       VALUES(?,?,?,?,?,'pendiente')`,
-      idOperacion, 'cliente.crear', id, JSON.stringify(datos), ahora,
+      `INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado,usuario_id)
+       VALUES(?,?,?,?,?,'pendiente',?)`,
+      idOperacion, 'cliente.crear', id, JSON.stringify(datos), ahora, usuarioId,
     );
   });
   const cliente = await obtenerCliente(id);

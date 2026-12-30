@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
 import { sincronizarCuenta, sincronizarCuentaEnSegundoPlano } from '@/sync/coordinadorSync.service';
+import { comprobarPendientesLogout } from '@/sync/precondicionesLogout.service';
 
 export type EstadoControlLocal = {
   estado:
@@ -99,11 +100,109 @@ async function persistirEstadoControlLocal(datos: {
   return obtenerEstadoControlLocal();
 }
 
+export async function enviarColaPendienteAConciliacion(credencial: {
+  contrasena?: string;
+  id_token_google?: string;
+}): Promise<{ enviados: number }> {
+  const db = await obtenerBaseDatosLocal();
+  const filas = await db.getAllAsync<{
+    id_operacion: string;
+    tipo: string;
+    entidad_id: string;
+    datos: string;
+    creado_en: string;
+  }>(
+    `SELECT id_operacion, tipo, entidad_id, datos, creado_en
+     FROM cola_operaciones
+     WHERE estado IN ('pendiente', 'error')
+       AND tipo IN ('abono.crear', 'venta.crear', 'egreso.crear')
+     ORDER BY creado_en ASC`,
+  );
+  if (filas.length === 0) {
+    return { enviados: 0 };
+  }
+
+  const movimientos = filas.map((f) => {
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(f.datos) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+    const tipoRegistro =
+      f.tipo === 'venta.crear' ? 'venta' : f.tipo === 'egreso.crear' ? 'egreso' : 'abono';
+    const montoRaw = Number(parsed.monto ?? parsed.total ?? 0);
+    const montoCentavos = Number.isFinite(montoRaw) && montoRaw > 0 ? Math.round(montoRaw) : 1;
+    const fechaRaw = typeof parsed.fecha === 'string' ? parsed.fecha : f.creado_en.slice(0, 10);
+    const metodoPago = parsed.metodo_pago === 'transferencia' ? 'transferencia' : 'efectivo';
+    return {
+      tipo_registro: tipoRegistro,
+      referencia_origen: f.id_operacion,
+      cliente_id: typeof parsed.cliente_id === 'string' ? parsed.cliente_id : null,
+      venta_id: typeof parsed.venta_id === 'string' ? parsed.venta_id : null,
+      monto_centavos: montoCentavos,
+      fecha_operacion: /^\d{4}-\d{2}-\d{2}$/.test(fechaRaw) ? fechaRaw : new Date().toISOString().slice(0, 10),
+      metodo_pago: metodoPago,
+      observacion: `Enviado desde dispositivo recuperado (${f.tipo})`,
+    };
+  });
+
+  const api = crearClienteAutenticado();
+  await api.post(
+    '/api/v1/control/conciliacion/importar-movil',
+    {
+      ...credencial,
+      movimientos,
+    },
+    { reintentoSesionAutorizado: true },
+  );
+
+  await conTransaccionLocal(async (tx) => {
+    for (const f of filas) {
+      await tx.runAsync(
+        `UPDATE cola_operaciones SET codigo_error = 'enviado_conciliacion' WHERE id_operacion = ?`,
+        f.id_operacion,
+      );
+    }
+  });
+
+  return { enviados: filas.length };
+}
+
+export async function marcarDispositivoRevocadoLocal(): Promise<EstadoControlLocal> {
+  const actual = await obtenerEstadoControlLocal();
+  // P1.2: persiste bloqueo inmediato en SQLite sin borrar cola_operaciones ni registros locales.
+  return persistirEstadoControlLocal({
+    estado: 'recuperacion_pendiente',
+    titular: 'ninguno',
+    version: actual.version,
+    solicitudId: null,
+    bloqueadoEscritura: true,
+    puntoCorteCursor: actual.puntoCorteCursor,
+    ultimaSyncEn: actual.ultimaSyncEn,
+    actualizadoEn: new Date().toISOString(),
+  });
+}
+
 export async function consultarEstadoControlServidor(): Promise<EstadoControlLocal> {
   const api = crearClienteAutenticado();
-  const res = await api.get<RespuestaControlServidor>('/api/v1/control/estado', {
-    reintentoSesionAutorizado: true,
-  });
+  let res;
+  try {
+    res = await api.get<RespuestaControlServidor>('/api/v1/control/estado', {
+      reintentoSesionAutorizado: true,
+    });
+  } catch (err: unknown) {
+    const resp = (err as { response?: { status?: number; data?: { error?: { codigo?: string } } } })?.response;
+    const codigo = resp?.data?.error?.codigo;
+    if (
+      codigo === 'control_dispositivo_revocado' ||
+      codigo === 'sesion_revocada' ||
+      resp?.status === 401
+    ) {
+      return marcarDispositivoRevocadoLocal();
+    }
+    throw err;
+  }
   const srv = res.data;
   const local = await obtenerEstadoControlLocal();
   // Nunca desbloquear localmente por una consulta si el servidor aún está en traspaso o en web.
@@ -176,13 +275,15 @@ export async function aceptarYTransferirControlAWeb(
     actualizadoEn: resAcepta.data.actualizado_en,
   });
 
-  // Paso 4: vaciar cola previa y descargar cambios.
+  // Paso 4: vaciar cola previa y descargar cambios (aislado por cuenta activa).
   const syncRes = await sincronizarCuenta();
-  const db = await obtenerBaseDatosLocal();
-  const pendientes = await db.getFirstAsync<{ total: number }>(
-    "SELECT COUNT(*) AS total FROM cola_operaciones WHERE estado IN ('pendiente', 'error')",
-  );
-  const totalPendientes = pendientes?.total ?? 0;
+  const estadoCola = await comprobarPendientesLogout();
+  const totalPendientes =
+    estadoCola.tipo === 'pendientes'
+      ? estadoCola.pendientes + estadoCola.errores
+      : estadoCola.tipo === 'comprobacionNoDisponible'
+        ? 1
+        : 0;
 
   if ((syncRes.estado !== 'ok' && syncRes.estado !== 'parcial') || totalPendientes > 0) {
     return {

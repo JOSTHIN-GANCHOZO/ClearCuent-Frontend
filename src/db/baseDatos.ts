@@ -19,6 +19,8 @@ async function obtenerContextoCuenta(): Promise<{ usuarioId: string; correo: str
 const TABLAS_COLUMNAS_OPCIONALES: readonly (readonly [string, string, string])[] = [
   ['clientes', 'limite_credito', 'INTEGER NULL'],
   ['venta_items', 'producto_id', 'TEXT NULL'],
+  ['venta_items', 'stock_descontado', 'INTEGER NULL'],
+  ['cola_operaciones', 'usuario_id', 'TEXT NULL'],
   ['ventas', 'codigo_provisional', 'TEXT NULL'],
   ['abonos', 'codigo_provisional', 'TEXT NULL'],
   ['abonos', 'comprobante_imagen_url', 'TEXT NULL'],
@@ -191,6 +193,7 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     CREATE TABLE IF NOT EXISTS cola_operaciones (
       orden_local INTEGER PRIMARY KEY AUTOINCREMENT,
       id_operacion TEXT NOT NULL UNIQUE,
+      usuario_id TEXT NULL,
       tipo TEXT NOT NULL,
       entidad_id TEXT NOT NULL,
       datos TEXT NOT NULL CHECK(json_valid(datos)),

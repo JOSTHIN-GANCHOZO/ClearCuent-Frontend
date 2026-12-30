@@ -154,12 +154,13 @@ export async function crearEgresoLocal(
       fecha: valido.fecha,
     };
     await db.runAsync(
-      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado)
-       VALUES(?, 'egreso.crear', ?, ?, ?, 'pendiente')`,
+      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado, usuario_id)
+       VALUES(?, 'egreso.crear', ?, ?, ?, 'pendiente', ?)`,
       idOperacion,
       egresoId,
       JSON.stringify(operacion),
       ahora,
+      usuarioId,
     );
   });
 
@@ -227,12 +228,13 @@ export async function anularEgresoLocal(
     );
 
     await db.runAsync(
-      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado)
-       VALUES(?, 'egreso.anular', ?, ?, ?, 'pendiente')`,
+      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado, usuario_id)
+       VALUES(?, 'egreso.anular', ?, ?, ?, 'pendiente', ?)`,
       idOperacion,
       id,
       JSON.stringify({ motivo: motivoValido }),
       ahora,
+      usuarioId,
     );
   });
 

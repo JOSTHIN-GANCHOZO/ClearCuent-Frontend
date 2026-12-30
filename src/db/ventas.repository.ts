@@ -24,6 +24,53 @@ async function obtenerFechaNegocio(): Promise<string> {
 
 const MAXIMO_CODIGO_PROVISIONAL = 999999;
 
+async function descontarStockLocal(
+  db: SQLiteDatabase,
+  usuarioId: string,
+  items: Array<{ id: string; productoId?: string | null; cantidad: number }>,
+  ahora: string,
+): Promise<Map<string, number | null>> {
+  const descontadoPorItem = new Map<string, number | null>();
+  const stockDisponible = new Map<string, number>();
+
+  for (const item of items) {
+    if (!item.productoId || item.cantidad <= 0) {
+      descontadoPorItem.set(item.id, null);
+      continue;
+    }
+    if (!stockDisponible.has(item.productoId)) {
+      const fila = await db.getFirstAsync<{ stock: number | null }>(
+        `SELECT stock FROM productos WHERE id = ? AND usuario_id = ?`,
+        item.productoId,
+        usuarioId,
+      );
+      if (fila && fila.stock !== null && fila.stock !== undefined) {
+        stockDisponible.set(item.productoId, Number(fila.stock));
+      } else {
+        descontadoPorItem.set(item.id, null);
+        continue;
+      }
+    }
+    const disponible = stockDisponible.get(item.productoId) ?? 0;
+    const descontado = Math.min(disponible, item.cantidad);
+    stockDisponible.set(item.productoId, disponible - descontado);
+    descontadoPorItem.set(item.id, descontado);
+  }
+
+  for (const [productoId, nuevoStock] of stockDisponible.entries()) {
+    await db.runAsync(
+      `UPDATE productos
+       SET stock = ?, actualizado_en = ?
+       WHERE id = ? AND usuario_id = ? AND stock IS NOT NULL`,
+      nuevoStock,
+      ahora,
+      productoId,
+      usuarioId,
+    );
+  }
+  return descontadoPorItem;
+}
+
 async function ajustarStockLocal(
   db: SQLiteDatabase,
   usuarioId: string,
@@ -184,12 +231,12 @@ export async function crearVentaCreditoLocal(datos: VentaCreditoFormulario): Pro
     // VTA-12/RF-53: código provisional único consecutivo calculado en la misma transacción.
     const codigoProvisional = await generarCodigoProvisionalLocal(db);
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'credito',?,?,?,?,?,?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, datosValidos.numeroCuotas, datosValidos.frecuencia, estadoInicial, ahora, ahora, codigoProvisional);
-    for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
-    await ajustarStockLocal(db, usuarioId, items, 'descontar', ahora);
+    const descontadoPorItem = await descontarStockLocal(db, usuarioId, items, ahora);
+    for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,stock_descontado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, descontadoPorItem.get(item.id) ?? null, ahora, ahora);
     for (const cuota of cuotas) await db.runAsync(`INSERT INTO cuotas(id,usuario_id,venta_id,numero,fecha_vencimiento,monto,monto_pagado,estado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,0,'pendiente',?,?,'pendiente')`, cuota.id, usuarioId, ventaId, cuota.numero, cuota.fechaVencimiento, cuota.monto, ahora, ahora);
     if (pagoInicial) await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'pago_inicial',?,?,'pendiente',?)`, pagoInicial.id, usuarioId, ventaId, pagoInicial.monto, fecha, pagoInicial.metodo_pago, pagoInicial.referencia ?? null, ahora, ahora, comprobanteInicialUrl);
     const operacion = { modalidad: 'credito', fecha, cliente_id: datosValidos.clienteId, items: items.map((item) => ({ id: item.id, ...(item.productoId ? { producto_id: item.productoId } : {}), concepto: item.concepto, cantidad: item.cantidad, precio_unitario: item.precioUnitario })), total, numero_cuotas: datosValidos.numeroCuotas, frecuencia: datosValidos.frecuencia, fecha_primera_cuota: datosValidos.fechaPrimeraCuota, cuotas: cuotas.map((cuota) => ({ id: cuota.id, numero: cuota.numero, fecha_vencimiento: cuota.fechaVencimiento, monto: cuota.monto })), ...(pagoInicial ? { pago_inicial: pagoInicial } : {}), codigo_provisional: codigoProvisional };
-    await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
+    await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado,usuario_id) VALUES(?,'venta.crear',?,?,?,'pendiente',?)`, idOperacion, ventaId, JSON.stringify(operacion), ahora, usuarioId);
   });
   void reconciliarNotificacionesLocales();
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
@@ -230,8 +277,8 @@ export async function crearVentaContadoLocal(
     const codigoProvisional = await generarCodigoProvisionalLocal(db);
     // RF-16 CA4: venta pagada sin cuotas ni frecuencia; el pago se guarda como abono «contado».
     await db.runAsync(`INSERT INTO ventas(id,usuario_id,cliente_id,modalidad,total,fecha,numero_cuotas,frecuencia,estado,creado_en,actualizado_en,estado_sync,codigo_provisional) VALUES(?,?,?,'contado',?,?,NULL,NULL,'pagada',?,?,'pendiente',?)`, ventaId, usuarioId, datosValidos.clienteId, total, fecha, ahora, ahora, codigoProvisional);
-    for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, ahora, ahora);
-    await ajustarStockLocal(db, usuarioId, items, 'descontar', ahora);
+    const descontadoPorItem = await descontarStockLocal(db, usuarioId, items, ahora);
+    for (const item of items) await db.runAsync(`INSERT INTO venta_items(id,usuario_id,venta_id,producto_id,concepto,cantidad,precio_unitario,stock_descontado,creado_en,actualizado_en,estado_sync) VALUES(?,?,?,?,?,?,?,?,?,?,'pendiente')`, item.id, usuarioId, ventaId, item.productoId ?? null, item.concepto, item.cantidad, item.precioUnitario, descontadoPorItem.get(item.id) ?? null, ahora, ahora);
     await db.runAsync(`INSERT INTO abonos(id,usuario_id,venta_id,monto,fecha,metodo_pago,referencia,tipo,creado_en,actualizado_en,estado_sync,comprobante_imagen_url) VALUES(?,?,?,?,?,?,?,'contado',?,?,'pendiente',?)`, pagoId, usuarioId, ventaId, total, fecha, datosValidos.metodoPago, datosValidos.referencia || null, ahora, ahora, comprobanteImagenUrl);
     // Contrato /sync v1: contado envía el pago (sin campos de crédito ni cuotas).
     const operacion = {
@@ -243,7 +290,7 @@ export async function crearVentaContadoLocal(
       pago: { id: pagoId, metodo_pago: datosValidos.metodoPago, ...(datosValidos.referencia ? { referencia: datosValidos.referencia } : {}) },
       codigo_provisional: codigoProvisional,
     };
-    await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado) VALUES(?,'venta.crear',?,?,?,'pendiente')`, idOperacion, ventaId, JSON.stringify(operacion), ahora);
+    await db.runAsync(`INSERT INTO cola_operaciones(id_operacion,tipo,entidad_id,datos,creado_en,estado,usuario_id) VALUES(?,'venta.crear',?,?,?,'pendiente',?)`, idOperacion, ventaId, JSON.stringify(operacion), ahora, usuarioId);
   });
   void reconciliarNotificacionesLocales();
   return { id: ventaId, idOperacion, estadoSync: 'pendiente' };
@@ -486,12 +533,26 @@ export async function anularVentaLocal(
       usuarioId,
     );
 
-    const itemsVenta = await db.getAllAsync<{ productoId: string | null; cantidad: number }>(
-      `SELECT producto_id AS productoId, cantidad FROM venta_items WHERE venta_id = ? AND usuario_id = ?`,
+    const itemsVenta = await db.getAllAsync<{
+      productoId: string | null;
+      stockDescontado: number | null;
+    }>(
+      `SELECT producto_id AS productoId, stock_descontado AS stockDescontado FROM venta_items WHERE venta_id = ? AND usuario_id = ?`,
       ventaId,
       usuarioId,
     );
-    await ajustarStockLocal(db, usuarioId, itemsVenta, 'devolver', ahora);
+    await ajustarStockLocal(
+      db,
+      usuarioId,
+      itemsVenta
+        .filter((item) => item.productoId && item.stockDescontado !== null && item.stockDescontado > 0)
+        .map((item) => ({
+          productoId: item.productoId,
+          cantidad: item.stockDescontado as number,
+        })),
+      'devolver',
+      ahora,
+    );
 
     await db.runAsync(
       `UPDATE abonos
@@ -530,12 +591,13 @@ export async function anularVentaLocal(
     );
 
     await db.runAsync(
-      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado)
-       VALUES(?, 'venta.anular', ?, ?, ?, 'pendiente')`,
+      `INSERT INTO cola_operaciones(id_operacion, tipo, entidad_id, datos, creado_en, estado, usuario_id)
+       VALUES(?, 'venta.anular', ?, ?, ?, 'pendiente', ?)`,
       idOperacion,
       ventaId,
       JSON.stringify({ motivo: motivoValido }),
       ahora,
+      usuarioId,
     );
   });
 

@@ -4,11 +4,13 @@ import { AppState } from 'react-native';
 import {
   aceptarYTransferirControlAWeb,
   consultarEstadoControlServidor,
+  enviarColaPendienteAConciliacion,
   obtenerEstadoControlLocal,
   rechazarSolicitudWebMovil,
   recuperarControlEnCelular,
   type EstadoControlLocal,
 } from '@/services/controlOperaciones.service';
+import { seleccionarCuentaGoogle } from '@/services/googleSignIn.service';
 
 export function useControlOperaciones() {
   const [estado, setEstado] = useState<EstadoControlLocal | null>(null);
@@ -78,7 +80,9 @@ export function useControlOperaciones() {
       setEstado(res.estado);
       if (res.pendientesSinResolver > 0) {
         setError(
-          `Quedan ${res.pendientesSinResolver} movimientos pendientes de sincronizar. Reintenta con conexión.`,
+          res.pendientesSinResolver === 1
+            ? 'Queda una venta o movimiento por revisar. Resuélvelo para continuar desde la computadora.'
+            : `Quedan ${res.pendientesSinResolver} movimientos por revisar. Resuélvelos para continuar desde la computadora.`,
         );
       }
     } catch {
@@ -129,6 +133,54 @@ export function useControlOperaciones() {
     }
   }, []);
 
+  const enviarPendientesAConciliacion = useCallback(
+    async (credencial: string | { contrasena?: string; id_token_google?: string }) => {
+      setProcesando(true);
+      setError(null);
+      try {
+        const payload =
+          typeof credencial === 'string' ? { contrasena: credencial } : credencial;
+        const res = await enviarColaPendienteAConciliacion(payload);
+        return { ok: true, enviados: res.enviados };
+      } catch (err: unknown) {
+        const serverMsg = (err as { response?: { data?: { error?: { mensaje?: string } } } })
+          ?.response?.data?.error?.mensaje;
+        const msg = serverMsg ?? 'No pudimos enviar tus pendientes a conciliación.';
+        setError(msg);
+        return { ok: false, enviados: 0, mensaje: msg };
+      } finally {
+        setProcesando(false);
+      }
+    },
+    [],
+  );
+
+  const enviarPendientesConGoogle = useCallback(async () => {
+    setProcesando(true);
+    setError(null);
+    try {
+      const seleccion = await seleccionarCuentaGoogle();
+      if (seleccion.tipo === 'cancelado') {
+        return { ok: false, enviados: 0, mensaje: 'Se canceló la verificación con Google.' };
+      }
+      if (seleccion.tipo !== 'exito') {
+        const msg = 'No pudimos verificar tu cuenta con Google en este momento.';
+        setError(msg);
+        return { ok: false, enviados: 0, mensaje: msg };
+      }
+      const res = await enviarColaPendienteAConciliacion({ id_token_google: seleccion.idToken });
+      return { ok: true, enviados: res.enviados };
+    } catch (err: unknown) {
+      const serverMsg = (err as { response?: { data?: { error?: { mensaje?: string } } } })
+        ?.response?.data?.error?.mensaje;
+      const msg = serverMsg ?? 'No pudimos enviar tus pendientes a conciliación.';
+      setError(msg);
+      return { ok: false, enviados: 0, mensaje: msg };
+    } finally {
+      setProcesando(false);
+    }
+  }, []);
+
   return {
     estado,
     procesando,
@@ -137,5 +189,7 @@ export function useControlOperaciones() {
     aceptarSolicitud,
     rechazarSolicitud,
     recuperarControl,
+    enviarPendientesAConciliacion,
+    enviarPendientesConGoogle,
   };
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { conTransaccionLocal, obtenerBaseDatosLocal } from '@/db/baseDatos';
+import { conTransaccionLocal, obtenerBaseDatosLocal, obtenerUsuarioIdActivo } from '@/db/baseDatos';
 import { crearClienteAutenticado } from '@/services/api/clienteAutenticado';
 import { clasificarErrorSync } from '@/sync/erroresSync';
 import { validarOperacionLocal, validarSobreOperacion } from '@/sync/esquemasOperacion';
@@ -29,13 +29,26 @@ export type ResultadoSincronizacionClientes = {
 
 export async function sincronizarClientes(): Promise<ResultadoSincronizacionClientes | void> {
   const db = await obtenerBaseDatosLocal();
+  const usuarioId =
+    typeof obtenerUsuarioIdActivo === 'function'
+      ? await obtenerUsuarioIdActivo().catch(() => null)
+      : null;
   const estado = await db.getFirstAsync<{ dispositivo_id: string; siguiente_cursor: string | null }>('SELECT dispositivo_id,siguiente_cursor FROM estado_sync WHERE id=1');
   if (!estado) throw new Error('estado_sync_no_disponible');
   const clienteApi = crearClienteAutenticado();
-  const cola = await db.getAllAsync<ColaFila>(
-    `SELECT orden_local,id_operacion,tipo,entidad_id,datos,creado_en,intentos FROM cola_operaciones
-     WHERE estado='pendiente' AND tipo='cliente.crear' ORDER BY orden_local ASC LIMIT 100`,
-  );
+  const cola = usuarioId
+    ? await db.getAllAsync<ColaFila>(
+        `SELECT orden_local,id_operacion,tipo,entidad_id,datos,creado_en,intentos FROM cola_operaciones
+         WHERE estado='pendiente' AND tipo='cliente.crear'
+           AND (usuario_id = ? OR (usuario_id IS NULL AND EXISTS (SELECT 1 FROM clientes cl WHERE cl.id = entidad_id AND cl.usuario_id = ?)))
+         ORDER BY orden_local ASC LIMIT 100`,
+        usuarioId,
+        usuarioId,
+      )
+    : await db.getAllAsync<ColaFila>(
+        `SELECT orden_local,id_operacion,tipo,entidad_id,datos,creado_en,intentos FROM cola_operaciones
+         WHERE estado='pendiente' AND tipo='cliente.crear' ORDER BY orden_local ASC LIMIT 100`,
+      );
 
   // RF-48: validación local del alta de cliente. Una operación inválida no entra en el
   // lote: se marca en error y se continúa con las demás sin reescribir sus datos.

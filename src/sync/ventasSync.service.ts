@@ -274,6 +274,23 @@ export async function sincronizarVentas(): Promise<void> {
         reintentadasEnCiclo.add(item.id_operacion);
         const intentos = Number(operacion?.intentos ?? 0) + 1;
         if (yaReintentada) {
+          // P1.1: si una dependencia sigue pendiente al agotar el ciclo, se conserva recuperable
+          // en `pendiente` (sin marcar error definitivo ni girar en bucle en este mismo ciclo).
+          if (item.codigo === 'dependencia_pendiente') {
+            await tx.runAsync(
+              `UPDATE cola_operaciones SET estado='pendiente',codigo_error='dependencia_pendiente',motivo_error=?,intentos=? WHERE id_operacion=?`,
+              item.motivo,
+              intentos,
+              item.id_operacion,
+            );
+            if (operacion) {
+              await tx.runAsync(
+                `UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='pendiente' WHERE id=?`,
+                operacion.entidad_id,
+              );
+            }
+            return;
+          }
           await tx.runAsync(`UPDATE cola_operaciones SET estado='error',codigo_error='reintentos_agotados',motivo_error=?,intentos=? WHERE id_operacion=?`, item.motivo, intentos, item.id_operacion);
           if (operacion) await tx.runAsync(`UPDATE ${tablaEntidad(operacion.tipo)} SET estado_sync='error' WHERE id=?`, operacion.entidad_id);
           return;
@@ -325,6 +342,13 @@ export async function sincronizarVentas(): Promise<void> {
       }
       throw error;
     }
+  }
+  const activoAntesDeCursor =
+    typeof obtenerUsuarioIdActivo === 'function'
+      ? await obtenerUsuarioIdActivo().catch(() => usuarioId)
+      : usuarioId;
+  if (activoAntesDeCursor !== usuarioId) {
+    throw new Error('cambio_cuenta_en_vuelo');
   }
   await db.runAsync('UPDATE estado_sync SET siguiente_cursor=?,ultima_sincronizacion=? WHERE id=1', cursorFinal, new Date().toISOString());
   await subirComprobantesPendientes(api, db, usuarioId);

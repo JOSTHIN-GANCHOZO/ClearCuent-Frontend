@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useControlOperaciones } from '@/features/cuenta/hooks/useControlOperaciones';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
+import { ModalOperacionesPendientes } from '@/shared/components/ModalOperacionesPendientes';
 import { type PaletaTema } from '@/shared/theme/tema';
 import { useTema } from '@/shared/theme/TemaContext';
 
@@ -12,8 +13,21 @@ export function BannerControlOperaciones() {
   const insets = useSafeAreaInsets();
   const { altura } = useBarraInferior();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
-  const { estado, procesando, error, aceptarSolicitud, rechazarSolicitud, recuperarControl } =
-    useControlOperaciones();
+  const {
+    estado,
+    procesando,
+    error,
+    recargar,
+    aceptarSolicitud,
+    rechazarSolicitud,
+    recuperarControl,
+    enviarPendientesAConciliacion,
+    enviarPendientesConGoogle,
+  } = useControlOperaciones();
+  const [modalPendientes, setModalPendientes] = useState(false);
+  const [modalEnvioConciliacion, setModalEnvioConciliacion] = useState(false);
+  const [contrasenaConc, setContrasenaConc] = useState('');
+  const [avisoConciliacion, setAvisoConciliacion] = useState<string | null>(null);
 
   if (!estado || (estado.estado === 'movil_activo' && !estado.bloqueadoEscritura && !error)) {
     return null;
@@ -68,7 +82,18 @@ export function BannerControlOperaciones() {
               </Text>
             </View>
 
-            {Boolean(error) && <Text style={styles.error}>{error}</Text>}
+            {Boolean(error) && (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.error}>{error}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  style={[styles.boton, styles.botonSecundario, { alignSelf: 'flex-start' }]}
+                  onPress={() => setModalPendientes(true)}
+                >
+                  <Text style={styles.textoSecundario}>Ver pendientes</Text>
+                </Pressable>
+              </View>
+            )}
 
             {procesando ? (
               <View style={styles.cargandoFila}>
@@ -132,9 +157,117 @@ export function BannerControlOperaciones() {
                 </Text>
               </Pressable>
             )}
+            {estado.estado === 'recuperacion_pendiente' && (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.botonCompacto, styles.botonPrimario]}
+                disabled={procesando}
+                onPress={() => {
+                  setAvisoConciliacion(null);
+                  setContrasenaConc('');
+                  setModalEnvioConciliacion(true);
+                }}
+              >
+                <Text style={styles.textoCompactoBoton}>Enviar pendientes</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}
+      <Modal
+        animationType="fade"
+        statusBarTranslucent
+        transparent
+        visible={modalEnvioConciliacion}
+        onRequestClose={() => {
+          if (!procesando) setModalEnvioConciliacion(false);
+        }}
+      >
+        <View style={styles.modalFondo}>
+          <View style={styles.modalCaja}>
+            <Text style={styles.modalTitulo}>Enviar pendientes a conciliación</Text>
+            <Text style={styles.modalSubtitulo}>
+              Este dispositivo perdió el permiso de escritura. Confirma tu contraseña o verifica con Google para transferir tus movimientos pendientes únicamente para revisión web, sin reactivar la escritura local.
+            </Text>
+            <TextInput
+              secureTextEntry
+              value={contrasenaConc}
+              onChangeText={setContrasenaConc}
+              placeholder="Ingresa tu contraseña"
+              placeholderTextColor={tema.textoSecundario}
+              style={{
+                borderWidth: 1,
+                borderColor: tema.borde,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                color: tema.textoPrincipal,
+                marginVertical: 10,
+              }}
+            />
+            {Boolean(avisoConciliacion) && <Text style={styles.error}>{avisoConciliacion}</Text>}
+            <View style={styles.modalAcciones}>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.boton, styles.botonSecundario]}
+                disabled={procesando}
+                onPress={() => setModalEnvioConciliacion(false)}
+              >
+                <Text style={styles.textoSecundario}>Cerrar</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.boton, styles.botonPrimario]}
+                disabled={procesando || !contrasenaConc.trim()}
+                onPress={() => {
+                  void enviarPendientesAConciliacion(contrasenaConc).then((res) => {
+                    if (res.ok) {
+                      setAvisoConciliacion(
+                        res.enviados > 0
+                          ? `Se enviaron ${res.enviados} movimiento(s) a conciliación web.`
+                          : 'No hay movimientos pendientes por enviar.',
+                      );
+                      setContrasenaConc('');
+                    } else if (res.mensaje) {
+                      setAvisoConciliacion(res.mensaje);
+                    }
+                  });
+                }}
+              >
+                <Text style={styles.textoPrimario}>
+                  {procesando ? 'Enviando...' : 'Confirmar envío'}
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.boton, styles.botonSecundario, { marginTop: 8 }]}
+              disabled={procesando}
+              onPress={() => {
+                void enviarPendientesConGoogle().then((res) => {
+                  if (res.ok) {
+                    setAvisoConciliacion(
+                      res.enviados > 0
+                        ? `Se enviaron ${res.enviados} movimiento(s) a conciliación web.`
+                        : 'No hay movimientos pendientes por enviar.',
+                    );
+                    setContrasenaConc('');
+                  } else if (res.mensaje) {
+                    setAvisoConciliacion(res.mensaje);
+                  }
+                });
+              }}
+            >
+              <Text style={styles.textoSecundario}>Confirmar con Google</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+      <ModalOperacionesPendientes
+        visible={modalPendientes}
+        onCerrar={() => setModalPendientes(false)}
+        onActualizado={() => void recargar()}
+      />
     </>
   );
 }
