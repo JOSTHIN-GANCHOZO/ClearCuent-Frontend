@@ -242,10 +242,10 @@ describe('RF-19 CA1/CA2/CA3 — lista de ventas, etiquetas y detalle', () => {
       visibles: [CREDITO_ABONADA, CONTADO_PAGADA],
     });
 
-    const tarjetaCredito = within(vista.getByRole('button', { name: /Ana Abonada/ }));
-    const tarjetaContado = within(vista.getByRole('button', { name: /Beto Contado/ }));
-    expect(tarjetaCredito.getByText('›')).toBeOnTheScreen();
-    expect(tarjetaContado.getByText('›')).toBeOnTheScreen();
+    const tarjetaCredito = vista.getByRole('button', { name: /Ana Abonada/ });
+    const tarjetaContado = vista.getByRole('button', { name: /Beto Contado/ });
+    expect(tarjetaCredito.queryAll((n) => n.type === 'RNSVGSvgView').length).toBeGreaterThan(0);
+    expect(tarjetaContado.queryAll((n) => n.type === 'RNSVGSvgView').length).toBeGreaterThan(0);
   });
 
   test('VTA-05: «Nueva venta» ofrece A crédito y Al contado, y navega a cada formulario', async () => {

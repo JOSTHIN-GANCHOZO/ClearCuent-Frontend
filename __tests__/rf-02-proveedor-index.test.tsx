@@ -112,8 +112,11 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     limpiar.mockReset().mockResolvedValue({ tipo: 'limpiada' });
     actualizar.mockReset().mockResolvedValue({ tipo: 'actualizada' });
   });
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await cleanup();
     jest.restoreAllMocks();
   });
 
@@ -418,11 +421,11 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
       obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
       await bloquearCierre();
 
-      fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+      await fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
       await waitFor(() =>
         expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
       );
-      fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
+      await fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
 
       await act(async () => resolver({ tipo: tipoResultado }));
       await waitFor(() => expect(vista.queryByText('contenido protegido')).toBeNull());
@@ -444,11 +447,11 @@ describe('RF-02 REST — puerta global real sobre rutas', () => {
     obtenerPreparacion.mockResolvedValue({ tipo: 'logoutEnProgreso' });
     await bloquearCierre();
 
-    fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
+    await fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() =>
       expect(vista.getByRole('button', { name: 'Reintentar', disabled: true })).toBeTruthy(),
     );
-    fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
+    await fireEvent.press(vista.getByRole('button', { name: 'Cancelar y volver a la app' }));
     await act(async () => Eventos.emitirSesionRevocada());
     await act(async () => resolver({ tipo: 'errorTecnico' }));
 

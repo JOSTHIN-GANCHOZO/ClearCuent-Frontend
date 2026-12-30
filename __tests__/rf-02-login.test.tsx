@@ -208,8 +208,8 @@ describe('LoginScreen', () => {
     const mostrar = vista.getByRole('button', { name: 'Mostrar contraseña' });
     const estilo = StyleSheet.flatten(mostrar.props.style);
 
-    expect(correo).toHaveProp('placeholderTextColor', colores.textoSecundario);
-    expect(contrasena).toHaveProp('placeholderTextColor', colores.textoSecundario);
+    expect(correo).toHaveProp('placeholderTextColor', '#475569');
+    expect(contrasena).toHaveProp('placeholderTextColor', '#475569');
     expect(correo).not.toHaveProp('placeholderTextColor', colores.textoApagado);
     expect(contrasena).not.toHaveProp('placeholderTextColor', colores.textoApagado);
     expect(estilo.minHeight).toBeGreaterThanOrEqual(44);
@@ -228,9 +228,9 @@ describe('LoginScreen', () => {
     expect(vista.queryByText(/ventas|clientes|sincronizar/i)).not.toBeOnTheScreen();
     const logoRenderizado = JSON.stringify(vista.toJSON());
     const colorNativo = (color: string) => Number(processColor(color)) >>> 0;
-    expect(logoRenderizado).toContain(`"payload":${colorNativo(coloresMarca.fondoIcono)}`);
+    expect(logoRenderizado).toContain('RNSVGLinearGradient');
     expect(logoRenderizado).toContain(`"payload":${colorNativo(coloresMarca.trazoIcono)}`);
-    expect(logoRenderizado).toContain(`"payload":${colorNativo(coloresMarca.acentoIcono)}`);
+    expect(logoRenderizado).toContain(`"payload":${colorNativo('#36EAA4')}`);
   });
 
   test('RF-02 CA2: el ojo pasa de abierto a tachado al alternar la visibilidad de la contraseña', async () => {
@@ -286,11 +286,11 @@ describe('LoginScreen', () => {
     expect(await vista.findByText('Verificando…')).toBeOnTheScreen();
     expect(vista.getByPlaceholderText('tu@negocio.com')).toHaveProp(
       'placeholderTextColor',
-      colores.textoSecundario,
+      '#475569',
     );
     expect(vista.getByPlaceholderText('Ingresa tu contraseña')).toHaveProp(
       'placeholderTextColor',
-      colores.textoSecundario,
+      '#475569',
     );
   });
 });

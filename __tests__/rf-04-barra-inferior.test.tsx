@@ -19,7 +19,7 @@ const NOMBRES_PESTANAS = [
   'Panel',
   'Clientes',
   'Ventas',
-  'Egresos, próximamente, no disponible',
+  'Egresos',
   'Perfil',
 ];
 
@@ -31,6 +31,7 @@ function crearPropsBarra({ index, navigateToTab = jest.fn() }: PropsBarra) {
         { key: 'panel-key', name: 'panel' },
         { key: 'clientes-key', name: 'clientes' },
         { key: 'ventas-key', name: 'ventas' },
+        { key: 'egresos-key', name: 'egresos' },
         { key: 'perfil-key', name: 'perfil' },
       ],
     },
@@ -99,7 +100,7 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
     });
   });
 
-  test('RF-04 CA1/RF-17: Ventas está disponible y Egresos sigue deshabilitado', async () => {
+  test('RF-04 CA1/RF-17: Ventas y Egresos están disponibles para navegar', async () => {
     const navigateToTab = jest.fn();
     const { getByRole } = await renderBarra({ index: 0, navigateToTab });
 
@@ -108,10 +109,11 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
     await fireEvent.press(ventas);
     expect(navigateToTab).toHaveBeenCalledWith('ventas-key');
 
-    const egresos = getByRole('tab', { name: 'Egresos, próximamente, no disponible' });
-    expect(egresos).toHaveProp('accessibilityState', { disabled: true, selected: false });
+    const egresos = getByRole('tab', { name: 'Egresos' });
+    expect(egresos).toHaveProp('accessibilityState', { disabled: undefined, selected: false });
     await fireEvent.press(egresos);
-    expect(navigateToTab).toHaveBeenCalledTimes(1);
+    expect(navigateToTab).toHaveBeenCalledWith('egresos-key');
+    expect(navigateToTab).toHaveBeenCalledTimes(2);
   });
 
   test('RF-04 CA1/RF-10: tocar una pestaña disponible navega solo cuando no está seleccionada', async () => {
@@ -167,32 +169,25 @@ describe('RF-04 CA1/UI — Barra inferior persistente', () => {
       expect(instancia).toHaveProp('collapsable', false);
     }
 
-    expect(pildoras[0]?.estilo.backgroundColor).toBe(colores.mentaClaro);
+    expect(pildoras[0]?.estilo.backgroundColor).toBe('#A7F3D0');
     for (const inactiva of pildoras.slice(1)) {
       expect(inactiva.estilo.backgroundColor).toBe(colores.superficie);
     }
 
     await vista.rerender(
       <ProveedorBarraInferior>
-        <BarraInferior {...crearPropsBarra({ index: 3 })} />
+        <BarraInferior {...crearPropsBarra({ index: 4 })} />
       </ProveedorBarraInferior>,
     );
 
     expect(obtenerPildora(vista, 'Panel').estilo.backgroundColor).toBe(colores.superficie);
     const pildoraPerfil = obtenerPildora(vista, 'Perfil');
-    expect(pildoraPerfil.estilo.backgroundColor).toBe(colores.mentaClaro);
+    expect(pildoraPerfil.estilo.backgroundColor).toBe('#A7F3D0');
     expect(pildoraPerfil.instancia).toHaveProp('collapsable', false);
   });
 
-  test('RF-04 CA1: el auxiliar Próximamente se ve pero no duplica el anuncio accesible', async () => {
+  test('RF-04 CA1: Egresos no muestra etiqueta «Próximamente» al estar habilitado', async () => {
     const vista = await renderBarra({ index: 0 });
-
     expect(vista.queryByText('Próximamente')).toBeNull();
-    const auxiliares = vista.getAllByText('Próximamente', { includeHiddenElements: true });
-    expect(auxiliares).toHaveLength(1);
-    for (const auxiliar of auxiliares) {
-      expect(auxiliar).toHaveProp('accessibilityElementsHidden', true);
-      expect(auxiliar).toHaveProp('importantForAccessibility', 'no-hide-descendants');
-    }
   });
 });

@@ -6,6 +6,7 @@ import { useClienteViewModel } from '@/features/clientes/hooks/useClienteViewMod
 
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn() },
+  useFocusEffect: () => undefined,
 }));
 jest.mock('@/features/clientes/hooks/useClienteViewModel', () => ({
   useClienteViewModel: jest.fn(),
@@ -58,6 +59,7 @@ describe('RF-14 — recordatorios en el perfil del cliente', () => {
 
   test('CA1: muestra el estado activo y permite solicitar la pausa', async () => {
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Recordatorios' }));
     const interruptor = vista.getByRole('switch', { name: 'Recordatorios de cobro' });
 
     expect(vista.getByText('Activos')).toBeOnTheScreen();
@@ -70,6 +72,7 @@ describe('RF-14 — recordatorios en el perfil del cliente', () => {
   test('CA2: presenta el estado pausado confirmado', async () => {
     configurar({ cliente: { ...CLIENTE, recordatoriosActivos: false } });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Recordatorios' }));
 
     expect(vista.getByText('Pausados')).toBeOnTheScreen();
     expect(vista.getByText('No se generarán avisos para este cliente.')).toBeOnTheScreen();
@@ -82,6 +85,7 @@ describe('RF-14 — recordatorios en el perfil del cliente', () => {
   test('CA3: sin conexión conserva el estado y bloquea el interruptor', async () => {
     configurar({ online: false });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Recordatorios' }));
     const interruptor = vista.getByRole('switch', { name: 'Recordatorios de cobro' });
 
     expect(interruptor).toBeDisabled();
@@ -92,6 +96,7 @@ describe('RF-14 — recordatorios en el perfil del cliente', () => {
   test('mientras guarda sustituye el interruptor y evita otra pulsación', async () => {
     configurar({ guardandoRecordatorios: true });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Recordatorios' }));
 
     expect(vista.getByLabelText('Guardando recordatorios')).toBeOnTheScreen();
     expect(vista.queryByRole('switch', { name: 'Recordatorios de cobro' })).not.toBeOnTheScreen();
@@ -100,6 +105,7 @@ describe('RF-14 — recordatorios en el perfil del cliente', () => {
   test('un fallo conserva el estado anterior y ofrece reintento', async () => {
     configurar({ errorRecordatorios: 'No pudimos guardar el cambio. Inténtalo nuevamente.' });
     const vista = await render(<ClienteDetalleScreen id={CLIENTE.id} />);
+    await fireEvent.press(vista.getByRole('button', { name: 'Recordatorios' }));
 
     expect(vista.getByRole('switch', { name: 'Recordatorios de cobro' })).toHaveProp('value', true);
     fireEvent.press(vista.getByRole('button', { name: 'Reintentar' }));

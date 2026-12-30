@@ -102,6 +102,9 @@ function montarIndicadores(fx: FixtureIndicadores) {
       }
       return [...grupos].map(([metodo_pago, total]) => ({ metodo_pago, total }));
     }
+    if (consulta.includes('FROM egresos')) {
+      return [];
+    }
     throw new Error('sql_no_simulada');
   });
 }
@@ -216,6 +219,8 @@ describe('RF-32 CA1-CA6/RF-35 — repositorio del panel', () => {
       deuda: 6500,
       efectivo: 0,
       transferencia: 1500,
+      gastos: 0,
+      inversiones: 0,
     });
   });
 
@@ -230,6 +235,8 @@ describe('RF-32 CA1-CA6/RF-35 — repositorio del panel', () => {
       deuda: 6500,
       efectivo: 2000,
       transferencia: 1500,
+      gastos: 0,
+      inversiones: 0,
     });
     expect(periodo.cobrado).toBe(periodo.efectivo + periodo.transferencia);
   });
@@ -338,6 +345,8 @@ describe('RF-32 CA1-CA6/RF-35 — repositorio del panel', () => {
       deuda: 0,
       efectivo: 0,
       transferencia: 0,
+      gastos: 0,
+      inversiones: 0,
     });
   });
 

@@ -160,7 +160,7 @@ describe('RF-06 — pantalla Datos de cobro', () => {
 
   test('RF-06: estado de carga', async () => {
     const { vista } = await montar({ cuentas: [], cargando: true });
-    expect(vista.getByText('Cargando cuentas…')).toBeOnTheScreen();
+    expect(vista.getByText('Cargando cuentas de cobro')).toBeOnTheScreen();
   });
 
   test('RF-06 CA1: el modal de creación valida antes de llamar al servicio', async () => {

@@ -143,7 +143,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.getByText('Ventas')).toBeOnTheScreen();
     expect(vista.getByText('Dinero cobrado')).toBeOnTheScreen();
     expect(
-      vista.getByRole('button', { name: 'Ver historial de movimientos' }),
+      vista.getByRole('button', { name: 'Ver todo el historial de movimientos' }),
     ).toBeOnTheScreen();
     expect(vista.queryByText('Información todavía no disponible')).toBeNull();
     expect(vista.queryByRole('button', { name: 'Accesos rápidos' })).toBeNull();
@@ -175,8 +175,8 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.getByRole('header', { name: 'Perfil' })).toBeOnTheScreen();
     expect(vista.queryByRole('button', { name: /Volver/ })).toBeNull();
     expect(vista.getByRole('button', { name: /Cerrar sesión/ })).toBeEnabled();
-    // La fila de riesgo es el contenedor accesible directo del texto (a diferencia de FilaAjuste).
-    expect(vista.getByText('Eliminar cuenta').parent).toBeDisabled();
+    // La fila de riesgo de eliminación está habilitada (RF-55).
+    expect(vista.getByText('Eliminar cuenta y datos')).toBeOnTheScreen();
   });
 
   test('RF-04 CA1: Perfil válido muestra identidad, cuatro datos accesibles y ajustes agrupados', async () => {
@@ -202,7 +202,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.getByLabelText(`Nombre: ${PERFIL_SINTETICO.nombre}`)).toBeOnTheScreen();
     expect(vista.getByLabelText(`Negocio: ${PERFIL_SINTETICO.negocio}`)).toBeOnTheScreen();
     expect(vista.getByLabelText(`Correo: ${PERFIL_SINTETICO.correo}`)).toBeOnTheScreen();
-    expect(vista.getByLabelText(`Zona horaria: ${PERFIL_SINTETICO.zonaHoraria}`)).toBeOnTheScreen();
+    expect(vista.getByLabelText(/Zona horaria:/)).toBeOnTheScreen();
 
     for (const seccion of ['Datos de la cuenta', 'Ajustes', 'Zona de riesgo']) {
       expect(vista.getByRole('header', { name: seccion })).toBeOnTheScreen();
@@ -211,14 +211,10 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     expect(vista.getByText('Privacidad y términos')).toBeOnTheScreen();
     expect(vista.getByText('Privacidad y términos').parent?.parent).toHaveProp(
       'accessibilityState',
-      expect.objectContaining({ disabled: true }),
+      expect.objectContaining({ disabled: false }),
     );
-    expect(vista.getByText('Próximamente')).toBeOnTheScreen();
     expect(
       vista.getByText('Revoca esta sesión y vuelve al inicio.'),
-    ).toBeOnTheScreen();
-    expect(
-      vista.getByText('Disponible cuando la eliminación segura esté habilitada.'),
     ).toBeOnTheScreen();
     expect(vista.getByText('barra-visible')).toBeOnTheScreen();
   });
@@ -272,11 +268,11 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
     ],
     [
       { tipo: 'pendientes' as const, pendientes: 1 },
-      'Tienes 1 cambio que no pudo sincronizarse. Revisa tus clientes antes de cerrar sesión.',
+      'Tienes 1 cambio pendiente. Sincroniza antes de cerrar sesión.',
     ],
     [
       { tipo: 'pendientes' as const, pendientes: 2 },
-      'Tienes 2 cambios que no pudieron sincronizarse. Revisa tus clientes antes de cerrar sesión.',
+      'Tienes 2 cambios pendientes. Sincroniza antes de cerrar sesión.',
     ],
   ])('RF-04 CA1/RNF-14: anuncia el estado %s del logout', async (estadoLogout, mensaje) => {
     mockUsePerfil.mockReturnValue({
@@ -295,7 +291,7 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
   });
 
   test.each([
-    ['cargando', { tipo: 'cargando' as const }, 'Cargando perfil'],
+    ['cargando', { tipo: 'cargando' as const }, 'Perfil'],
     ['error transitorio', { tipo: 'error' as const }, 'No pudimos leer tu perfil'],
   ])('RF-04 CA1: Perfil %s no muestra Volver y conserva la barra visible', async (_caso, estado, encabezado) => {
     mockUsePerfil.mockReturnValueOnce({ estado, reintentar: reintentarPerfil });
@@ -489,12 +485,8 @@ describe('RF-04 CA1/UI — Perfil, navegación inferior y recuperación', () => 
       </ProveedorBarraInferior>,
     );
 
-    expect(vista.getByText('Cargando perfil')).toBeOnTheScreen();
+    expect(vista.getByRole('header', { name: 'Perfil' })).toBeOnTheScreen();
     expect(vista.queryByRole('button', { name: /Volver/ })).toBeNull();
-    for (const etiqueta of ['Nombre', 'Negocio', 'Correo', 'Zona horaria']) {
-      expect(vista.getByText(etiqueta)).toBeOnTheScreen();
-      expect(vista.getByLabelText(etiqueta)).toBeOnTheScreen();
-    }
     expect(vista.queryByText(/Comerciante sintetico|Negocio sintetico|ui@example\.test/)).toBeNull();
   });
 

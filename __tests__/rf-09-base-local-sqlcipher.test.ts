@@ -5,12 +5,14 @@ const CLAVE_HEX = 'ab'.repeat(32);
 
 const mockExecAsync = jest.fn<(sql: string) => Promise<void>>();
 const mockGetFirstAsync = jest.fn<(sql: string) => Promise<unknown>>();
+const mockGetAllAsync = jest.fn<(sql: string) => Promise<unknown[]>>(async () => []);
 const mockRunAsync = jest.fn<(...argumentos: unknown[]) => Promise<unknown>>();
 const mockWithTransactionAsync = jest.fn(async (tarea: () => Promise<void>) => tarea());
 const mockCloseAsync = jest.fn<() => Promise<void>>();
 const mockOpenDatabaseAsync = jest.fn(async (_nombre: string) => ({
   execAsync: mockExecAsync,
   getFirstAsync: mockGetFirstAsync,
+  getAllAsync: mockGetAllAsync,
   runAsync: mockRunAsync,
   withTransactionAsync: mockWithTransactionAsync,
   closeAsync: mockCloseAsync,

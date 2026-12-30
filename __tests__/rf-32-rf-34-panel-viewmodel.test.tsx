@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { AppState } from 'react-native';
@@ -23,6 +24,27 @@ jest.mock('@/services/conexion.service', () => ({
   observarConexion: jest.fn(),
 }));
 jest.mock('@/services/sesion.service', () => ({ obtenerPerfilSeguro: jest.fn() }));
+jest.mock('@/sync/estadoOffline.service', () => ({
+  obtenerEstadoOffline: jest.fn(async () => ({ nivel: 'normal', diasSinSincronizar: 0 })),
+}));
+jest.mock('@/db/recordatorios.repository', () => ({
+  CONFIG_RECORDATORIOS_DEFECTO: {
+    diasAntes: 3,
+    avisoDiaVencimiento: true,
+    frecuenciaMora: 3,
+    maxRecordatorios: 5,
+    horaEnvio: '09:00',
+    plantillaMensaje: '',
+  },
+  obtenerConfigRecordatoriosLocal: jest.fn(async () => ({
+    diasAntes: 3,
+    avisoDiaVencimiento: true,
+    frecuenciaMora: 3,
+    maxRecordatorios: 5,
+    horaEnvio: '09:00',
+    plantillaMensaje: '',
+  })),
+}));
 jest.mock('@/sync/coordinadorSync.service', () => ({ sincronizarCuenta: jest.fn() }));
 jest.mock('@/shared/fechas', () => ({
   ...jest.requireActual<typeof import('@/shared/fechas')>('@/shared/fechas'),
@@ -84,7 +106,10 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
       envio: 'sinPendientes',
       descarga: 'completa',
     });
-    focus.mockImplementation(() => undefined);
+    focus.mockImplementation((cb) => {
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      useEffect(() => cb() ?? undefined, [cb]);
+    });
   });
 
   afterEach(async () => {
@@ -98,7 +123,7 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
     expect(vista.result.current.periodo).toBe('hoy');
     await waitFor(() => {
       expect(indicadores).toHaveBeenLastCalledWith('2026-12-09', '2026-12-09');
-      expect(cuotas).toHaveBeenLastCalledWith('2026-12-09');
+      expect(cuotas).toHaveBeenLastCalledWith('2026-12-09', 3);
     });
     expect(vista.result.current.indicadores).toEqual(INDICADORES);
   });
@@ -209,16 +234,15 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
 
   test('RF-32 CA5/RF-49: un fallo de sincronización no rompe los datos locales', async () => {
     const vista = await montar();
+    await waitFor(() => expect(vista.result.current.sincronizando).toBe(false));
     sincronizarMock.mockResolvedValueOnce({
       estado: 'error',
       envio: 'sinPendientes',
       descarga: 'fallida',
     });
-    const callback = (focus.mock.calls.at(-1) as unknown[])[0] as () => void;
 
     await act(async () => {
-      callback();
-      await flush();
+      await vista.result.current.sincronizar();
     });
 
     expect(vista.result.current.errorSync).toBe(true);

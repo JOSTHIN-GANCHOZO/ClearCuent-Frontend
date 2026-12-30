@@ -11,6 +11,12 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (efecto: EfectoFoco) => mockUseFocusEffect(efecto),
 }));
 jest.mock('@/services/sesion.service', () => ({ obtenerPerfilSeguro: jest.fn() }));
+jest.mock('@/sync/estadoOffline.service', () => ({
+  obtenerEstadoOffline: jest.fn(async () => ({ nivel: 'normal', diasSinSincronizar: 0 })),
+}));
+jest.mock('@/sync/precondicionesLogout.service', () => ({
+  comprobarPendientesLogout: jest.fn(async () => ({ tipo: 'sinPendientes' })),
+}));
 
 const obtenerPerfil = SesionService.obtenerPerfilSeguro as jest.MockedFunction<
   typeof SesionService.obtenerPerfilSeguro
