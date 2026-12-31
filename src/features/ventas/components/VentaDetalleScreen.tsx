@@ -429,11 +429,22 @@ export function VentaDetalleScreen({ ventaId }: { ventaId: string }) {
             <View style={styles.acciones}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: detalle.estado === 'anulada' }}
+                disabled={detalle.estado === 'anulada'}
                 onPress={() => empujarRutaUnica(router, ('/ventas/' + detalle.id + '/comprobante') as never)}
-                style={({ pressed }) => [styles.secundario, pressed && { opacity: 0.75 }]}
+                style={({ pressed }) => [
+                  styles.secundario,
+                  detalle.estado === 'anulada' && { opacity: 0.48 },
+                  pressed && detalle.estado !== 'anulada' && { opacity: 0.75 },
+                ]}
               >
                 <Text style={styles.secundarioTexto}>Ver comprobante</Text>
               </Pressable>
+              {detalle.estado === 'anulada' ? (
+                <Text style={[styles.etiquetaDato, { textAlign: 'center' }]}>
+                  Comprobante no disponible en ventas anuladas
+                </Text>
+              ) : null}
               {esCredito && detalle.estado !== 'anulada' ? (
                 <>
                   <Pressable

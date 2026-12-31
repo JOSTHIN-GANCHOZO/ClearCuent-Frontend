@@ -172,14 +172,30 @@ export function usePanelViewModel(): PanelViewModel {
     sincronizarRef.current = sincronizar;
   }, [cargar, sincronizar]);
 
-  // RF-32/RF-49: al entrar al panel se leen los datos locales y se intenta
-  // sincronizar sin bloquear la interfaz.
+  const ultimoSyncFocoRef = useRef(0);
+
+  // RF-32/RF-49: al entrar al panel se leen los datos locales y se difiere
+  // la sincronización para no bloquear la transición de pestaña.
   useFocusEffect(
     useCallback(() => {
-      void (async () => {
-        await cargarRef.current(yaCargoRef.current);
-        void sincronizarRef.current();
-      })();
+      let cancelado = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      void cargarRef.current(yaCargoRef.current);
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          if (cancelado) return;
+          const ahora = Date.now();
+          if (ahora - ultimoSyncFocoRef.current >= 15_000) {
+            ultimoSyncFocoRef.current = ahora;
+            void sincronizarRef.current();
+          }
+        }, 0);
+      });
+      return () => {
+        cancelado = true;
+        cancelAnimationFrame(frame);
+        if (timer) clearTimeout(timer);
+      };
     }, []),
   );
 

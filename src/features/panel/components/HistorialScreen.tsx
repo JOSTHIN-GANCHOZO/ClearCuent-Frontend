@@ -163,15 +163,29 @@ function FilaMovimiento({
         <Pressable
           accessibilityLabel={`Ver comprobante de la venta de ${movimiento.clienteNombre}`}
           accessibilityRole="button"
+          accessibilityState={{ disabled: movimiento.esAnulado }}
+          disabled={movimiento.esAnulado}
           onPress={() => empujarRutaUnica(router, `/ventas/${movimiento.ventaId}/comprobante` as never)}
           style={({ pressed }) => [
             estilos.comprobante,
             { borderTopColor: tema.bordeSuave },
-            pressed && { backgroundColor: tema.superficieSecundaria },
+            movimiento.esAnulado && { opacity: 0.55 },
+            pressed && !movimiento.esAnulado && { backgroundColor: tema.superficieSecundaria },
           ]}
         >
-          <IconoLinea color={tema.primario} nombre="nota" size={16} />
-          <Text style={[estilos.comprobanteTexto, { color: tema.primario }]}>Ver comprobante</Text>
+          <IconoLinea
+            color={movimiento.esAnulado ? tema.textoApagado : tema.primario}
+            nombre="nota"
+            size={16}
+          />
+          <Text
+            style={[
+              estilos.comprobanteTexto,
+              { color: movimiento.esAnulado ? tema.textoApagado : tema.primario },
+            ]}
+          >
+            {movimiento.esAnulado ? 'Comprobante no disponible (venta anulada)' : 'Ver comprobante'}
+          </Text>
         </Pressable>
       ) : null}
     </View>

@@ -16,10 +16,12 @@ jest.mock('@/shared/components/LogoClearCuent', () => ({
 }));
 
 import { BloqueoLocalOverlay } from '@/features/cuenta/components/BloqueoLocalOverlay';
+import { ModalOnboardingBloqueo } from '@/features/cuenta/components/ModalOnboardingBloqueo';
 import { useBloqueoLocal } from '@/features/cuenta/hooks/useBloqueoLocal';
 import {
   autenticarDesbloqueoLocal,
   debeBloquearPorInactividad,
+  guardarConfigBloqueoLocal,
 } from '@/services/bloqueoLocal.service';
 import { obtenerPerfilSeguro } from '@/services/sesion.service';
 
@@ -119,15 +121,94 @@ describe('P2-04/P2-05/P2-06 — bloqueo local biométrico y por inactividad', ()
     const hook = await renderHook(() => useBloqueoLocal(true));
     await waitFor(() => expect(hook.result.current.habilitado).toBe(false));
     expect(hook.result.current.bloqueado).toBe(false);
+    expect(hook.result.current.mostrarOnboarding).toBe(false);
   });
 
-  test('BloqueoLocalOverlay muestra mensaje de protección y botón Desbloquear', async () => {
+  test('BloqueoLocalOverlay muestra saludo personalizado y botón Desbloquear', async () => {
     const onDesbloquear = jest.fn();
     const vista = await render(
-      <BloqueoLocalOverlay error={null} onDesbloquear={onDesbloquear} verificando={false} />,
+      <BloqueoLocalOverlay
+        error={null}
+        negocio="Tienda Central"
+        nombreUsuario="Josthin Ganchozo"
+        onDesbloquear={onDesbloquear}
+        verificando={false}
+      />,
     );
     expect(vista.getByRole('header', { name: 'ClearCuent bloqueado' })).toBeOnTheScreen();
+    expect(vista.getByText('Hola, Josthin')).toBeOnTheScreen();
+    expect(vista.getByText('Tienda Central • Tu negocio en movimiento')).toBeOnTheScreen();
+    expect(vista.getByText('Huella o PIN')).toBeOnTheScreen();
     await fireEvent.press(vista.getByRole('button', { name: 'Desbloquear' }));
     expect(onDesbloquear).toHaveBeenCalledTimes(1);
+  });
+
+  test('onboarding biométrico opcional se muestra una vez si está disponible y permite activar u omitir', async () => {
+    mockHasHw.mockResolvedValue(true);
+    mockEnrolled.mockResolvedValue(true);
+    mockGetItem.mockResolvedValue(null);
+    mockAuth.mockResolvedValue({ success: true });
+
+    const hook = await renderHook(() => useBloqueoLocal(true));
+    await waitFor(() => expect(hook.result.current.mostrarOnboarding).toBe(true));
+
+    mockGetItem.mockImplementation(async (clave: string) =>
+      clave.includes('bloqueo_onboarding')
+        ? '1'
+        : JSON.stringify({ habilitado: true, minutosInactividad: 5 }),
+    );
+    await act(async () => {
+      const res = await hook.result.current.activarBloqueoOnboarding(5);
+      expect(res).toEqual({ ok: true });
+    });
+    expect(hook.result.current.mostrarOnboarding).toBe(false);
+    expect(hook.result.current.bloqueado).toBe(false);
+
+    const onActivar = jest.fn(async () => ({ ok: true }));
+    const onOmitir = jest.fn(async () => undefined);
+    const modal = await render(
+      <ModalOnboardingBloqueo onActivar={onActivar} onOmitir={onOmitir} visible />,
+    );
+    await fireEvent.press(modal.getByText('Ahora no, configurar después'));
+    expect(onOmitir).toHaveBeenCalledTimes(1);
+  });
+
+  test('activar bloqueo desde Perfil no bloquea inmediatamente la sesión ni durante el prompt biométrico', async () => {
+    let listenerAppState: ((estado: AppStateStatus) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_t, fn) => {
+      listenerAppState = fn as (estado: AppStateStatus) => void;
+      return { remove: jest.fn() };
+    });
+
+    mockHasHw.mockResolvedValue(true);
+    mockEnrolled.mockResolvedValue(true);
+    mockGetItem.mockResolvedValue(null);
+
+    const hook = await renderHook(() => useBloqueoLocal(true));
+    await waitFor(() => expect(hook.result.current.habilitado).toBe(false));
+    expect(hook.result.current.bloqueado).toBe(false);
+
+    mockGetItem.mockResolvedValue(JSON.stringify({ habilitado: true, minutosInactividad: 5 }));
+    await act(async () => {
+      await guardarConfigBloqueoLocal('70d81b48-f0dc-4fee-8a3b-700a6a32cb32', {
+        habilitado: true,
+        minutosInactividad: 5,
+      });
+    });
+
+    await waitFor(() => expect(hook.result.current.habilitado).toBe(true));
+    expect(hook.result.current.bloqueado).toBe(false);
+
+    let resolverAuth!: (res: { success: boolean }) => void;
+    mockAuth.mockImplementationOnce(
+      () => new Promise((resolve) => (resolverAuth = resolve)) as never,
+    );
+    const authPromesa = autenticarDesbloqueoLocal('Confirmar');
+    await act(async () => {
+      listenerAppState?.('inactive');
+    });
+    expect(hook.result.current.bloqueado).toBe(false);
+    resolverAuth({ success: true });
+    await authPromesa;
   });
 });

@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import * as SecureStore from 'expo-secure-store';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTema } from '@/shared/theme/TemaContext';
@@ -39,6 +40,30 @@ export function BotonCerrarModal({
 export function ModalImagenAmpliada({ visible, titulo, uri, onCerrar }: Props) {
   const { tema } = useTema();
   const styles = useMemo(() => crearEstilos(tema), [tema]);
+  const [tokenAcceso, setTokenAcceso] = useState<string | null>(null);
+  const esComprobantePrivado = Boolean(
+    uri && uri.includes('/api/v1/abonos/') && uri.includes('/comprobante-imagen'),
+  );
+
+  useEffect(() => {
+    let activo = true;
+    if (!visible || !esComprobantePrivado) {
+      setTokenAcceso(null);
+      return () => {
+        activo = false;
+      };
+    }
+    void SecureStore.getItemAsync('sesion.tokenAcceso')
+      .then((token) => {
+        if (activo) setTokenAcceso(token);
+      })
+      .catch(() => {
+        if (activo) setTokenAcceso(null);
+      });
+    return () => {
+      activo = false;
+    };
+  }, [esComprobantePrivado, visible]);
 
   return (
     <Modal
@@ -58,7 +83,15 @@ export function ModalImagenAmpliada({ visible, titulo, uri, onCerrar }: Props) {
           </View>
           {uri ? (
             <View style={styles.marcoImagen}>
-              <Image resizeMode="contain" source={{ uri }} style={styles.imagen} />
+              <Image
+                resizeMode="contain"
+                source={
+                  esComprobantePrivado && tokenAcceso
+                    ? { uri, headers: { Authorization: `Bearer ${tokenAcceso}` } }
+                    : { uri }
+                }
+                style={styles.imagen}
+              />
             </View>
           ) : null}
         </Pressable>

@@ -48,6 +48,7 @@ function esPreferencia(valor: string | null): valor is PreferenciaTema {
 export function ProveedorTema({ children }: { children: ReactNode }) {
   const esquemaSistema = useColorScheme();
   const [modo, setModo] = useState<PreferenciaTema>('sistema');
+  const [temaCargado, setTemaCargado] = useState(false);
   const [movimientoReducido, setMovimientoReducido] = useState(false);
 
   // Preferencia guardada en SecureStore (tokens móviles); no es un secreto, pero
@@ -60,6 +61,8 @@ export function ProveedorTema({ children }: { children: ReactNode }) {
         if (activo && esPreferencia(guardado)) setModo(guardado);
       } catch {
         // Sin almacenamiento disponible se conserva 'sistema'.
+      } finally {
+        if (activo) setTemaCargado(true);
       }
     })();
     return () => {
@@ -103,6 +106,8 @@ export function ProveedorTema({ children }: { children: ReactNode }) {
       cambiarModo,
     };
   }, [cambiarModo, modo, modoResuelto, movimientoReducido]);
+
+  if (!temaCargado) return null;
 
   return <ContextoTema.Provider value={valor}>{children}</ContextoTema.Provider>;
 }
