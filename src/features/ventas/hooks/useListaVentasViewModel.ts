@@ -164,13 +164,31 @@ export function useListaVentasViewModel(): ListaVentasViewModel {
     }
   }, [cargar]);
 
-  // RF-19/RF-48: al abrir Ventas se empuja la cola y se refresca con los datos del servidor.
+  const ultimoSyncFocoRef = useRef(0);
+
+  // RF-19/RF-48: al abrir Ventas se lee primero SQLite y se difiere el sync tras pintar la pestaña.
   useFocusEffect(
     useCallback(() => {
-      void (async () => {
-        await cargar();
-        await sincronizar();
-      })();
+      let cancelado = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          if (cancelado) return;
+          void (async () => {
+            await cargar();
+            const ahora = Date.now();
+            if (ahora - ultimoSyncFocoRef.current >= 15_000) {
+              ultimoSyncFocoRef.current = ahora;
+              await sincronizar();
+            }
+          })();
+        }, 0);
+      });
+      return () => {
+        cancelado = true;
+        cancelAnimationFrame(frame);
+        if (timer) clearTimeout(timer);
+      };
     }, [cargar, sincronizar]),
   );
 

@@ -1,9 +1,10 @@
 import type { PropsWithChildren } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 
 import { BloqueoLocalOverlay } from '@/features/cuenta/components/BloqueoLocalOverlay';
+import { ModalOnboardingBloqueo } from '@/features/cuenta/components/ModalOnboardingBloqueo';
 import { RestauracionSesionScreen } from '@/features/cuenta/components/RestauracionSesionScreen';
 import { useBloqueoLocal } from '@/features/cuenta/hooks/useBloqueoLocal';
 import { useRestauracionSesionViewModel } from '@/features/cuenta/hooks/useRestauracionSesionViewModel';
@@ -72,6 +73,13 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
   const bloqueoLocal = useBloqueoLocal(
     Boolean(esProtegida && restauracion.estado === 'autorizada' && estadoCierre === 'inactivo'),
   );
+
+  // Si Expo Router vuelve a '/' con sesión ya autorizada, redirige al panel en lugar de quedar en "verificando".
+  useEffect(() => {
+    if (estadoCierre === 'inactivo' && esRaiz && restauracion.estado === 'autorizada') {
+      router.replace('/panel');
+    }
+  }, [esRaiz, estadoCierre, restauracion.estado, router]);
 
   const cerrarSesion = useCallback(
     async (destino: DestinoCierre, limpiezaVerificada: boolean) => {
@@ -337,18 +345,40 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
 
   if (!requierePuerta) return children;
   if (restauracion.estado === 'autorizada' && esProtegida) {
-    if (bloqueoLocal.habilitado && bloqueoLocal.bloqueado) {
-      return (
-        <BloqueoLocalOverlay
-          error={bloqueoLocal.error}
-          onDesbloquear={() => void bloqueoLocal.desbloquear()}
-          verificando={bloqueoLocal.verificando}
-        />
-      );
-    }
+    const estaBloqueado = bloqueoLocal.habilitado && bloqueoLocal.bloqueado;
     return (
-      <View onTouchStart={bloqueoLocal.registrarInteraccion} style={{ flex: 1 }}>
+      <View
+        onTouchStart={
+          bloqueoLocal.verificandoInicial || estaBloqueado
+            ? undefined
+            : bloqueoLocal.registrarInteraccion
+        }
+        style={{ flex: 1 }}
+      >
         {children}
+        {bloqueoLocal.verificandoInicial ? (
+          <View style={estilosOverlay.capaBloqueo}>
+            <RestauracionSesionScreen estado="verificando" />
+          </View>
+        ) : estaBloqueado ? (
+          <View style={estilosOverlay.capaBloqueo}>
+            <BloqueoLocalOverlay
+              autoSolicitar
+              error={bloqueoLocal.error}
+              negocio={bloqueoLocal.perfilResumen?.negocio}
+              nombreUsuario={bloqueoLocal.perfilResumen?.nombre}
+              onDesbloquear={() => void bloqueoLocal.desbloquear()}
+              verificando={bloqueoLocal.verificando}
+            />
+          </View>
+        ) : null}
+        {!bloqueoLocal.verificandoInicial && !estaBloqueado && bloqueoLocal.mostrarOnboarding ? (
+          <ModalOnboardingBloqueo
+            onActivar={bloqueoLocal.activarBloqueoOnboarding}
+            onOmitir={bloqueoLocal.omitirOnboarding}
+            visible
+          />
+        ) : null}
       </View>
     );
   }
@@ -366,3 +396,15 @@ export function ProveedorSesion({ children }: PropsWithChildren) {
     />
   );
 }
+
+const estilosOverlay = StyleSheet.create({
+  capaBloqueo: {
+    bottom: 0,
+    elevation: 9999,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    zIndex: 9999,
+  },
+});

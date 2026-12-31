@@ -78,9 +78,11 @@ export function usePerfilViewModel() {
     useCallback(() => {
       let activo = true;
       const inicio = setTimeout(() => {
-        setEstado({ tipo: 'cargando' });
+        // Refresca en segundo plano si ya hay perfil cargado para evitar parpadeo al esqueleto.
         void cargar().catch(() => {
-          if (activo) setEstado({ tipo: 'error' });
+          if (activo) {
+            setEstado((prev) => (prev.tipo === 'listo' ? prev : { tipo: 'error' }));
+          }
         });
       }, 0);
       return () => {

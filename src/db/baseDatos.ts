@@ -278,6 +278,10 @@ async function abrirBase(usuarioId: string, correo: string): Promise<SQLiteDatab
     );
     CREATE INDEX IF NOT EXISTS productos_usuario_activo_nombre_idx ON productos(usuario_id, activo, nombre COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS recordatorios_cuota_idx ON recordatorios(usuario_id, cuota_id, fecha_envio DESC);
+    CREATE INDEX IF NOT EXISTS ventas_usuario_fecha_idx ON ventas(usuario_id, fecha DESC, creado_en DESC);
+    CREATE INDEX IF NOT EXISTS cuotas_venta_numero_idx ON cuotas(venta_id, numero);
+    CREATE INDEX IF NOT EXISTS cuotas_usuario_estado_venc_idx ON cuotas(usuario_id, estado, fecha_vencimiento);
+    CREATE INDEX IF NOT EXISTS abonos_venta_estado_idx ON abonos(venta_id, estado);
     CREATE TABLE IF NOT EXISTS control_operaciones (
       id INTEGER PRIMARY KEY CHECK(id = 1),
       estado TEXT NOT NULL DEFAULT 'movil_activo',

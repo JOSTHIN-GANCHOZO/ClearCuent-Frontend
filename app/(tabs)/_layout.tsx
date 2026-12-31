@@ -8,7 +8,7 @@ export default function TabsLayout() {
   return (
     <ProveedorBarraInferior>
       <Tabs
-        screenOptions={{ headerShown: false }}
+        screenOptions={{ headerShown: false, freezeOnBlur: true }}
         tabBar={(props) => <BarraInferior {...props} />}
       >
         <Tabs.Screen name="panel" />

@@ -139,16 +139,29 @@ export function useEgresosViewModel() {
     onlineRef.current = online;
   }, [online, sincronizar]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void cargar();
-    }, [cargar]),
-  );
+  const ultimoSyncFocoRef = useRef(0);
 
   useFocusEffect(
     useCallback(() => {
-      if (onlineRef.current) void sincronizarRef.current();
-    }, []),
+      let cancelado = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          if (cancelado) return;
+          void cargar();
+          const ahora = Date.now();
+          if (onlineRef.current && ahora - ultimoSyncFocoRef.current >= 15_000) {
+            ultimoSyncFocoRef.current = ahora;
+            void sincronizarRef.current();
+          }
+        }, 0);
+      });
+      return () => {
+        cancelado = true;
+        cancelAnimationFrame(frame);
+        if (timer) clearTimeout(timer);
+      };
+    }, [cargar]),
   );
 
   return {

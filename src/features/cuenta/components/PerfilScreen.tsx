@@ -22,6 +22,7 @@ import {
   leerConfigBloqueoLocal,
   MINUTOS_INACTIVIDAD_DEFECTO,
   OPCIONES_INACTIVIDAD_MINUTOS,
+  type MotivoNoDisponibleBloqueo,
 } from '@/services/bloqueoLocal.service';
 import { useBarraInferior } from '@/shared/components/BarraInferiorContext';
 import { IconoLinea } from '@/shared/components/IconoLinea';
@@ -174,6 +175,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
 
   const [modalBloqueo, setModalBloqueo] = useState(false);
   const [bloqueoDisponible, setBloqueoDisponible] = useState(false);
+  const [motivoBloqueo, setMotivoBloqueo] = useState<MotivoNoDisponibleBloqueo>('sin_hardware');
   const [bloqueoHabilitado, setBloqueoHabilitado] = useState(false);
   const [bloqueoMinutos, setBloqueoMinutos] = useState(MINUTOS_INACTIVIDAD_DEFECTO);
   const [guardandoBloqueo, setGuardandoBloqueo] = useState(false);
@@ -188,6 +190,7 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
     ]).then(([disp, cfg]) => {
       if (!activo) return;
       setBloqueoDisponible(disp.disponible);
+      setMotivoBloqueo(disp.motivo);
       setBloqueoHabilitado(cfg.habilitado);
       setBloqueoMinutos(cfg.minutosInactividad);
     });
@@ -543,13 +546,16 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
           />
           <View style={estilos.divisor} />
           <FilaAjuste
-            deshabilitada={!bloqueoDisponible}
             estilos={estilos}
             icono="privacidad"
             titulo="Bloqueo de la app"
             detalle={
               !bloqueoDisponible
-                ? 'Configura huella, rostro o PIN en tu dispositivo para activarlo'
+                ? motivoBloqueo === 'sin_modulo_nativo'
+                  ? 'Requiere instalar una nueva compilación nativa para usar huella o PIN'
+                  : motivoBloqueo === 'sin_registro'
+                    ? 'Configura huella, rostro o PIN en los ajustes de tu dispositivo'
+                    : 'Tu dispositivo no cuenta con bloqueo biométrico o de pantalla disponible'
                 : bloqueoHabilitado
                   ? `Activo · ${bloqueoMinutos} min de inactividad`
                   : 'Desactivado · protege saldos al salir o por inactividad'
@@ -796,6 +802,15 @@ export function PerfilScreen({ onRecuperar }: PerfilScreenProps) {
             );
           })}
         </View>
+        {!bloqueoDisponible ? (
+          <Text style={estilos.errorModal}>
+            {motivoBloqueo === 'sin_modulo_nativo'
+              ? 'Esta compilación de la app no incluye el módulo nativo ExpoLocalAuthentication. Genera e instala una nueva compilación Android para habilitar huella o PIN.'
+              : motivoBloqueo === 'sin_registro'
+                ? 'No se detectó huella, rostro ni PIN registrados en tu teléfono. Configúralos en Ajustes del dispositivo e inténtalo de nuevo.'
+                : 'Tu dispositivo no reporta soporte para bloqueo biométrico o credencial de pantalla.'}
+          </Text>
+        ) : null}
         {errorBloqueo ? <Text style={estilos.errorModal}>{errorBloqueo}</Text> : null}
       </HojaInferior>
 
