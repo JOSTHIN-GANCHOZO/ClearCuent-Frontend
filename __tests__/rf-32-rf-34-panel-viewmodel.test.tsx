@@ -213,7 +213,7 @@ describe('RF-32/RF-33/RF-34/RF-49 — ViewModel del panel', () => {
       await flush();
     });
 
-    expect(sincronizarMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(sincronizarMock).toHaveBeenCalledTimes(1));
     expect(vista.result.current.sincronizando).toBe(false);
     expect(vista.result.current.errorSync).toBe(false);
   });
